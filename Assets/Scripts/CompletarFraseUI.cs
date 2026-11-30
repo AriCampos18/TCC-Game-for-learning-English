@@ -30,18 +30,18 @@ public class CompletarFraseUI : MonoBehaviour
     private bool bloqueado;
     private ScrollRect rolagem;
 
-    public void InicializarExercicio(ExercicioCompletarFrase exercicio, RectTransform confirmar = null)
+    public bool InicializarExercicio(ExercicioCompletarFrase exercicio, RectTransform confirmar = null)
     {
         if (exercicio == null)
         {
             Debug.LogError("CompletarFraseUI recebeu um exercício nulo.");
-            return;
+            return false;
         }
 
         if (areaFrase == null || containerOpcoes == null || prefabBotaoPalavra == null)
         {
             Debug.LogError("Configure AreaFrase, ContainerOpcoes e PrefabBotaoPalavra no Inspector.");
-            return;
+            return false;
         }
 
         exercicioAtual = exercicio;
@@ -76,6 +76,8 @@ public class CompletarFraseUI : MonoBehaviour
             Debug.LogError("O exercício de Completar Frase precisa ter pelo menos uma opção.");
 
         MostrarFeedback(string.Empty, CoresFeedbackExercicio.Neutro);
+        return botoesLacunas.Count > 0 && botoesOpcoes.Count > 0
+            && botoesLacunas.Count == respostasSelecionadas.Count;
     }
 
     private void PrepararLayout(RectTransform confirmar)

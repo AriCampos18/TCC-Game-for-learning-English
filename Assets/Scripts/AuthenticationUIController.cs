@@ -404,7 +404,7 @@ public sealed class AuthenticationUIController : MonoBehaviour
         }
         catch (Exception exception)
         {
-            Debug.LogWarning($"Autenticação: falha ao retomar o progresso ({exception.GetType().Name}).", this);
+            CheckpointJogo.DiagnosticarFalha(checkpoint?.EtapaDiagnostico ?? "authenticated game opening", exception, this);
         }
         finally
         {

@@ -200,15 +200,11 @@ public class FirstPlayerController : MonoBehaviour
 
     private void Update()
     {
-        if (InteracaoRestaurant.EmTransicaoRefeicao)
-        {
-            PararMovimentoVisual();
-            return;
-        }
         var modoJogo = ModoJogoManager.Instance;
         bool modoInterface = modoJogo != null && modoJogo.uiMode;
         bool enquadramentoLogin = modoJogo != null && modoJogo.EnquadramentoLoginAtivo;
-        if (!controleAtivo || modoInterface || enquadramentoLogin)
+        bool transicaoRefeicao = InteracaoRestaurant.EmTransicaoRefeicao;
+        if (transicaoRefeicao || !controleAtivo || modoInterface || enquadramentoLogin)
         {
             PararMovimentoVisual();
             if (!controleAtivo && !modoInterface && !enquadramentoLogin && olharSemMover && !ModoVR)
@@ -356,7 +352,7 @@ public class FirstPlayerController : MonoBehaviour
             return;
         }
 
-        bool cursorLivre = !controleAtivo || ModoJogoManager.Instance?.uiMode == true;
+        bool cursorLivre = (!controleAtivo && !olharSemMover) || ModoJogoManager.Instance?.uiMode == true;
         Cursor.lockState = cursorLivre ? CursorLockMode.None : CursorLockMode.Locked;
         Cursor.visible = cursorLivre;
     }

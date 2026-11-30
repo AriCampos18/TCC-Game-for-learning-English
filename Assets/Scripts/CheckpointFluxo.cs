@@ -672,6 +672,16 @@ internal sealed partial class CheckpointJogo
         Capturar(revisao ? "review" : "scenario_active", visita, pose);
     }
 
+    private bool retomandoRevisao;
+    private TaskCompletionSource<bool> aberturaRevisao;
+    private int visitaAberturaRevisao;
+
+    internal void ConfirmarAberturaRevisao(int visita)
+    {
+        if (visita == visitaAberturaRevisao)
+            aberturaRevisao?.TrySetResult(true);
+    }
+
     internal async Task ContinuarMarcoInterno()
     {
         var tarefa = continuarMarco;
@@ -679,7 +689,44 @@ internal sealed partial class CheckpointJogo
         if (tarefa == null)
             return;
 
-        await tarefa();
+        DiagnosticarEtapa("resume restored milestone");
+        if (!retomandoRevisao)
+        {
+            await tarefa();
+            return;
+        }
+
+        visitaAberturaRevisao = SessaoCenario.Atual.Versao;
+        var abertura = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        aberturaRevisao = abertura;
+        try
+        {
+            using var cancelamento = vida.Token.Register(() => abertura.TrySetCanceled());
+            var execucao = tarefa();
+            if (await Task.WhenAny(abertura.Task, execucao) == abertura.Task)
+            {
+                _ = ObservarRevisaoRetomada(execucao);
+                await abertura.Task;
+                return;
+            }
+
+            await execucao;
+            // An empty review can finish directly at the scenario result.
+            if (!abertura.Task.IsCompletedSuccessfully && SessaoCenario.Atual.EmJogo
+                && SessaoCenario.Atual.Corresponde(visitaAberturaRevisao))
+                throw new InvalidDataException("A revisao restaurada terminou antes de abrir o exercicio ou exibir o resultado.");
+        }
+        finally
+        {
+            aberturaRevisao = null;
+        }
+    }
+
+    private async Task ObservarRevisaoRetomada(Task execucao)
+    {
+        try { await execucao; }
+        catch (OperationCanceledException) when (vida.IsCancellationRequested) { }
+        catch (Exception erro) { DiagnosticarFalha(EtapaDiagnostico, erro, this); }
     }
 
     internal void Resultado(bool salvarResultadoVisita)
@@ -766,8 +813,10 @@ internal sealed partial class CheckpointJogo
 
     private async Task Restaurar(JObject estado)
     {
+        DiagnosticarEtapa("validate snapshot phase, version and milestone");
         continuarMarco = null;
         string fase = (string)estado["phase"];
+        retomandoRevisao = fase == "review";
         string nivel = (string)estado["account_level"];
         var visita = estado["visit"] as JObject;
         var progresso = estado["progression"] as JObject;
@@ -874,8 +923,10 @@ internal sealed partial class CheckpointJogo
             versao = contexto.Preparar(cenario, (string)visita["level"]);
             if (fase == "scenario_intro" || entradaAtiva || interno)
             {
+                DiagnosticarEtapa("load mission catalog");
                 await selecao.PrepararEntradaCheckpoint(cenario, versao, vida.Token);
                 ValidarConta();
+                DiagnosticarEtapa("restore visit and missions");
                 var inicios = IniciosDeMissoes(visita);
                 if (!interno && (entradaAtiva || inicios.Count > 0)
                     && MissionManager.Instance?.RestaurarMissoesRoteiro(cenario, (JArray)visita["missions"], inicios) != true)
@@ -912,6 +963,7 @@ internal sealed partial class CheckpointJogo
                     }
                     var revisao = RevisaoManager.Instance;
                     revisao.IniciarCenario(cenario);
+                    if (restaurarFila) DiagnosticarEtapa("rebuild review queue");
                     if (restaurarFila && !await revisao.RestaurarFilaCheckpoint(
                         cenario, versao, (JArray)visita["review"]["queue"],
                         (JArray)visita["review"]["completed"], vida.Token))
@@ -947,6 +999,7 @@ internal sealed partial class CheckpointJogo
                     {
                         if (cenario == "Market")
                             RestaurarMarketDuranteRoteiro(visita, versao);
+                        DiagnosticarEtapa("validate and restore NPC script cursor");
                         retomarRoteiro = await ((IRoteiroNpcCheckpoint)apresentador).PrepararRetomada(visita, versao, vida.Token);
                         ValidarConta();
                     }
@@ -999,6 +1052,7 @@ internal sealed partial class CheckpointJogo
             }
         }
 
+        DiagnosticarEtapa("restore evaluation, cycle, decisions and progress bar");
         gerenciador.RestaurarCheckpoint(progresso, visita?["exercises"] as JArray ?? new JArray(),
             fase == "progression_result" || visita == null, visita);
         if (visita == null)
@@ -1026,7 +1080,10 @@ internal sealed partial class CheckpointJogo
             };
         }
         else if (!interno)
+        {
+            DiagnosticarEtapa("open scenario or progression result modal");
             final.RetomarResultadoCheckpoint(versao, fase, decisao);
+        }
     }
 
     internal static bool TemEntradaAtiva(JObject estado, string prefixo)

@@ -1389,8 +1389,10 @@ public class ModalExercicio : MonoBehaviour
 
             titulo.text = "Complete the Sentence";
             exercicioCompletarFrase.SetActive(true);
-            completarFraseUI.InicializarExercicio((ExercicioCompletarFrase)ex,
+            bool inicializado = completarFraseUI.InicializarExercicio((ExercicioCompletarFrase)ex,
                 confirmarResposta != null ? confirmarResposta.transform as RectTransform : null);
+            if (revisao && !inicializado)
+                throw new System.InvalidOperationException("Completar Frase: painel, lacunas ou opcoes indisponiveis na revisao.");
         }
     }
 

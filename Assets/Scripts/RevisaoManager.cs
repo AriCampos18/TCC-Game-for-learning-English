@@ -190,6 +190,7 @@ public class RevisaoManager : MonoBehaviour
     {
         var itens = new List<ExercicioRevisao>();
         var chaves = new HashSet<string>();
+        CheckpointJogo.Instance?.DiagnosticarEtapa($"review queue: {fila.Count} pending, {revisados.Count} completed");
         foreach (var chave in fila)
         {
             if (!SessaoCenario.Atual.Permite(cenario, visita) || token.IsCancellationRequested)
@@ -205,7 +206,11 @@ public class RevisaoManager : MonoBehaviour
             if (npc == null)
                 return false;
 
+            string itemDiagnostico = cenario == "Restaurant" && nivel == "A2" && npcKey == "restaurant_waiter_npc"
+                && ponto == "bill_request" && ordem == 1 ? "Restaurant A2 bill_request/1" : $"item {itens.Count + 1}";
+            CheckpointJogo.Instance?.DiagnosticarEtapa($"review queue: load catalog for {itemDiagnostico}");
             var catalogo = await ExerciseManager.Instance.LoadForPointAsync(npcKey, ponto, nivel, token);
+            CheckpointJogo.Instance?.DiagnosticarEtapa($"review queue: validate {itemDiagnostico}, catalog success={catalogo.Success}");
             if (!SessaoCenario.Atual.Permite(cenario, visita) || token.IsCancellationRequested
                 || !catalogo.Success || !catalogo.ByPoint.TryGetValue(ponto, out var exercicios))
                 return false;
@@ -213,7 +218,11 @@ public class RevisaoManager : MonoBehaviour
             var item = exercicios.SingleOrDefault(e => e.Exercise.ordemBanco == ordem
                 && e.Exercise.nivelBanco == nivel && (!id.HasValue || e.Exercise.idExercise == id.Value));
             if (item == null)
+            {
+                CheckpointJogo.Instance?.DiagnosticarEtapa($"review queue: no matching key, level, order and ID for {itemDiagnostico}");
                 return false;
+            }
+            CheckpointJogo.Instance?.DiagnosticarEtapa($"review queue: reconstruct {itemDiagnostico}");
 
             var ex = item.Exercise.CopiarParaRevisaoCheckpoint();
             var dados = chave["context"];
@@ -254,6 +263,7 @@ public class RevisaoManager : MonoBehaviour
         exerciciosErrados.AddRange(itens);
         foreach (var chave in revisados)
             revisadosCheckpoint.Add(chave.DeepClone());
+        CheckpointJogo.Instance?.DiagnosticarEtapa("review queue rebuilt");
         return true;
     }
 
@@ -321,6 +331,7 @@ public class RevisaoManager : MonoBehaviour
 
         if (revisoes.Count > 0)
         {
+            CheckpointJogo.Instance?.DiagnosticarEtapa("review modal: resolve exercise panel and review notice");
             ModalExercicio modalExercicio = ObterModalExercicio(modalOverride);
             if (modalExercicio == null)
                 return false;
@@ -564,6 +575,10 @@ public class RevisaoManager : MonoBehaviour
         bool faseAssociacao = false,
         string contextoVisual = null)
     {
+        string itemDiagnostico = npcApresentador is RestaurantWaiterNPC && SessaoCenario.Atual.Nivel == "A2"
+            && exercicio?.pointKey == "bill_request" && exercicio.ordemBanco == 1
+            ? "Restaurant A2 bill_request/1" : tipo.ToString();
+        CheckpointJogo.Instance?.DiagnosticarEtapa($"review modal: prepare {itemDiagnostico}");
         if (modalLegenda != null)
             modalLegenda.SetActive(false);
 
@@ -572,7 +587,10 @@ public class RevisaoManager : MonoBehaviour
         int visita = SessaoCenario.Atual.Versao;
         RectTransform rect = modalExercicio.panel.GetComponent<RectTransform>();
         if (enquadrarGarcom)
+        {
+            CheckpointJogo.Instance?.DiagnosticarEtapa($"review modal: frame waiter for {itemDiagnostico}");
             await npcApresentador.EntrarModoExercicio(tipo);
+        }
         else if (rect != null && tipo != TipoExercicio.Associacao)
         {
             rect.anchorMin = new Vector2(0.5f, 0.5f);
@@ -586,9 +604,20 @@ public class RevisaoManager : MonoBehaviour
         {
             if (!SessaoCenario.Atual.Permite(npcApresentador.Cenario, visita))
                 return false;
+            CheckpointJogo.Instance?.DiagnosticarEtapa($"review modal: open {itemDiagnostico}");
             modalExercicio.Abrir(tipo, exercicio, npcApresentador, revisao, faseAssociacao, contextoVisual);
             abertura = modalExercicio.VersaoAbertura;
+            if (modalExercicio.panel == null || !modalExercicio.panel.activeInHierarchy || modalExercicio.exercicioFinalizado)
+                throw new System.InvalidOperationException($"O painel de revisao nao ficou ativo para {itemDiagnostico}.");
+
+            CheckpointJogo.Instance?.DiagnosticarEtapa($"review modal: opened {itemDiagnostico}; await completion");
+            CheckpointJogo.Instance?.ConfirmarAberturaRevisao(visita);
             return await AguardarExercicioRevisao(modalExercicio);
+        }
+        catch (System.Exception erro)
+        {
+            CheckpointJogo.DiagnosticarFalha($"review modal: {itemDiagnostico}", erro, this);
+            throw;
         }
         finally
         {
@@ -606,7 +635,11 @@ public class RevisaoManager : MonoBehaviour
 
         int visita = visitaAtual;
         while (modalExercicio != null && !modalExercicio.exercicioFinalizado && SessaoCenario.Atual.Permite(cenarioAtual, visita))
+        {
+            if (modalExercicio.panel == null || !modalExercicio.panel.activeInHierarchy)
+                throw new System.InvalidOperationException("O painel de revisao foi ocultado antes da conclusao.");
             await Task.Yield();
+        }
 
         if (modalExercicio == null || !SessaoCenario.Atual.Permite(cenarioAtual, visita))
             return false;

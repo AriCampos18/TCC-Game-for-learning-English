@@ -30,6 +30,31 @@ internal sealed partial class CheckpointJogo : MonoBehaviour
     private string claimId;
     private long claimBase, claimGeracao;
 
+    private string etapaDiagnostico = "initialize";
+    internal string EtapaDiagnostico => etapaDiagnostico;
+
+    internal void DiagnosticarEtapa(string etapa)
+    {
+        etapaDiagnostico = etapa;
+        Debug.Log($"[Checkpoint] {etapa}.", this);
+    }
+
+    internal static void DiagnosticarFalha(string etapa, Exception erro, UnityEngine.Object contexto)
+    {
+        static string Sanitizar(string texto) => System.Text.RegularExpressions.Regex.Replace(texto ?? "",
+            @"(?i)\b(?:https?|postgres(?:ql)?)://[^\s]+|\b[\w.%+-]+@[\w.-]+\.[a-z]{2,}|(?<=\\Users\\)[^\\\s]+|(?<=/Users/)[^/\s]+|\b(?:Bearer\s+|(?:token|password|secret|authorization|cookie|checkpoint_binding)\s*[:=]\s*)[^\s,;]+",
+            "[oculto]");
+
+        for (var atual = erro; atual != null; atual = atual.InnerException)
+        {
+            string mensagem = atual is CheckpointApiException api
+                ? $"HTTP {api.Status} ({Sanitizar(api.Codigo)})"
+                : Sanitizar(System.Text.RegularExpressions.Regex.Replace(atual.Message,
+                    @"\b[A-Za-z0-9_-]{32,}(?:\.[A-Za-z0-9_-]+)*", "[oculto]"));
+            Debug.LogWarning($"[Checkpoint] Falha em {etapa} | {atual.GetType().FullName}: {mensagem}\n{Sanitizar(atual.StackTrace)}", contexto);
+        }
+    }
+
     internal static async Task<bool> Conectar(AuthenticationUIController auth)
     {
         if (!(auth.Session.AuthenticatedUserId is int id) || !auth.Session.IsAuthenticated)
@@ -50,12 +75,15 @@ internal sealed partial class CheckpointJogo : MonoBehaviour
         {
             novo.api = new CheckpointApi(auth.BackendBaseUrl, auth.Session, id);
             novo.arquivo = new CheckpointLocal(Application.persistentDataPath, id, novo.api.Ambiente);
+            novo.DiagnosticarEtapa("read local checkpoint (primary or backup)");
             novo.dispositivo = await Task.Run(novo.arquivo.Ler);
+            novo.DiagnosticarEtapa(novo.dispositivo == null ? "no valid local envelope" : "local envelope read");
             novo.ValidarConta();
             try { await novo.AssumirPosse(inicial: true); }
             catch (Exception e) when (Temporaria(e) && novo.vinculoConferido && novo.dispositivo?.Atual != null
                 && !novo.vida.IsCancellationRequested)
             {
+                DiagnosticarFalha(novo.EtapaDiagnostico, e, novo);
                 novo.Status = "Salvo localmente • sincronização pendente";
             }
             novo.ValidarConta();
@@ -65,23 +93,26 @@ internal sealed partial class CheckpointJogo : MonoBehaviour
                 try { await novo.Restaurar(atual); }
                 catch (InvalidDataException erro) when (MarcoAnteriorCompativel(atual, novo.dispositivo.MarcoAnterior))
                 {
+                    DiagnosticarFalha(novo.EtapaDiagnostico, erro, novo);
                     novo.ValidarConta();
                     novo.retomadaProtegida = true;
                     Debug.LogWarning($"Checkpoint diagnóstico: revisão {novo.dispositivo.Revisao} incompatível. "
-                        + $"{erro.Message} Tentando o marco anterior com gravação bloqueada.", novo);
+                        + "Tentando o marco anterior com gravação bloqueada.", novo);
                     await novo.Restaurar(novo.dispositivo.MarcoAnterior);
                     novo.modoGiro = (string)atual["preferences"]?["turn_mode"] ?? novo.modoGiro;
                     novo.Status = "Marco anterior retomado • checkpoint avançado protegido";
                 }
                 novo.RetomouFase = true;
             }
+            novo.DiagnosticarEtapa("checkpoint connection and restore preparation complete");
             novo.preparado = true;
             return true;
         }
-        catch (Exception e) when (Prevista(e))
+        catch (Exception e)
         {
             if (novo != null && !novo.descarregado)
-                Debug.LogWarning("Checkpoint: " + e.Message, novo);
+                DiagnosticarFalha(novo.EtapaDiagnostico, e, novo);
+            if (!Prevista(e)) throw;
             return false;
         }
         finally
@@ -138,7 +169,9 @@ internal sealed partial class CheckpointJogo : MonoBehaviour
     {
         if (claimId == null)
         {
+            if (inicial) DiagnosticarEtapa("read remote GET /api/game/state");
             var estado = await api.Estado(vida.Token);
+            if (inicial) DiagnosticarEtapa("validate remote envelope and session");
             ValidarConta();
             long revisao = (long)estado["revision"];
             long geracao = (long)estado["writer_epoch"];
@@ -150,6 +183,7 @@ internal sealed partial class CheckpointJogo : MonoBehaviour
             if (revisao == 0 && estado["legacy_base"]?.Type == JTokenType.String)
                 throw new InvalidDataException("Dados legados requerem reconciliação antes de adotar o checkpoint.");
 
+            if (inicial) DiagnosticarEtapa("reconcile remote and local checkpoints");
             var anterior = dispositivo?.Atual;
             long? revisaoLocal = dispositivo?.Revisao;
             if (dispositivo != null && !CheckpointSincronizacao.Reconciliar(dispositivo, vinculo, revisao, geracao, remoto))
@@ -182,6 +216,7 @@ internal sealed partial class CheckpointJogo : MonoBehaviour
             claimBase = revisao;
             claimGeracao = geracao;
         }
+        if (inicial) DiagnosticarEtapa("claim writer session");
         var posse = await api.Assumir(escritor, claimId, claimGeracao, vida.Token);
         ValidarConta();
         if ((long?)posse["revision"] != claimBase || (long?)posse["writer_epoch"] != claimGeracao + 1)
@@ -190,6 +225,7 @@ internal sealed partial class CheckpointJogo : MonoBehaviour
         dispositivo.Geracao = claimGeracao + 1;
         possuiEscrita = true;
         claimId = null;
+        if (inicial) DiagnosticarEtapa("record confirmed writer session locally");
         await GravarLocal();
         AtualizarStatus();
     }

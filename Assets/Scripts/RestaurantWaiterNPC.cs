@@ -2211,7 +2211,7 @@ else if (nivelAtual == "A2-B1")
     protected override async Task IniciarInteracao()
     {
         int visita = SessaoCenario.Atual.Versao;
-        LiberarOlharNaMesa();
+        LiberarOlharNaMesa(mostrarMira: false);
         nivelAtual = DadosJogador.nivelUsuario;
         try
         {
@@ -2317,6 +2317,7 @@ else if (nivelAtual == "A2-B1")
         }
 
         var mesa = mesaAtual;
+        mesa.ApresentarRefeicao(InteracaoRestaurant.EstadoRefeicao.Servida);
         using var cancelamento = new System.Threading.CancellationTokenSource();
         bool consumoIniciado = false;
 
@@ -2691,7 +2692,7 @@ else if (nivelAtual == "A2-B1")
             {
                 if (vaiAMesa && marcoParada != GarcomNaMesa && marcoParada != GarcomAguardandoConsumo)
                 {
-                    LiberarOlharNaMesa();
+                    LiberarOlharNaMesa(mostrarMira: false);
                     if (vaiAoBalcao && marcoParada != GarcomNoBalcao && marcoParada != PedidoPronto)
                     {
                         await IrAte(pontoBalcao, visita);
@@ -2717,11 +2718,10 @@ else if (nivelAtual == "A2-B1")
                     OrientarNaParada(pontoMesa);
 
                 if (indice == entrega) LiberarOlharNaMesa();
-                else if (preparandoPedido) LiberarOlharNaMesa(mostrarMira: false);
                 else EnquadrarAtendimento();
             }
 
-            if ((indice == entrega || indice == viagemEntrega) && mesaAtual != null && !RefeicaoConcluida())
+            if (indice == viagemEntrega && indice != entrega && mesaAtual != null && !RefeicaoConcluida())
                 mesaAtual.ApresentarRefeicao(InteracaoRestaurant.EstadoRefeicao.Servida);
             if (indice == viagemEmbalagem && mesaAtual != null)
                 mesaAtual.ApresentarRefeicao(InteracaoRestaurant.EstadoRefeicao.Embalada);

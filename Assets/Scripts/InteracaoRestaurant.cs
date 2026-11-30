@@ -30,6 +30,8 @@ public sealed class InteracaoRestaurant : MonoBehaviour
     private Collider alvo;
     private bool confirmado;
     private bool sentado;
+    private Transform cameraDoAssento;
+    private Vector3 posicaoCameraAntesDoAssento;
     private int quadroLiberado;
     private int visitaEtapa;
     private Transform inteiro, parcial, fritas, uva, laranja, limao, pratoVisual, caixaViagem;
@@ -241,6 +243,7 @@ public sealed class InteracaoRestaurant : MonoBehaviour
             throw new InvalidOperationException("Configure a mesa e a refeição do Restaurant.");
 
         MoverJogador(assento, orientar: true);
+        CentralizarVistaDesktopNoAssento();
         sentado = true;
         if (jogador.TryGetComponent<FirstPlayerController>(out var controle))
             controle.DesativarControle();
@@ -301,6 +304,7 @@ public sealed class InteracaoRestaurant : MonoBehaviour
 
         if (proxima == Etapa.Levantar)
         {
+            RestaurarVistaDesktopDoAssento();
             MoverJogador(posicaoEmPe);
             sentado = false;
             DefinirOlharSentado(false);
@@ -313,7 +317,7 @@ public sealed class InteracaoRestaurant : MonoBehaviour
     }
 
     internal bool AlvoDaRefeicao(Collider colisor) => Pendente == this && etapa == Etapa.Comer
-        && !confirmado && colisor != null && alvosRefeicao.Contains(colisor);
+        && !confirmado && colisor != null && (colisor == alvo || alvosRefeicao.Contains(colisor));
 
     internal bool MirarRefeicao(Ray raio, float alcance, LayerMask mascara, out RaycastHit acerto)
     {
@@ -340,8 +344,33 @@ public sealed class InteracaoRestaurant : MonoBehaviour
             confirmado = true;
     }
 
+    private void OnDisable() => RestaurarVistaDesktopDoAssento();
+
+    private void CentralizarVistaDesktopNoAssento()
+    {
+        if (UnityEngine.XR.XRSettings.isDeviceActive || cameraDoAssento != null
+            || !jogador.TryGetComponent<FirstPlayerController>(out var controle)
+            || controle.playerCamera == null || controle.playerCamera.parent != jogador)
+            return;
+
+        cameraDoAssento = controle.playerCamera;
+        posicaoCameraAntesDoAssento = cameraDoAssento.localPosition;
+        // Keep the authored seat elevation and the desktop eye height. Center the eyes
+        // over the anchor so yaw cannot sweep the camera forward into the table.
+        cameraDoAssento.localPosition = Vector3.up * posicaoCameraAntesDoAssento.y;
+    }
+
+    private void RestaurarVistaDesktopDoAssento()
+    {
+        if (cameraDoAssento != null && cameraDoAssento.parent == jogador &&
+            !UnityEngine.XR.XRSettings.isDeviceActive)
+            cameraDoAssento.localPosition = posicaoCameraAntesDoAssento;
+        cameraDoAssento = null;
+    }
+
     internal void Encerrar()
     {
+        RestaurarVistaDesktopDoAssento();
         sentado = false;
         DefinirOlharSentado(false);
         ApresentarRefeicao(EstadoRefeicao.Oculta);
