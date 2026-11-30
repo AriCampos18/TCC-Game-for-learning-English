@@ -473,11 +473,12 @@ public class InteracaoNPC : MonoBehaviour
                 // No desktop, podemos girar o jogador e inclinar a câmera para focar o NPC.
                 // Em VR, não alteramos a rotação do XR Origin nem da câmera:
                 // a orientação da cabeça deve continuar sob controle do headset.
-                if (!ModoVR)
+                if (!ModoVR && EnquadrarAoIniciarInteracao)
                     FocarNPCNoDesktop();
             }
 
-            await VirarParaPlayer();
+            if (EnquadrarAoIniciarInteracao)
+                await VirarParaPlayer();
             if (this == null || !SessaoCenario.Atual.Permite(Cenario, visita))
                 return;
 
@@ -506,9 +507,11 @@ public class InteracaoNPC : MonoBehaviour
         }
     }
 
-    private void FocarNPCNoDesktop()
+    protected virtual bool EnquadrarAoIniciarInteracao => true;
+
+    protected void FocarNPCNoDesktop()
     {
-        if (movimentoPlayer == null || movimentoPlayer.playerCamera == null)
+        if (ModoVR || movimentoPlayer == null || movimentoPlayer.playerCamera == null)
             return;
 
         Vector3 alvo = ObterPontoDeFoco();
@@ -529,7 +532,7 @@ public class InteracaoNPC : MonoBehaviour
         }
     }
 
-    private Vector3 ObterPontoDeFoco()
+    protected virtual Vector3 ObterPontoDeFoco()
     {
         Renderer r = GetComponentInChildren<Renderer>();
 
@@ -555,7 +558,7 @@ public class InteracaoNPC : MonoBehaviour
         if (direcao.sqrMagnitude > 0.0001f)
         {
             Quaternion rotacaoInicial = transform.rotation;
-            Quaternion rotacaoFinal = Quaternion.LookRotation(direcao);
+            Quaternion rotacaoFinal = RotacaoDoModeloNaDirecao(direcao);
 
             float tempo = 0f;
             const float duracao = 0.25f;
@@ -569,6 +572,16 @@ public class InteracaoNPC : MonoBehaviour
 
             transform.rotation = rotacaoFinal;
         }
+    }
+
+    protected virtual Quaternion RotacaoDoModeloNaDirecao(Vector3 direcao) => Quaternion.LookRotation(direcao);
+
+    protected Quaternion CorrecaoDeOrientacaoImportada()
+    {
+        var frente = Vector3.ProjectOnPlane(transform.forward, Vector3.up);
+        if (frente.sqrMagnitude < 0.01f)
+            frente = Vector3.ProjectOnPlane(transform.up, Vector3.up);
+        return Quaternion.Inverse(Quaternion.LookRotation(frente)) * transform.rotation;
     }
 
     public async Task EntrarModoExercicio(TipoExercicio tipo)
@@ -601,7 +614,7 @@ public class InteracaoNPC : MonoBehaviour
         direitaPlana.Normalize();
 
         Vector3 posicaoAlvoNPC = cam.position + (frentePlana * 1.5f) + (-direitaPlana * 0.6f);
-        posicaoAlvoNPC.y = npcPosicaoOriginal.y;
+        posicaoAlvoNPC.y = AlturaDoNpcNoExercicio(posicaoAlvoNPC, npcPosicaoOriginal.y);
 
         Vector3 direcaoOlhar = cam.position - posicaoAlvoNPC;
         direcaoOlhar.y = 0f;
@@ -609,7 +622,7 @@ public class InteracaoNPC : MonoBehaviour
         if (direcaoOlhar.sqrMagnitude < 0.0001f)
             direcaoOlhar = -frentePlana;
 
-        Quaternion rotNPCFinal = Quaternion.LookRotation(direcaoOlhar);
+        Quaternion rotNPCFinal = RotacaoDoModeloNaDirecao(direcaoOlhar);
 
         Vector3 npcInicio = transform.position;
         Quaternion rotNPCInicio = transform.rotation;
@@ -631,6 +644,8 @@ public class InteracaoNPC : MonoBehaviour
         if (!ModoVR)
             cam.localRotation = cameraRotacaoOriginal * Quaternion.Euler(0f, 8f, 0f);
     }
+
+    protected virtual float AlturaDoNpcNoExercicio(Vector3 posicaoAlvo, float alturaOriginal) => alturaOriginal;
 
     public async Task SairModoExercicio(TipoExercicio tipo)
     {

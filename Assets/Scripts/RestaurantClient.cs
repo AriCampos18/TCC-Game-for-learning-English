@@ -356,6 +356,7 @@ using UnityEngine.Networking;
 using System.IO;
 using TMPro;
 using System;
+using System.Linq;
 
 public class RestaurantClient : InteracaoNPC, IRoteiroNpcCheckpoint
 {
@@ -388,6 +389,8 @@ public class RestaurantClient : InteracaoNPC, IRoteiroNpcCheckpoint
     protected override void Start()
     {
         base.Start();
+        orientacaoDoModelo = CorrecaoDeOrientacaoImportada();
+        _ = ConfigurarPoseSentada();
         if (audioSourceComum == null)
         {
             audioSourceComum = gameObject.AddComponent<AudioSource>();
@@ -402,6 +405,137 @@ public class RestaurantClient : InteracaoNPC, IRoteiroNpcCheckpoint
         exerciciosAlternativas = GarantirListaExercicios(exerciciosAlternativas);
         exerciciosWriting = GarantirListaExercicios(exerciciosWriting);
         exerciciosAssociacao = GarantirListaExercicios(exerciciosAssociacao);
+    }
+
+    private Avatar avatarDoGlb;
+    private Quaternion orientacaoDoModelo = Quaternion.identity;
+
+    protected override Quaternion RotacaoDoModeloNaDirecao(Vector3 direcao) =>
+        base.RotacaoDoModeloNaDirecao(direcao) * orientacaoDoModelo;
+
+    private void OnDestroy()
+    {
+        if (avatarDoGlb != null) Destroy(avatarDoGlb);
+    }
+
+    private async Task ConfigurarPoseSentada()
+    {
+        if (!TryGetComponent<Animator>(out var animator) || animator == null) return;
+        var ossos = GetComponentsInChildren<Transform>(true);
+        Transform Osso(string nome) => Array.Find(ossos, t => t.name.StartsWith(nome + "_", StringComparison.OrdinalIgnoreCase));
+        var mapa = new (string humano, string modelo)[]
+        {
+            ("Hips", "Hips"), ("Spine", "Spine_01"), ("Chest", "Spine_02"), ("Neck", "Neck"), ("Head", "Head"),
+            ("LeftUpperLeg", "LeftUpLeg"), ("LeftLowerLeg", "LeftLeg"), ("LeftFoot", "LeftFoot"),
+            ("RightUpperLeg", "RightUpLeg"), ("RightLowerLeg", "RightLeg"), ("RightFoot", "RightFoot"),
+            ("LeftShoulder", "LeftClavicle"), ("LeftUpperArm", "LeftArm"), ("LeftLowerArm", "LeftForeArm"), ("LeftHand", "LeftHand"),
+            ("RightShoulder", "RightClavicle"), ("RightUpperArm", "RightArm"), ("RightLowerArm", "RightForeArm"), ("RightHand", "RightHand")
+        };
+        var humanos = new List<HumanBone>();
+        foreach (var (humano, modelo) in mapa)
+        {
+            var osso = Osso(modelo);
+            if (osso != null)
+                humanos.Add(new HumanBone { humanName = humano, boneName = osso.name, limit = new HumanLimit { useDefaultValues = true } });
+        }
+
+        var quadril = Osso("Hips");
+        var coxaEsquerda = Osso("LeftUpLeg");
+        var coxaDireita = Osso("RightUpLeg");
+        var joelhoEsquerdo = Osso("LeftLeg");
+        var joelhoDireito = Osso("RightLeg");
+        var peEsquerdo = Osso("LeftFoot");
+        var peDireito = Osso("RightFoot");
+        if (humanos.Count != mapa.Length || quadril == null || coxaEsquerda == null || coxaDireita == null
+            || joelhoEsquerdo == null || joelhoDireito == null || peEsquerdo == null || peDireito == null)
+            return;
+
+        var poseOriginal = ossos.Select(t => (t.localPosition, t.localRotation, t.localScale)).ToArray();
+        var descricao = new HumanDescription
+        {
+            human = humanos.ToArray(),
+            skeleton = ossos.Select(t => new SkeletonBone {
+                name = t.name, position = t.localPosition, rotation = t.localRotation, scale = t.localScale
+            }).ToArray(),
+            upperArmTwist = 0.5f, lowerArmTwist = 0.5f, upperLegTwist = 0.5f, lowerLegTwist = 0.5f,
+            armStretch = 0.05f, legStretch = 0.05f
+        };
+        animator.applyRootMotion = false;
+        try { avatarDoGlb = AvatarBuilder.BuildHumanAvatar(gameObject, descricao); }
+        catch (InvalidOperationException erro) { Debug.LogWarning(erro.Message, this); }
+        string motivo = "o Avatar Humanoid do GLB não foi validado";
+        if (avatarDoGlb != null && avatarDoGlb.isValid && avatarDoGlb.isHuman && animator.runtimeAnimatorController != null)
+        {
+            animator.avatar = avatarDoGlb;
+            animator.Rebind();
+            int estadoSentado = Animator.StringToHash("Base Layer.Sitting Idle");
+            if (animator.HasState(0, estadoSentado))
+            {
+                animator.Play(estadoSentado, 0, 0f);
+                // Rebind e Update(0) podem expor a pose de repouso antes da avaliação real do clip.
+                float limite = Time.unscaledTime + 1f;
+                do
+                {
+                    await Awaitable.NextFrameAsync();
+                    if (this == null || animator == null || !isActiveAndEnabled) return;
+                    var estado = animator.GetCurrentAnimatorStateInfo(0);
+                    if (estado.fullPathHash == estadoSentado && estado.normalizedTime > 0f
+                        && Mathf.Abs(Vector3.Dot((joelhoEsquerdo.position - coxaEsquerda.position).normalized, Vector3.up)) < 0.65f)
+                        return;
+                }
+                while (Time.unscaledTime < limite);
+                motivo = "Sitting Idle não produziu uma pose sentada no Avatar do GLB";
+            }
+            else motivo = "o Animator Controller não contém Base Layer.Sitting Idle";
+        }
+
+        // O GLB continua usando a malha, os ossos e os materiais originais se o retargeting rejeitar a pose.
+        Debug.LogWarning($"Restaurant Client: {motivo}. Aplicando pose sentada nos ossos originais.", this);
+        animator.enabled = false;
+        for (int i = 0; i < ossos.Length; i++)
+        {
+            var (posicao, rotacao, escala) = poseOriginal[i];
+            ossos[i].SetLocalPositionAndRotation(posicao, rotacao);
+            ossos[i].localScale = escala;
+        }
+        var lateral = Vector3.ProjectOnPlane(coxaDireita.position - coxaEsquerda.position, Vector3.up);
+        if (lateral.sqrMagnitude < 0.0001f) return;
+        var frente = Vector3.Cross(lateral, Vector3.up).normalized;
+        float alturaCoxas = Vector3.Dot((coxaEsquerda.position + coxaDireita.position
+            - joelhoEsquerdo.position - joelhoDireito.position) * 0.5f, Vector3.up);
+        quadril.position -= Vector3.up * Mathf.Max(0f, alturaCoxas);
+        DobrarPerna(coxaEsquerda, joelhoEsquerdo, peEsquerdo, frente);
+        DobrarPerna(coxaDireita, joelhoDireito, peDireito, frente);
+        ApoiarBraco(Osso("LeftArm"), Osso("LeftForeArm"), Osso("LeftHand"), coxaEsquerda, joelhoEsquerdo);
+        ApoiarBraco(Osso("RightArm"), Osso("RightForeArm"), Osso("RightHand"), coxaDireita, joelhoDireito);
+    }
+
+    private static void ApoiarBraco(Transform braco, Transform antebraco, Transform mao, Transform coxa, Transform joelho)
+    {
+        if (braco == null || antebraco == null || mao == null) return;
+        Vector3 ombro = braco.position;
+        Vector3 alvo = Vector3.Lerp(coxa.position, joelho.position, 0.72f);
+        float superior = Vector3.Distance(ombro, antebraco.position);
+        float inferior = Vector3.Distance(antebraco.position, mao.position);
+        alvo += Vector3.up * (superior * 0.18f);
+        Vector3 direcao = (alvo - ombro).normalized;
+        float distancia = Mathf.Clamp(Vector3.Distance(ombro, alvo),
+            Mathf.Abs(superior - inferior) + 0.001f, superior + inferior - 0.001f);
+        Vector3 paraBaixo = Vector3.ProjectOnPlane(Vector3.down, direcao).normalized;
+        float projecao = (distancia * distancia + superior * superior - inferior * inferior) / (2f * distancia);
+        float dobra = Mathf.Sqrt(Mathf.Max(0f, superior * superior - projecao * projecao));
+        Vector3 cotovelo = ombro + direcao * projecao + paraBaixo * dobra;
+        braco.rotation = Quaternion.FromToRotation(antebraco.position - ombro, cotovelo - ombro) * braco.rotation;
+        antebraco.rotation = Quaternion.FromToRotation(mao.position - antebraco.position, alvo - antebraco.position)
+            * antebraco.rotation;
+    }
+
+    private static void DobrarPerna(Transform coxa, Transform joelho, Transform pe, Vector3 frente)
+    {
+        var rotacaoPe = pe.rotation;
+        coxa.rotation = Quaternion.FromToRotation(joelho.position - coxa.position, frente) * coxa.rotation;
+        joelho.rotation = Quaternion.FromToRotation(pe.position - joelho.position, Vector3.down) * joelho.rotation;
+        pe.rotation = rotacaoPe;
     }
 
     private void InicializarConteudosPorNivel(ConteudoRoteiro descricao = null, string nivelDescricao = null)

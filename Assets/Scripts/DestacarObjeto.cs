@@ -6,6 +6,11 @@ public class DestacarObjeto : MonoBehaviour
 
     void Awake()
     {
+        RecarregarContornos();
+    }
+
+    internal void RecarregarContornos()
+    {
         outlines = GetComponentsInChildren<Outline>(true);
         SetHighlight(false);
     }

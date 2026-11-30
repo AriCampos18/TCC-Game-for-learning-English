@@ -1022,12 +1022,36 @@ public class RestaurantWaiterNPC : InteracaoNPC, IRoteiroNpcCheckpoint
     List<string> dialogoAtual;
     private const string NpcKey = MissoesRestaurant.Garcom;
     private InteracaoRestaurant mesaAtual;
+    [SerializeField] private Transform pontoMesa;
+    [SerializeField] private Transform pontoBalcao;
+    [SerializeField, Tooltip("Pontos intermediários em ordem do balcão para a mesa.")]
+    private Transform[] pontosIntermediarios = Array.Empty<Transform>();
+    [SerializeField, Min(0.1f)] private float velocidadeGarcom = 1.5f;
+    [SerializeField, Min(1f)] private float velocidadeGiroGarcom = 240f;
+    private Transform paradaAtual;
+    [SerializeField] private Animator animatorGarcom;
+    private static readonly int Andando = Animator.StringToHash("IsWalking");
+    private static readonly int Idle = Animator.StringToHash("Base Layer.Idle");
+    private bool temParametroAndando;
+    private Quaternion orientacaoDoModelo = Quaternion.identity;
+    private float alturaDoModelo;
+    private Renderer[] partesVisuais;
+    [SerializeField] private Collider[] collidersPisoGarcom = Array.Empty<Collider>();
+    [SerializeField] private Transform edificioRestaurante;
+    private MeshFilter pisoRestaurante;
+    private bool cameraLivreNaMesa;
+    private const string GarcomNoBalcao = "waiter.counter";
+    private const string GarcomNaMesa = "waiter.table";
+    private const string PedidoPronto = "waiter.meal_ready";
+    private const string GarcomAguardandoConsumo = "waiter.meal_counter";
+    private const float DuracaoPreparoPedido = 5f;
     private int ultimaVisita;
     private int VisitaAtual => MissionManager.Instance?.VisitaRestaurant ?? 0;
 
     protected override bool PermitirReinteracaoAposConclusao => mesaAtual != null;
 
     protected override bool PodeIniciarComDialogo => mesaAtual != null;
+    protected override bool EnquadrarAoIniciarInteracao => false;
 
     public override bool PodeInteragir() => mesaAtual != null && VisitaAtual == ultimaVisita && base.PodeInteragir();
 
@@ -1044,6 +1068,7 @@ public class RestaurantWaiterNPC : InteracaoNPC, IRoteiroNpcCheckpoint
         {
             mesa.Sentar();
             mesaAtual = mesa;
+            cameraLivreNaMesa = true;
             if (IdentificarMesa(mesa, MesasCheckpoint()) == null)
                 Debug.LogWarning("Restaurant: configure chaves de checkpoint únicas nas mesas do garçom.", mesa);
             ultimaVisita = VisitaAtual;
@@ -1094,6 +1119,29 @@ public class RestaurantWaiterNPC : InteracaoNPC, IRoteiroNpcCheckpoint
     protected override void Start()
     {
         base.Start();
+        orientacaoDoModelo = CorrecaoDeOrientacaoImportada();
+        MedirPivoDaMalha();
+        if (edificioRestaurante != null)
+        {
+            pisoRestaurante = edificioRestaurante.GetComponentsInChildren<MeshFilter>(true)
+                .FirstOrDefault(filtro => filtro.sharedMesh != null &&
+                    string.Equals(filtro.sharedMesh.name.Replace('_', '.'), "Floor.001", StringComparison.OrdinalIgnoreCase));
+        }
+        if (pisoRestaurante == null)
+            Debug.LogWarning("Restaurant: malha Floor.001 ausente. A altura do garçom usará os colliders de piso vinculados.", this);
+        if (animatorGarcom == null) animatorGarcom = GetComponentInChildren<Animator>(true);
+        if (animatorGarcom != null)
+        {
+            animatorGarcom.applyRootMotion = false;
+            if (GetComponentInChildren<SkinnedMeshRenderer>(true) == null)
+            {
+                // O GLB original é uma malha estática, sem um rig para animar.
+                animatorGarcom.enabled = false;
+            }
+            temParametroAndando = animatorGarcom.isActiveAndEnabled && animatorGarcom.parameters.Any(p => p.nameHash == Andando
+                && p.type == AnimatorControllerParameterType.Bool);
+        }
+        RestaurarParada(pontoBalcao);
         if (audioSourceComum == null)
         {
             audioSourceComum = gameObject.AddComponent<AudioSource>();
@@ -1120,6 +1168,187 @@ public class RestaurantWaiterNPC : InteracaoNPC, IRoteiroNpcCheckpoint
         else
         {
             cumprimento = "Good evening!";
+        }
+    }
+
+    private void MedirPivoDaMalha()
+    {
+        partesVisuais = GetComponentsInChildren<Renderer>()
+            .Where(r => r.enabled && (r is MeshRenderer || r is SkinnedMeshRenderer)).ToArray();
+        if (partesVisuais.Length == 0)
+        {
+            Debug.LogError("Restaurant: o garçom está sem renderizadores ativos.", this);
+            return;
+        }
+
+        float sola = float.PositiveInfinity;
+        var vertices = new List<Vector3>();
+        foreach (var parte in partesVisuais)
+        {
+            if (parte is MeshRenderer && parte.TryGetComponent<MeshFilter>(out var filtro)
+                && filtro.sharedMesh != null && filtro.sharedMesh.isReadable)
+            {
+                filtro.sharedMesh.GetVertices(vertices);
+                foreach (var vertice in vertices)
+                    sola = Mathf.Min(sola, parte.transform.TransformPoint(vertice).y);
+            }
+            else
+                sola = Mathf.Min(sola, parte.bounds.min.y);
+        }
+        if (!float.IsInfinity(sola))
+            alturaDoModelo = transform.position.y - sola;
+    }
+
+    protected override Vector3 ObterPontoDeFoco()
+    {
+        if (partesVisuais == null || partesVisuais.Length == 0)
+            return base.ObterPontoDeFoco();
+        var limites = partesVisuais[0].bounds;
+        for (int i = 1; i < partesVisuais.Length; i++)
+            limites.Encapsulate(partesVisuais[i].bounds);
+        var alvo = limites.center;
+        alvo.y = Mathf.Lerp(limites.min.y, limites.max.y, alturaFocoCamera);
+        return alvo;
+    }
+
+    protected override void ReiniciarVisita()
+    {
+        RestaurarParada(pontoBalcao);
+    }
+
+    private void DefinirAndando(bool andando)
+    {
+        if (animatorGarcom != null && temParametroAndando)
+            animatorGarcom.SetBool(Andando, andando);
+    }
+
+    private void RestaurarParada(Transform parada)
+    {
+        DefinirAndando(false);
+        if (animatorGarcom != null && animatorGarcom.isActiveAndEnabled && animatorGarcom.HasState(0, Idle))
+            animatorGarcom.Play(Idle, 0, 0f);
+        if (parada == null) return;
+        PosicionarModeloNoPiso(parada.position);
+        paradaAtual = parada;
+        OrientarNaParada(parada);
+    }
+
+    private void PosicionarModeloNoPiso(Vector3 piso)
+    {
+        piso.y = AlturaDoPiso(piso);
+        transform.position = piso + Vector3.up * alturaDoModelo;
+    }
+
+    private float AlturaDoPiso(Vector3 referencia)
+    {
+        if (pisoRestaurante != null)
+        {
+            var malha = pisoRestaurante.sharedMesh.bounds;
+            var piso = pisoRestaurante.transform;
+            var dimensoes = malha.size;
+            var normalLocal = dimensoes.y <= dimensoes.x && dimensoes.y <= dimensoes.z
+                ? Vector3.up : dimensoes.x <= dimensoes.z ? Vector3.right : Vector3.forward;
+            var plano = new Plane(piso.TransformDirection(normalLocal), piso.TransformPoint(malha.center));
+            if (Mathf.Abs(plano.normal.y) > 0.7f)
+            {
+                float distancia = plano.GetDistanceToPoint(referencia) / plano.normal.y;
+                var contato = referencia - Vector3.up * distancia;
+                malha.Expand(0.002f);
+                if (malha.Contains(piso.InverseTransformPoint(contato)))
+                    return contato.y;
+            }
+        }
+
+        // Consulta só os colliders do prédio. Tampos e assentos ficam fora da amostragem.
+        var raio = new Ray(referencia + Vector3.up * 0.12f, Vector3.down);
+        float menorDistancia = 1.2f;
+        float altura = referencia.y;
+        foreach (var piso in collidersPisoGarcom)
+        {
+            if (piso == null || !piso.enabled || !piso.gameObject.activeInHierarchy
+                || !piso.Raycast(raio, out var contato, menorDistancia) || contato.normal.y < 0.7f) continue;
+            menorDistancia = contato.distance;
+            altura = contato.point.y;
+        }
+        return altura;
+    }
+
+    protected override float AlturaDoNpcNoExercicio(Vector3 posicaoAlvo, float alturaOriginal)
+    {
+        posicaoAlvo.y = alturaOriginal - alturaDoModelo;
+        return AlturaDoPiso(posicaoAlvo) + alturaDoModelo;
+    }
+
+    private void OrientarNaParada(Transform parada)
+    {
+        Vector3 direcao = parada == pontoMesa && movimentoPlayer != null
+            ? movimentoPlayer.transform.position - transform.position : parada.forward;
+        OrientarModelo(direcao);
+    }
+
+    private void OrientarModelo(Vector3 direcao)
+    {
+        direcao.y = 0f;
+        if (direcao.sqrMagnitude > 0.001f)
+            transform.rotation = RotacaoDoModeloNaDirecao(direcao);
+    }
+
+    protected override Quaternion RotacaoDoModeloNaDirecao(Vector3 direcao) =>
+        base.RotacaoDoModeloNaDirecao(-direcao) * orientacaoDoModelo;
+
+    private async Task IrAte(Transform parada, int visita, System.Threading.CancellationToken cancelamento = default)
+    {
+        ValidarVisita(visita);
+        cancelamento.ThrowIfCancellationRequested();
+        if (parada == null || pontoMesa == null || pontoBalcao == null)
+            throw new InvalidOperationException("Restaurant: vincule PontoMesa e PontoBalcao para iniciar o atendimento.");
+
+        if (paradaAtual == parada)
+        {
+            OrientarNaParada(parada);
+            return;
+        }
+
+        bool indoParaMesa = parada == pontoMesa;
+        var percurso = pontosIntermediarios ?? Array.Empty<Transform>();
+        int quantidade = percurso.Length;
+        float velocidade = Mathf.Max(0.1f, velocidadeGarcom);
+        Vector3 piso = transform.position - Vector3.up * alturaDoModelo;
+        paradaAtual = null;
+        try
+        {
+            for (int i = 0; i <= quantidade; i++)
+            {
+                var ponto = i == quantidade ? parada : percurso[indoParaMesa ? i : quantidade - 1 - i];
+                if (ponto == null) continue;
+
+                Vector3 destino = ponto.position;
+                destino.y = piso.y;
+                while (piso != destino)
+                {
+                    ValidarVisita(visita);
+                    cancelamento.ThrowIfCancellationRequested();
+                    if (!isActiveAndEnabled) throw new OperationCanceledException();
+                    float delta = Time.deltaTime;
+                    Vector3 direcao = destino - piso;
+                    direcao.y = 0f;
+                    if (direcao.sqrMagnitude > 0.0001f)
+                        transform.rotation = Quaternion.RotateTowards(transform.rotation,
+                            RotacaoDoModeloNaDirecao(direcao), velocidadeGiroGarcom * delta);
+                    DefinirAndando(delta > 0f);
+                    piso = Vector3.MoveTowards(piso, destino, velocidade * delta);
+                    PosicionarModeloNoPiso(piso);
+                    await Awaitable.NextFrameAsync();
+                }
+            }
+            ValidarVisita(visita);
+            PosicionarModeloNoPiso(parada.position);
+            paradaAtual = parada;
+            OrientarNaParada(parada);
+        }
+        finally
+        {
+            DefinirAndando(false);
         }
     }
 
@@ -1981,6 +2210,7 @@ else if (nivelAtual == "A2-B1")
 
     protected override async Task IniciarInteracao()
     {
+        LiberarOlharNaMesa();
         nivelAtual = DadosJogador.nivelUsuario;
         try
         {
@@ -2037,37 +2267,82 @@ else if (nivelAtual == "A2-B1")
 
     private async Task AguardarSentado(InteracaoRestaurant.Etapa etapa)
     {
-        DefinirCursorDesktop(false);
-        if (movimentoPlayer != null)
-            movimentoPlayer.PermitirOlharSemMover(true);
-        try
-        {
-            await mesaAtual.Aguardar(etapa);
-        }
-        finally
-        {
-            if (movimentoPlayer != null)
-                movimentoPlayer.PermitirOlharSemMover(false);
-        }
+        LiberarOlharNaMesa();
+        await mesaAtual.Aguardar(etapa);
     }
 
-    private async Task Comer(InteracaoRestaurant.EstadoRefeicao estadoFinal, Action registrarProximaEtapa)
+    private void LiberarOlharNaMesa()
+    {
+        cameraLivreNaMesa = true;
+        mesaAtual?.DefinirOlharSentado(true);
+    }
+
+    private void EnquadrarAtendimento()
+    {
+        if (mesaAtual == null || !mesaAtual.Sentado) return;
+        mesaAtual.DefinirOlharSentado(false);
+        if (cameraLivreNaMesa)
+            FocarNPCNoDesktop();
+        cameraLivreNaMesa = false;
+    }
+
+    private bool RefeicaoConcluida()
     {
         string missao = MissoesRestaurant.ChaveRefeicao(SessaoCenario.Atual.Nivel);
-        if (missao != null && MissionManager.Instance?.MissaoConcluida(missao) == true)
+        return missao != null && MissionManager.Instance?.MissaoConcluida(missao) == true;
+    }
+
+    private async Task Comer(InteracaoRestaurant.EstadoRefeicao estadoFinal, int visita,
+        Action registrarBalcao, Action registrarProximaEtapa)
+    {
+        if (RefeicaoConcluida())
         {
             // Checkpoints antigos podem ter persistido a missão antes de avançar o cursor.
             mesaAtual.ApresentarRefeicao(estadoFinal);
+            RestaurarParada(pontoMesa);
             registrarProximaEtapa();
             return;
         }
 
-        await AguardarSentado(InteracaoRestaurant.Etapa.Comer);
-        await mesaAtual.SimularRefeicao(estadoFinal, () =>
+        var mesa = mesaAtual;
+        if (crosshair != null) crosshair.SetActive(true);
+        using var cancelamento = new System.Threading.CancellationTokenSource();
+        bool consumoIniciado = false;
+
+        async Task IrAoBalcao()
         {
-            Emitir("marco_fluxo", MissoesRestaurant.RefeicaoConcluida);
-            registrarProximaEtapa();
-        });
+            await IrAte(pontoBalcao, visita, cancelamento.Token);
+            if (!consumoIniciado) registrarBalcao();
+        }
+
+        var ida = IrAoBalcao();
+        async Task VoltarAMesa()
+        {
+            await ida;
+            await IrAte(pontoMesa, visita, cancelamento.Token);
+        }
+
+        try
+        {
+            var confirmar = AguardarSentado(InteracaoRestaurant.Etapa.Comer);
+            if (await Task.WhenAny(confirmar, ida) == ida)
+                await ida;
+            await confirmar;
+            consumoIniciado = true;
+            if (crosshair != null && SessaoCenario.Atual.Versao == visita) crosshair.SetActive(false);
+            await Task.WhenAll(mesa.SimularRefeicao(estadoFinal, () =>
+            {
+                Emitir("marco_fluxo", MissoesRestaurant.RefeicaoConcluida);
+                registrarProximaEtapa();
+            }), VoltarAMesa());
+        }
+        finally
+        {
+            cancelamento.Cancel();
+            if (crosshair != null && SessaoCenario.Atual.Versao == visita) crosshair.SetActive(false);
+            try { await ida; }
+            catch (OperationCanceledException) when (cancelamento.IsCancellationRequested) { }
+        }
     }
 
     private InteracaoRestaurant[] MesasCheckpoint() =>
@@ -2095,9 +2370,13 @@ else if (nivelAtual == "A2-B1")
         nivelAtual = SessaoCenario.Atual.Nivel;
         cumprimento = RoteiroNpcCheckpoint.SaudacaoSalva(visita);
         InicializarConteudosPorNivel();
-        var roteiro = CriarRoteiro(versao);
+        string paradaSalva = (string)visita["safe_steps"]?.ElementAtOrDefault(5);
+        var roteiro = CriarRoteiro(versao, retomando: true, paradaSalva: paradaSalva);
         var cursor = roteiro.Validar(visita);
-        if (cursor.Situacao.Length != 3 || (cursor.Situacao[2] != "table.seated" && cursor.Situacao[2] != "table.standing"))
+        if (cursor.Situacao.Length < 3 || cursor.Situacao.Length > 4
+            || (cursor.Situacao.Length == 4 && paradaSalva != GarcomNoBalcao && paradaSalva != GarcomNaMesa
+                && paradaSalva != PedidoPronto && paradaSalva != GarcomAguardandoConsumo)
+            || (cursor.Situacao[2] != "table.seated" && cursor.Situacao[2] != "table.standing"))
             throw new System.IO.InvalidDataException("Estado da mesa inválido.");
         string etapa = (string)visita["safe_steps"][1];
         bool estavaEmPe = etapa == "action.table.customer" || etapa == "action.table.return";
@@ -2125,6 +2404,7 @@ else if (nivelAtual == "A2-B1")
             try
             {
                 mesa.RetomarPosicao(cursor.Situacao[2] == "table.seated");
+                cameraLivreNaMesa = true;
                 await roteiro.Executar(cursor.Indice);
             }
             finally
@@ -2178,6 +2458,7 @@ else if (nivelAtual == "A2-B1")
         {
             ValidarVisita(versao);
             mesa.RetomarPosicao(false);
+            RestaurarParada(pontoBalcao);
         }, async () =>
         {
             ValidarVisita(versao);
@@ -2193,7 +2474,8 @@ else if (nivelAtual == "A2-B1")
         return CriarRoteiro(0, conteudo, nivel);
     }
 
-    private RoteiroNpcCheckpoint CriarRoteiro(int visita, ConteudoRoteiro descricao = null, string nivelDescricao = null)
+    private RoteiroNpcCheckpoint CriarRoteiro(int visita, ConteudoRoteiro descricao = null,
+        string nivelDescricao = null, bool retomando = false, string paradaSalva = null)
     {
         string nivelAtual = nivelDescricao ?? this.nivelAtual;
         var dialogoAtual = descricao?.Falas ?? this.dialogoAtual;
@@ -2205,34 +2487,53 @@ else if (nivelAtual == "A2-B1")
         var exerciciosAssociacao = descricao?.exerciciosAssociacao ?? this.exerciciosAssociacao;
 
         var mesas = MesasCheckpoint();
+        string marcoParada = null;
         var roteiro = new RoteiroNpcCheckpoint(this, visita, () =>
         {
             string mesa = IdentificarMesa(mesaAtual, mesas);
             string saudacao = RoteiroNpcCheckpoint.ChaveSaudacao(cumprimento);
-            return mesa == null || saudacao == null ? null
-                : new[] { saudacao, mesa, mesaAtual.Sentado ? "table.seated" : "table.standing" };
+            if (mesa == null || saudacao == null) return null;
+            var posicao = mesaAtual.Sentado ? "table.seated" : "table.standing";
+            return marcoParada == null ? new[] { saudacao, mesa, posicao }
+                : new[] { saudacao, mesa, posicao, marcoParada };
         });
         void Fala(int indice) => roteiro.Fala(dialogoAtual[indice], () => PlayAudioETexto(indice));
         void Exercicio(string ponto, int ordem, ExercicioBase fallback) =>
             roteiro.Exercicio(ponto, ordem, () => AbrirExercicioDoPonto(ponto, ordem, fallback), modelo: fallback);
+        int saidaCliente = -1, retornoCliente = -1;
         void Cliente()
         {
+            saidaCliente = roteiro.QuantidadeEtapas;
             roteiro.Acao("table.stand", LevantarParaCliente);
             roteiro.Acao("table.customer", ConversarComCliente);
+            retornoCliente = roteiro.QuantidadeEtapas;
             roteiro.Acao("table.return", RetornarParaMesa);
         }
-        int entrega = -1, embalagem = -1;
+        int entrega = -1, embalagem = -1, viagemEntrega = -1, viagemEmbalagem = -1;
         void Refeicao()
         {
             entrega = roteiro.QuantidadeEtapas;
+            if (viagemEntrega < 0) viagemEntrega = entrega;
             roteiro.Acao("table.meal", () => Comer(embalagem > entrega
                 ? InteracaoRestaurant.EstadoRefeicao.Restante : InteracaoRestaurant.EstadoRefeicao.Oculta,
-                roteiro.RegistrarProximaEtapa));
+                visita,
+                () =>
+                {
+                    marcoParada = GarcomAguardandoConsumo;
+                    roteiro.AtualizarCursor();
+                },
+                () =>
+                {
+                    marcoParada = null;
+                    roteiro.RegistrarProximaEtapa();
+                }));
         }
         void Embalagem(int indice)
         {
+            if (nivelAtual != "A2") viagemEmbalagem = roteiro.QuantidadeEtapas;
             Fala(indice);
             embalagem = roteiro.QuantidadeEtapas;
+            if (nivelAtual == "A2") viagemEmbalagem = embalagem;
         }
 
         switch (nivelAtual)
@@ -2263,6 +2564,7 @@ else if (nivelAtual == "A2-B1")
                 Exercicio("meal_order", 1, exerciciosCriarFrases[0]);
                 Fala(3);
                 Exercicio("preparation_time", 1, exerciciosAlternativas[0]);
+                viagemEntrega = roteiro.QuantidadeEtapas;
                 Fala(4);
                 Refeicao();
                 Fala(5);
@@ -2341,11 +2643,79 @@ else if (nivelAtual == "A2-B1")
                 Exercicio("restaurant_vocabulary", 1, exerciciosAssociacao[0]);
                 break;
         }
-        roteiro.PrepararEtapa = indice => mesaAtual?.ApresentarRefeicao(indice == entrega
-            ? InteracaoRestaurant.EstadoRefeicao.Servida
-            : indice > entrega && indice < embalagem
-                ? InteracaoRestaurant.EstadoRefeicao.Restante
-                : InteracaoRestaurant.EstadoRefeicao.Oculta);
+        roteiro.PrepararEtapa = indice =>
+        {
+            marcoParada = retomando ? paradaSalva : null;
+            if (mesaAtual == null) return;
+            var estado = InteracaoRestaurant.EstadoRefeicao.Oculta;
+            if (viagemEmbalagem >= 0 && indice > entrega && indice < roteiro.QuantidadeEtapas)
+                estado = indice < viagemEmbalagem || (indice == viagemEmbalagem && marcoParada != GarcomNaMesa)
+                    ? InteracaoRestaurant.EstadoRefeicao.Restante
+                    : InteracaoRestaurant.EstadoRefeicao.Embalada;
+            mesaAtual.ApresentarRefeicao(estado);
+        };
+        roteiro.AntesDaEtapa = async indice =>
+        {
+            if (indice == roteiro.QuantidadeEtapas) return;
+
+            bool duranteCliente = saidaCliente >= 0 && indice > saidaCliente && indice <= retornoCliente;
+            bool preparandoPedido = indice == viagemEntrega;
+            bool depoisDoCliente = retornoCliente >= 0 && preparandoPedido;
+            bool vaiAoBalcao = preparandoPedido || indice == viagemEmbalagem;
+            bool vaiAMesa = indice == 0 || indice == viagemEntrega || indice == viagemEmbalagem;
+            if (retomando)
+            {
+                if (!vaiAMesa && indice != entrega) marcoParada = null;
+                bool noBalcao = marcoParada == GarcomNoBalcao || marcoParada == PedidoPronto
+                    || marcoParada == GarcomAguardandoConsumo || (marcoParada != GarcomNaMesa
+                    && (indice == 0 || duranteCliente || depoisDoCliente));
+                RestaurarParada(noBalcao ? pontoBalcao : pontoMesa);
+                retomando = false;
+            }
+
+            if (indice == saidaCliente)
+            {
+                LiberarOlharNaMesa();
+                await IrAte(pontoBalcao, visita);
+            }
+            else if (!duranteCliente)
+            {
+                if (vaiAMesa && marcoParada != GarcomNaMesa && marcoParada != GarcomAguardandoConsumo)
+                {
+                    LiberarOlharNaMesa();
+                    if (vaiAoBalcao && marcoParada != GarcomNoBalcao && marcoParada != PedidoPronto)
+                    {
+                        await IrAte(pontoBalcao, visita);
+                        marcoParada = GarcomNoBalcao;
+                        roteiro.AtualizarCursor();
+                    }
+                    if (preparandoPedido && marcoParada != PedidoPronto)
+                    {
+                        float fimPreparo = Time.time + DuracaoPreparoPedido;
+                        while (Time.time < fimPreparo)
+                        {
+                            await Awaitable.NextFrameAsync();
+                            ValidarVisita(visita);
+                        }
+                        marcoParada = PedidoPronto;
+                        roteiro.AtualizarCursor();
+                    }
+                    await IrAte(pontoMesa, visita);
+                    marcoParada = GarcomNaMesa;
+                    roteiro.AtualizarCursor();
+                }
+                else if (pontoMesa != null)
+                    OrientarNaParada(pontoMesa);
+
+                if (indice == entrega) LiberarOlharNaMesa();
+                else EnquadrarAtendimento();
+            }
+
+            if (indice == entrega && mesaAtual != null && !RefeicaoConcluida())
+                mesaAtual.ApresentarRefeicao(InteracaoRestaurant.EstadoRefeicao.Servida);
+            if (indice == viagemEmbalagem && mesaAtual != null)
+                mesaAtual.ApresentarRefeicao(InteracaoRestaurant.EstadoRefeicao.Embalada);
+        };
         return roteiro;
     }
 

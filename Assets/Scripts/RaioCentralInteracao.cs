@@ -1,6 +1,7 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.XR;
+using TMPro;
 
 public class RaioCentralInteracao : MonoBehaviour
 {
@@ -17,8 +18,12 @@ public class RaioCentralInteracao : MonoBehaviour
     public InputActionReference vrInteractAction;
 
     private DestacarObjeto lastHighlighted;
+    private InteracaoRestaurant conjuntoRestaurant;
     private InteracaoNPC lastNPC;
     private GameObject objetoAtual;
+    private TMP_Text textoAvisoInteracao;
+    private string textoAvisoOriginal;
+    private bool avisoEatAtivo;
 
     private readonly System.Collections.Generic.List<GameObject> cestasRecolhidas =
         new System.Collections.Generic.List<GameObject>();
@@ -59,11 +64,40 @@ public class RaioCentralInteracao : MonoBehaviour
 
     private bool ModoVR => XRSettings.isDeviceActive;
 
+    private void MostrarAvisoRefeicao(bool mostrar)
+    {
+        if (modalAvisoMouse == null) return;
+        if (mostrar && textoAvisoInteracao == null)
+        {
+            foreach (var texto in modalAvisoMouse.GetComponentsInChildren<TMP_Text>(true))
+            {
+                if (texto.text?.Trim() != "Take") continue;
+                textoAvisoInteracao = texto;
+                textoAvisoOriginal = texto.text;
+                break;
+            }
+            if (textoAvisoInteracao == null) return;
+        }
+
+        if (avisoEatAtivo == mostrar) return;
+        avisoEatAtivo = mostrar;
+        if (textoAvisoInteracao != null)
+            textoAvisoInteracao.text = mostrar ? "Eat" : textoAvisoOriginal;
+        modalAvisoMouse.SetActive(mostrar);
+    }
+
+    private void OnDisable()
+    {
+        MostrarAvisoRefeicao(false);
+        ClearLast();
+    }
+
     private void Update()
     {
         var sessao = SessaoCenario.Atual;
         if (!sessao.EmJogo || !CheckpointJogo.PodeAvancar || InteracaoRestaurant.EmTransicaoRefeicao)
         {
+            MostrarAvisoRefeicao(false);
             ClearLast();
             if (modalAvisoMouse != null)
                 modalAvisoMouse.SetActive(false);
@@ -74,6 +108,7 @@ public class RaioCentralInteracao : MonoBehaviour
         CartaoQuartoHotel cartaoHotel = sessao.Permite("Hotel") ? CartaoQuartoHotel.Disponivel : null;
         InteracaoHome mesaHome = sessao.Permite("Home") ? InteracaoHome.MesaDisponivel : null;
         InteracaoRestaurant etapaRestaurant = sessao.Permite("Restaurant") ? InteracaoRestaurant.Pendente : null;
+        if (etapaRestaurant == null) MostrarAvisoRefeicao(false);
         if (GameProgress.EstaEmDialogo && cartaoHotel == null && mesaHome == null && etapaRestaurant == null)
         {
             if (modalAvisoMouse != null)
@@ -91,6 +126,7 @@ public class RaioCentralInteracao : MonoBehaviour
             //Aqui, a interação é bloqueada caso o raio do controle direito não esteja definido, e assim, evita erros de referência nula.
             if (vrRayOrigin == null)
             {
+                MostrarAvisoRefeicao(false);
                 if (modalAvisoMouse != null)
                     modalAvisoMouse.SetActive(false);
 
@@ -104,7 +140,11 @@ public class RaioCentralInteracao : MonoBehaviour
         {
             // No desktop, mantém o raio no centro da câmera.
             if (Camera.main == null)
+            {
+                MostrarAvisoRefeicao(false);
+                ClearLast();
                 return;
+            }
 
             ray = Camera.main.ViewportPointToRay(
                 new Vector3(0.5f, 0.5f, 0f)
@@ -165,6 +205,7 @@ public class RaioCentralInteracao : MonoBehaviour
         {
             if (BotaoConfiguracoes.DialogoSuspenso)
             {
+                MostrarAvisoRefeicao(false);
                 ClearLast();
                 return;
             }
@@ -173,15 +214,12 @@ public class RaioCentralInteracao : MonoBehaviour
                 hit = refeicao;
                 hitSomething = true;
             }
-            var destaque = hitSomething && etapaRestaurant.AlvoDaRefeicao(hit.collider)
-                ? etapaRestaurant.DestaqueRefeicao : null;
-            if (lastHighlighted != destaque || lastNPC != null || objetoAtual != null)
-            {
-                ClearLast();
-                lastHighlighted = destaque;
-                if (destaque != null) destaque.SetHighlight(true);
-            }
-            if (modalAvisoMouse != null)
+            bool mirandoRefeicao = hitSomething && etapaRestaurant.AlvoDaRefeicao(hit.collider);
+            var destaque = mirandoRefeicao ? etapaRestaurant.DestaqueRefeicao : null;
+            var conjunto = hitSomething && etapaRestaurant.PodeMirarConjuntoNaEtapa(hit.collider) ? etapaRestaurant : null;
+            AtualizarDestaqueRestaurant(conjunto, destaque);
+            MostrarAvisoRefeicao(mirandoRefeicao);
+            if (!mirandoRefeicao && modalAvisoMouse != null)
                 modalAvisoMouse.SetActive(false);
 
             if (hitSomething && (ModoVR ? solicitouInteracaoVR : Input.GetMouseButtonDown(0)))
@@ -192,10 +230,10 @@ public class RaioCentralInteracao : MonoBehaviour
         if (!GameProgress.EstaEmDialogo && hitSomething && MissionManager.Instance?.UsaCatalogoRestaurant == true
             && ModoJogoManager.Instance?.uiMode != true)
         {
-            InteracaoRestaurant mesaRestaurant = hit.collider.GetComponentInParent<InteracaoRestaurant>();
+            InteracaoRestaurant mesaRestaurant = InteracaoRestaurant.MesaDoAlvo(hit.collider);
             if (mesaRestaurant != null && mesaRestaurant.PodeSentar(hit.collider))
             {
-                ClearLast();
+                AtualizarDestaqueRestaurant(mesaRestaurant.AtendimentoDisponivel ? mesaRestaurant : null, null);
                 if (modalAvisoMouse != null)
                     modalAvisoMouse.SetActive(false);
 
@@ -238,7 +276,7 @@ public class RaioCentralInteracao : MonoBehaviour
         }
 
         // Atualiza o destaque e os avisos quando o alvo muda.
-        if (h != lastHighlighted || npc != lastNPC || novoObjeto != objetoAtual)
+        if (h != lastHighlighted || npc != lastNPC || novoObjeto != objetoAtual || conjuntoRestaurant != null)
         {
             ClearLast();
 
@@ -394,8 +432,21 @@ public class RaioCentralInteracao : MonoBehaviour
         ClearLast();
     }
 
+    private void AtualizarDestaqueRestaurant(InteracaoRestaurant conjunto, DestacarObjeto destaque)
+    {
+        if (conjuntoRestaurant == conjunto && lastHighlighted == destaque && lastNPC == null && objetoAtual == null)
+            return;
+        ClearLast();
+        conjuntoRestaurant = conjunto;
+        if (conjunto != null) conjunto.DestacarConjunto(true);
+        lastHighlighted = destaque;
+        if (destaque != null) destaque.SetHighlight(true);
+    }
+
     private void ClearLast()
     {
+        if (conjuntoRestaurant != null) conjuntoRestaurant.DestacarConjunto(false);
+        conjuntoRestaurant = null;
         if (lastHighlighted != null)
             lastHighlighted.SetHighlight(false);
 

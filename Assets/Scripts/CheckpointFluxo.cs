@@ -25,6 +25,7 @@ internal sealed partial class RoteiroNpcCheckpoint
     private int indiceEmExecucao = -1;
     internal int QuantidadeEtapas => etapas.Count;
     internal Action<int> PrepararEtapa { private get; set; }
+    internal Func<int, Task> AntesDaEtapa { private get; set; }
     private sealed class Etapa
     {
         internal readonly string Chave, Fala, Ponto;
@@ -215,6 +216,8 @@ internal sealed partial class RoteiroNpcCheckpoint
                 indiceEmExecucao = indice;
                 PrepararEtapa?.Invoke(indice);
                 AtualizarCursor();
+                if (AntesDaEtapa != null)
+                    await AntesDaEtapa(indice);
                 var etapa = etapas[indice];
                 if (etapa.Ponto != null)
                     CheckpointJogo.IdentificarFallback(etapa.Modelo, etapa.Ponto, etapa.Ordem, SessaoCenario.Atual.Nivel);
@@ -224,6 +227,8 @@ internal sealed partial class RoteiroNpcCheckpoint
             indiceEmExecucao = etapas.Count;
             PrepararEtapa?.Invoke(indiceEmExecucao);
             AtualizarCursor();
+            if (AntesDaEtapa != null)
+                await AntesDaEtapa(indiceEmExecucao);
         }
         finally { indiceEmExecucao = -1; }
     }

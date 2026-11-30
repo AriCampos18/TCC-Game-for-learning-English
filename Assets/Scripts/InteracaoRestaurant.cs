@@ -6,10 +6,11 @@ using UnityEngine;
 public sealed class InteracaoRestaurant : MonoBehaviour
 {
     internal enum Etapa { Levantar, Retornar, Comer }
-    internal enum EstadoRefeicao { Oculta, Servida, Restante }
+    internal enum EstadoRefeicao { Oculta, Servida, Restante, Embalada }
 
     [SerializeField] private RestaurantWaiterNPC garcom;
     [SerializeField] private Collider mesa;
+    [SerializeField] private Transform[] cadeiras;
     [SerializeField] private string checkpointKey;
     [SerializeField] private Collider prato;
     [SerializeField] private GameObject refeicao;
@@ -31,9 +32,14 @@ public sealed class InteracaoRestaurant : MonoBehaviour
     private bool sentado;
     private int quadroLiberado;
     private int visitaEtapa;
-    private Transform inteiro, parcial, fritas, uva, laranja, limao;
+    private Transform inteiro, parcial, fritas, uva, laranja, limao, pratoVisual, caixaViagem;
+    private bool avisouCaixaAusente;
     private readonly List<Collider> alvosRefeicao = new();
     internal DestacarObjeto DestaqueRefeicao { get; private set; }
+    internal DestacarObjeto DestaqueMesa { get; private set; }
+    private readonly List<DestacarObjeto> destaquesCadeiras = new();
+    private readonly List<Collider> colisoresCadeiras = new();
+    private static readonly Dictionary<Collider, InteracaoRestaurant> mesasPorCadeira = new();
     private Canvas canvasFadeGerado;
     private CanvasGroup grupoFadeGerado;
     private static InteracaoRestaurant transicao;
@@ -41,6 +47,7 @@ public sealed class InteracaoRestaurant : MonoBehaviour
 
     private void Awake()
     {
+        if (mesa == null) TryGetComponent(out mesa);
         if (mesa == null && TryGetComponent<MeshFilter>(out var filtro) && filtro.sharedMesh != null)
         {
             var colisorMesa = gameObject.AddComponent<MeshCollider>();
@@ -50,6 +57,19 @@ public sealed class InteracaoRestaurant : MonoBehaviour
         int camada = LayerMask.NameToLayer("Interativo");
         if (mesa != null && camada >= 0)
             mesa.gameObject.layer = camada;
+        if (mesa != null)
+        {
+            DestaqueMesa = mesa.GetComponentInParent<DestacarObjeto>();
+            if (DestaqueMesa != null && DestaqueMesa.GetComponentInChildren<Outline>(true) == null
+                && mesa.TryGetComponent<MeshRenderer>(out _))
+            {
+                mesa.gameObject.AddComponent<Outline>().enabled = false;
+                DestaqueMesa.RecarregarContornos();
+            }
+        }
+        if (cadeiras != null)
+            foreach (var cadeira in cadeiras)
+                PrepararCadeira(cadeira, camada);
         if (prato != null && prato != mesa)
             prato.enabled = false;
         if (refeicao == null) return;
@@ -61,6 +81,9 @@ public sealed class InteracaoRestaurant : MonoBehaviour
         laranja = refeicao.transform.Find("Orange Juice");
         if (laranja == null) laranja = refeicao.transform.Find("Orange juice");
         limao = refeicao.transform.Find("drink");
+        pratoVisual = refeicao.transform.Find("plate");
+        caixaViagem = refeicao.transform.Find("TakeawayBox");
+        Ativar(caixaViagem, false);
         DestaqueRefeicao = refeicao.GetComponent<DestacarObjeto>();
         if (camada >= 0)
         {
@@ -68,6 +91,8 @@ public sealed class InteracaoRestaurant : MonoBehaviour
             foreach (var modelo in refeicao.GetComponentsInChildren<Renderer>(true))
             {
                 if (modelo is not MeshRenderer && modelo is not SkinnedMeshRenderer) continue;
+                if (caixaViagem != null && (modelo.transform == caixaViagem || modelo.transform.IsChildOf(caixaViagem)))
+                    continue;
                 var objeto = modelo.gameObject;
                 objeto.layer = camada;
                 if (!objeto.TryGetComponent<Collider>(out var colisor))
@@ -87,6 +112,49 @@ public sealed class InteracaoRestaurant : MonoBehaviour
         refeicao.SetActive(false);
     }
 
+    private void PrepararCadeira(Transform cadeira, int camada)
+    {
+        if (cadeira == null) return;
+        var modelo = cadeira.GetComponentInChildren<MeshRenderer>();
+        if (modelo == null) return;
+        var destaque = cadeira.GetComponent<DestacarObjeto>();
+        if (destaque == null) destaque = cadeira.gameObject.AddComponent<DestacarObjeto>();
+        if (cadeira.GetComponentInChildren<Outline>(true) == null)
+            cadeira.gameObject.AddComponent<Outline>().enabled = false;
+        destaque.RecarregarContornos();
+        destaquesCadeiras.Add(destaque);
+
+        var colisores = cadeira.GetComponentsInChildren<Collider>();
+        if (colisores.Length == 0)
+        {
+            var caixa = modelo.gameObject.AddComponent<BoxCollider>();
+            caixa.center = modelo.localBounds.center;
+            caixa.size = modelo.localBounds.size;
+            caixa.isTrigger = true;
+            colisores = new Collider[] { caixa };
+        }
+        foreach (var colisor in colisores)
+        {
+            if (camada >= 0) colisor.gameObject.layer = camada;
+            mesasPorCadeira[colisor] = this;
+            colisoresCadeiras.Add(colisor);
+        }
+    }
+
+    internal static InteracaoRestaurant MesaDoAlvo(Collider colisor)
+    {
+        if (colisor == null) return null;
+        return mesasPorCadeira.TryGetValue(colisor, out var mesa) ? mesa
+            : colisor.GetComponentInParent<InteracaoRestaurant>();
+    }
+
+    internal void DestacarConjunto(bool destacar)
+    {
+        if (DestaqueMesa != null) DestaqueMesa.SetHighlight(destacar);
+        foreach (var cadeira in destaquesCadeiras)
+            if (cadeira != null) cadeira.SetHighlight(destacar);
+    }
+
     internal void ApresentarRefeicao(EstadoRefeicao estado)
     {
         if (refeicao == null) return;
@@ -94,6 +162,7 @@ public sealed class InteracaoRestaurant : MonoBehaviour
         HabilitarColisoresRefeicao(false);
         bool servida = estado == EstadoRefeicao.Servida;
         bool restante = estado == EstadoRefeicao.Restante;
+        bool embalada = estado == EstadoRefeicao.Embalada;
         string nivel = SessaoCenario.Atual.Nivel;
         Ativar(inteiro, servida || (restante && parcial == null));
         Ativar(parcial, restante);
@@ -101,7 +170,14 @@ public sealed class InteracaoRestaurant : MonoBehaviour
         Ativar(uva, servida && nivel == "A1");
         Ativar(laranja, servida && (nivel == "A1-A2" || nivel == "A2"));
         Ativar(limao, servida && nivel == "B1");
-        refeicao.SetActive(estado != EstadoRefeicao.Oculta);
+        Ativar(pratoVisual, servida || restante);
+        Ativar(caixaViagem, embalada);
+        if (embalada && caixaViagem == null && !avisouCaixaAusente)
+        {
+            avisouCaixaAusente = true;
+            Debug.LogWarning("Restaurant: adicione TakeawayBox como filho de RestaurantMeal na refeição vinculada à mesa.", this);
+        }
+        refeicao.SetActive(servida || restante || (embalada && caixaViagem != null));
     }
 
     private static void Ativar(Transform item, bool ativo)
@@ -135,7 +211,11 @@ public sealed class InteracaoRestaurant : MonoBehaviour
         }
     }
 
-    internal bool PodeSentar(Collider colisor) => mesa != null && colisor == mesa;
+    internal bool PodeSentar(Collider colisor) => mesa != null && colisor != null
+        && (colisor == mesa || colisoresCadeiras.Contains(colisor));
+    internal bool PodeMirarConjuntoNaEtapa(Collider colisor) =>
+        Pendente == this && etapa != Etapa.Comer && PodeSentar(colisor);
+    internal bool AtendimentoDisponivel => garcom != null && garcom.PodeIniciarAtendimento();
 
     internal void TentarSentar()
     {
@@ -148,9 +228,23 @@ public sealed class InteracaoRestaurant : MonoBehaviour
         if (mesa == null || (prato == null && alvosRefeicao.Count == 0) || mesa == prato)
             throw new InvalidOperationException("Configure a mesa e a refeição do Restaurant.");
 
-        MoverJogador(assento);
+        MoverJogador(assento, orientar: true);
         sentado = true;
+        if (jogador.TryGetComponent<FirstPlayerController>(out var controle))
+            controle.DesativarControle();
         Suspender(suspenderEnquantoSentado, suspensosNoAssento);
+        DefinirOlharSentado(true);
+    }
+
+    internal void DefinirOlharSentado(bool livre)
+    {
+        if (jogador == null || !jogador.TryGetComponent<FirstPlayerController>(out var controle)) return;
+        controle.PermitirOlharSemMover(sentado && livre);
+        if (sentado && livre && !UnityEngine.XR.XRSettings.isDeviceActive)
+        {
+            var modo = ModoJogoManager.Instance;
+            if (modo != null) modo.DefinirModoUI(false);
+        }
     }
 
     internal async Task Aguardar(Etapa proxima)
@@ -197,13 +291,12 @@ public sealed class InteracaoRestaurant : MonoBehaviour
         {
             MoverJogador(posicaoEmPe);
             sentado = false;
+            DefinirOlharSentado(false);
             Restaurar(suspensosNoAssento);
         }
         else if (proxima == Etapa.Retornar)
         {
-            MoverJogador(assento);
-            sentado = true;
-            Suspender(suspenderEnquantoSentado, suspensosNoAssento);
+            Sentar();
         }
     }
 
@@ -230,13 +323,15 @@ public sealed class InteracaoRestaurant : MonoBehaviour
     internal void TentarConfirmar(Collider colisor)
     {
         if (SessaoCenario.Atual.Permite("Restaurant", visitaEtapa) && Pendente == this && !confirmado
-            && (colisor == alvo || AlvoDaRefeicao(colisor)) && Time.frameCount > quadroLiberado)
+            && (colisor == alvo || AlvoDaRefeicao(colisor) || PodeMirarConjuntoNaEtapa(colisor))
+            && Time.frameCount > quadroLiberado)
             confirmado = true;
     }
 
     internal void Encerrar()
     {
         sentado = false;
+        DefinirOlharSentado(false);
         ApresentarRefeicao(EstadoRefeicao.Oculta);
         Restaurar(suspensosNoAssento);
     }
@@ -310,6 +405,8 @@ public sealed class InteracaoRestaurant : MonoBehaviour
 
     private void OnDestroy()
     {
+        foreach (var colisor in colisoresCadeiras)
+            mesasPorCadeira.Remove(colisor);
         if (transicao == this) transicao = null;
         if (canvasFadeGerado != null) Destroy(canvasFadeGerado.gameObject);
     }
@@ -338,7 +435,7 @@ public sealed class InteracaoRestaurant : MonoBehaviour
         suspensos.Clear();
     }
 
-    private void MoverJogador(Transform destino)
+    private void MoverJogador(Transform destino, bool orientar = false)
     {
         if (jogador == null || destino == null)
             throw new InvalidOperationException("Configure o jogador, o assento e a posição em pé no Restaurant.");
@@ -350,6 +447,16 @@ public sealed class InteracaoRestaurant : MonoBehaviour
         try
         {
             jogador.position = destino.position;
+            if (orientar)
+            {
+                jogador.rotation = Quaternion.Euler(0f, destino.eulerAngles.y, 0f);
+                if (!UnityEngine.XR.XRSettings.isDeviceActive &&
+                    jogador.TryGetComponent<FirstPlayerController>(out var controle) && controle.playerCamera != null)
+                {
+                    controle.playerCamera.localRotation = Quaternion.identity;
+                    controle.SincronizarRotacaoInterna();
+                }
+            }
         }
         finally
         {
