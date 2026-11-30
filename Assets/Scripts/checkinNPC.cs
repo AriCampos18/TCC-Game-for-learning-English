@@ -946,7 +946,7 @@ public class checkinNPC : InteracaoNPC, IRoteiroNpcCheckpoint
     [System.NonSerialized] public List<ExercicioBase> exerciciosWriting;
     [System.NonSerialized] public List<ExercicioBase> exerciciosAssociacao;
 
-    public string idNpcParaVoz = "airportInfo";
+    private const string idNpcParaVoz = "checkin";
     public Transform pontoChegadaPortao12;
     public Transform pontoChegadaPortao18;
     public Transform pontoChegadaPortao24;

@@ -1114,7 +1114,7 @@ public class RestaurantWaiterNPC : InteracaoNPC, IRoteiroNpcCheckpoint
     [System.NonSerialized] public List<ExercicioBase> exerciciosWriting;
     [System.NonSerialized] public List<ExercicioBase> exerciciosAssociacao;
 
-    public string idNpcParaVoz = "recepcionistHotel";
+    private const string idNpcParaVoz = "waiter";
 
     protected override void Start()
     {

@@ -384,7 +384,7 @@ public class RestaurantClient : InteracaoNPC, IRoteiroNpcCheckpoint
     [System.NonSerialized] public List<ExercicioBase> exerciciosWriting;
     [System.NonSerialized] public List<ExercicioBase> exerciciosAssociacao;
 
-    public string idNpcParaVoz = "recepcionistHotel";
+    private const string idNpcParaVoz = "restaurantClient";
 
     protected override void Start()
     {
