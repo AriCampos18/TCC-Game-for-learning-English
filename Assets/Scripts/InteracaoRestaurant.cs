@@ -70,6 +70,9 @@ public sealed class InteracaoRestaurant : MonoBehaviour
         if (cadeiras != null)
             foreach (var cadeira in cadeiras)
                 PrepararCadeira(cadeira, camada);
+        ColorirDestaque(DestaqueMesa);
+        foreach (var cadeira in destaquesCadeiras)
+            ColorirDestaque(cadeira);
         if (prato != null && prato != mesa)
             prato.enabled = false;
         if (refeicao == null) return;
@@ -109,7 +112,16 @@ public sealed class InteracaoRestaurant : MonoBehaviour
                     objeto.AddComponent<Outline>().enabled = false;
             }
         }
+        ColorirDestaque(DestaqueRefeicao);
         refeicao.SetActive(false);
+    }
+
+    private static void ColorirDestaque(DestacarObjeto destaque)
+    {
+        if (destaque == null) return;
+        foreach (var contorno in destaque.GetComponentsInChildren<Outline>(true))
+            contorno.OutlineColor = Color.yellow;
+        destaque.RecarregarContornos();
     }
 
     private void PrepararCadeira(Transform cadeira, int camada)

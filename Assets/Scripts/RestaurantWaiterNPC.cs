@@ -1075,14 +1075,14 @@ public class RestaurantWaiterNPC : InteracaoNPC, IRoteiroNpcCheckpoint
             Emitir("marco_fluxo", "mesa_sentou");
             GameProgress.EstaEmDialogo = true;
             await Interagir();
-            atendimentoConcluido = true;
+            atendimentoConcluido = SessaoCenario.Atual.EmResultado;
         }
         catch (OperationCanceledException)
         {
         }
         catch (Exception e)
         {
-            Debug.LogError($"Restaurant: {e.Message}", this);
+            Debug.LogException(e, this);
         }
         finally
         {
@@ -2210,6 +2210,7 @@ else if (nivelAtual == "A2-B1")
 
     protected override async Task IniciarInteracao()
     {
+        int visita = SessaoCenario.Atual.Versao;
         LiberarOlharNaMesa();
         nivelAtual = DadosJogador.nivelUsuario;
         try
@@ -2219,7 +2220,7 @@ else if (nivelAtual == "A2-B1")
             if (!catalogoExercicios.Success)
                 Debug.LogWarning("RestaurantWaiterNPC: usando exercícios locais. " + catalogoExercicios.Error);
 
-            await CriarRoteiro(SessaoCenario.Atual.Versao).Executar();
+            await CriarRoteiro(visita).Executar();
         }
         finally
         {
@@ -2230,13 +2231,22 @@ else if (nivelAtual == "A2-B1")
                 textoPularDialogo.gameObject.SetActive(false);
         }
 
-        mesaAtual.Encerrar();
-        GameProgress.EstaEmDialogo = false;
-        LiberarControlePlayer();
-        if (RevisaoManager.Instance != null)
-            await RevisaoManager.Instance.ExecutarRevisaoEExibirModalFinal(this);
-        else
-            Debug.LogError("RevisaoManager não está disponível para finalizar Restaurant.");
+        await FinalizarAtendimento(visita);
+    }
+
+    private async Task FinalizarAtendimento(int visita)
+    {
+        ValidarVisita(visita);
+        mesaAtual?.ApresentarRefeicao(InteracaoRestaurant.EstadoRefeicao.Oculta);
+        EnquadrarAtendimento();
+        var revisao = RevisaoManager.Instance;
+        if (revisao == null || !await revisao.ExecutarRevisaoEExibirModalFinal(this,
+            modalOverride: modalExercicio, legendaOverride: modalLegenda))
+        {
+            ValidarVisita(visita);
+            throw new InvalidOperationException("Restaurant: a revisão ou o resultado da visita não pôde ser concluído.");
+        }
+        if (crosshair != null) crosshair.SetActive(false);
     }
 
     private async Task LevantarParaCliente()
@@ -2271,15 +2281,17 @@ else if (nivelAtual == "A2-B1")
         await mesaAtual.Aguardar(etapa);
     }
 
-    private void LiberarOlharNaMesa()
+    private void LiberarOlharNaMesa(bool mostrarMira = true)
     {
         cameraLivreNaMesa = true;
         mesaAtual?.DefinirOlharSentado(true);
+        if (crosshair != null) crosshair.SetActive(mostrarMira);
     }
 
     private void EnquadrarAtendimento()
     {
         if (mesaAtual == null || !mesaAtual.Sentado) return;
+        if (crosshair != null) crosshair.SetActive(false);
         mesaAtual.DefinirOlharSentado(false);
         if (cameraLivreNaMesa)
             FocarNPCNoDesktop();
@@ -2305,7 +2317,6 @@ else if (nivelAtual == "A2-B1")
         }
 
         var mesa = mesaAtual;
-        if (crosshair != null) crosshair.SetActive(true);
         using var cancelamento = new System.Threading.CancellationTokenSource();
         bool consumoIniciado = false;
 
@@ -2329,7 +2340,6 @@ else if (nivelAtual == "A2-B1")
                 await ida;
             await confirmar;
             consumoIniciado = true;
-            if (crosshair != null && SessaoCenario.Atual.Versao == visita) crosshair.SetActive(false);
             await Task.WhenAll(mesa.SimularRefeicao(estadoFinal, () =>
             {
                 Emitir("marco_fluxo", MissoesRestaurant.RefeicaoConcluida);
@@ -2339,7 +2349,6 @@ else if (nivelAtual == "A2-B1")
         finally
         {
             cancelamento.Cancel();
-            if (crosshair != null && SessaoCenario.Atual.Versao == visita) crosshair.SetActive(false);
             try { await ida; }
             catch (OperationCanceledException) when (cancelamento.IsCancellationRequested) { }
         }
@@ -2406,10 +2415,11 @@ else if (nivelAtual == "A2-B1")
                 mesa.RetomarPosicao(cursor.Situacao[2] == "table.seated");
                 cameraLivreNaMesa = true;
                 await roteiro.Executar(cursor.Indice);
+                await FinalizarAtendimento(versao);
             }
             finally
             {
-                if (SessaoCenario.Atual.Permite(Cenario, versao))
+                if (SessaoCenario.Atual.Corresponde(versao))
                 {
                     aguardandoConversaComCliente = false;
                     mesa.Encerrar();
@@ -2417,11 +2427,10 @@ else if (nivelAtual == "A2-B1")
                     GameProgress.EstaEmDialogo = false;
                     if (modalLegenda != null) modalLegenda.SetActive(false);
                     if (textoPularDialogo != null) textoPularDialogo.gameObject.SetActive(false);
-                    LiberarControlePlayer();
+                    if (SessaoCenario.Atual.EmJogo)
+                        LiberarControlePlayer();
                 }
             }
-            if (SessaoCenario.Atual.Permite(Cenario, versao) && RevisaoManager.Instance != null)
-                await RevisaoManager.Instance.ExecutarRevisaoEExibirModalFinal(this);
         };
     }
 
@@ -2708,10 +2717,11 @@ else if (nivelAtual == "A2-B1")
                     OrientarNaParada(pontoMesa);
 
                 if (indice == entrega) LiberarOlharNaMesa();
+                else if (preparandoPedido) LiberarOlharNaMesa(mostrarMira: false);
                 else EnquadrarAtendimento();
             }
 
-            if (indice == entrega && mesaAtual != null && !RefeicaoConcluida())
+            if ((indice == entrega || indice == viagemEntrega) && mesaAtual != null && !RefeicaoConcluida())
                 mesaAtual.ApresentarRefeicao(InteracaoRestaurant.EstadoRefeicao.Servida);
             if (indice == viagemEmbalagem && mesaAtual != null)
                 mesaAtual.ApresentarRefeicao(InteracaoRestaurant.EstadoRefeicao.Embalada);
@@ -2742,44 +2752,37 @@ else if (nivelAtual == "A2-B1")
 
     public async Task AbrirExercicio(TipoExercicio tipo, ExercicioBase ex)
     {
-        //Debug.Log("Abrindo exercício: " + tipo);
-
-        ModalLegenda legenda = modalLegenda.GetComponent<ModalLegenda>();
-
+        int visita = SessaoCenario.Atual.Versao;
+        ModalLegenda legenda = modalLegenda != null ? modalLegenda.GetComponent<ModalLegenda>() : null;
         if (modalLegenda != null)
-        {
             modalLegenda.SetActive(false);
-        }
+        if (modalExercicio == null)
+            throw new InvalidOperationException("Restaurant: o modal de exercícios do garçom não está vinculado.");
 
-        await EntrarModoExercicio(tipo);
-
-        DefinirCursorDesktop(true);
-
-        modalExercicio.Abrir(tipo, ex, this);
-
-        if (legenda != null) 
+        bool enquadrado = tipo != TipoExercicio.Associacao && movimentoPlayer != null && playerCamera != null;
+        if (enquadrado)
+            await EntrarModoExercicio(tipo);
+        try
         {
-            legenda.AjustarPosicaoPeloEstadoDoJogo(); 
+            ValidarVisita(visita);
+            DefinirCursorDesktop(true);
+            modalExercicio.Abrir(tipo, ex, this);
+            legenda?.AjustarPosicaoPeloEstadoDoJogo();
+            while (!modalExercicio.exercicioFinalizado)
+            {
+                await Awaitable.NextFrameAsync();
+                ValidarVisita(visita);
+            }
         }
-
-        while (!modalExercicio.exercicioFinalizado)
+        finally
         {
-            await Task.Yield();
-        }
-
-        if (modalLegenda != null)
-        {
-            modalLegenda.SetActive(false);
-        }
-
-        await SairModoExercicio(tipo);
-
-        // ✨ Volta a prender o mouse após terminar o exercício (se o diálogo geral não tiver acabado)
-        DefinirCursorDesktop(false);
-
-        if (legenda != null)
-        {
-            legenda.AjustarPosicaoPeloEstadoDoJogo();
+            if (this != null && SessaoCenario.Atual.Permite(Cenario, visita))
+            {
+                if (modalLegenda != null) modalLegenda.SetActive(false);
+                if (enquadrado) await SairModoExercicio(tipo);
+                DefinirCursorDesktop(false);
+                legenda?.AjustarPosicaoPeloEstadoDoJogo();
+            }
         }
     }
 

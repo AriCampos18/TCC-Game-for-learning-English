@@ -28,8 +28,9 @@ public class CompletarFraseUI : MonoBehaviour
     private string palavraSelecionada;
     private int tentativasRestantes;
     private bool bloqueado;
+    private ScrollRect rolagem;
 
-    public void InicializarExercicio(ExercicioCompletarFrase exercicio)
+    public void InicializarExercicio(ExercicioCompletarFrase exercicio, RectTransform confirmar = null)
     {
         if (exercicio == null)
         {
@@ -58,9 +59,15 @@ public class CompletarFraseUI : MonoBehaviour
         if (textoEnunciado != null)
             textoEnunciado.text = exercicio.enunciado;
 
+        PrepararLayout(confirmar);
         PrepararRespostasCorretas(exercicio);
         CriarFrase(exercicio);
         CriarOpcoes(exercicio);
+        if (rolagem != null)
+        {
+            LayoutRebuilder.ForceRebuildLayoutImmediate(rolagem.content);
+            rolagem.verticalNormalizedPosition = 1f;
+        }
 
         if (botoesLacunas.Count == 0)
             Debug.LogError("O exercício de Completar Frase precisa ter pelo menos uma lacuna.");
@@ -68,7 +75,77 @@ public class CompletarFraseUI : MonoBehaviour
         if (botoesOpcoes.Count == 0)
             Debug.LogError("O exercício de Completar Frase precisa ter pelo menos uma opção.");
 
-        MostrarFeedback(string.Empty, Color.white);
+        MostrarFeedback(string.Empty, CoresFeedbackExercicio.Neutro);
+    }
+
+    private void PrepararLayout(RectTransform confirmar)
+    {
+        if (transform is not RectTransform painel || painel.parent is not RectTransform moldura)
+            return;
+
+        float topo = textoEnunciado != null ? BordaNaMoldura(textoEnunciado.rectTransform, moldura, false) - 16f
+            : moldura.rect.yMax - 120f;
+        float baseArea = confirmar != null ? BordaNaMoldura(confirmar, moldura, true) + 18f : moldura.rect.yMin + 80f;
+        if (textoFeedback != null)
+            baseArea = Mathf.Max(baseArea, BordaNaMoldura(textoFeedback.rectTransform, moldura, true) + 16f);
+        painel.anchorMin = Vector2.zero;
+        painel.anchorMax = Vector2.one;
+        painel.offsetMin = new Vector2(30f, baseArea - moldura.rect.yMin);
+        painel.offsetMax = new Vector2(-30f, topo - moldura.rect.yMax);
+
+        if (rolagem != null) return;
+        var viewport = new GameObject("Área de frase e opções", typeof(RectTransform), typeof(Image), typeof(RectMask2D), typeof(ScrollRect));
+        var area = (RectTransform)viewport.transform;
+        area.SetParent(painel, false);
+        area.anchorMin = Vector2.zero;
+        area.anchorMax = Vector2.one;
+        area.offsetMin = area.offsetMax = Vector2.zero;
+        viewport.GetComponent<Image>().color = Color.clear;
+
+        var conteudo = new GameObject("Linhas", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
+        var rect = (RectTransform)conteudo.transform;
+        rect.SetParent(area, false);
+        rect.anchorMin = new Vector2(0f, 1f);
+        rect.anchorMax = Vector2.one;
+        rect.pivot = new Vector2(0.5f, 1f);
+        rect.sizeDelta = Vector2.zero;
+        rect.anchoredPosition = Vector2.zero;
+        var pilha = conteudo.GetComponent<VerticalLayoutGroup>();
+        pilha.spacing = 24f;
+        pilha.childControlWidth = pilha.childControlHeight = true;
+        pilha.childForceExpandWidth = true;
+        pilha.childForceExpandHeight = false;
+        conteudo.GetComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+        PrepararLinhas(areaFrase, rect);
+        PrepararLinhas(containerOpcoes, rect);
+
+        rolagem = viewport.GetComponent<ScrollRect>();
+        rolagem.viewport = area;
+        rolagem.content = rect;
+        rolagem.horizontal = false;
+        rolagem.movementType = ScrollRect.MovementType.Clamped;
+        rolagem.scrollSensitivity = 30f;
+    }
+
+    private static float BordaNaMoldura(RectTransform elemento, RectTransform moldura, bool superior)
+    {
+        var cantos = new Vector3[4];
+        elemento.GetWorldCorners(cantos);
+        return moldura.InverseTransformPoint(cantos[superior ? 1 : 0]).y;
+    }
+
+    private static void PrepararLinhas(Transform grupo, RectTransform pai)
+    {
+        grupo.SetParent(pai, false);
+        foreach (var layout in grupo.GetComponents<LayoutGroup>())
+            if (layout is not FlowLayoutGroup) layout.enabled = false;
+        foreach (var ajuste in grupo.GetComponents<ContentSizeFitter>())
+            ajuste.enabled = false;
+        var fluxo = grupo.GetComponent<FlowLayoutGroup>();
+        if (fluxo == null) fluxo = grupo.gameObject.AddComponent<FlowLayoutGroup>();
+        fluxo.centralizarLinhas = true;
+        fluxo.spacingX = 8f;
+        fluxo.spacingY = 10f;
     }
 
     private void PrepararRespostasCorretas(ExercicioCompletarFrase exercicio)
@@ -128,11 +205,17 @@ public class CompletarFraseUI : MonoBehaviour
 
     private void CriarTrechoTexto(string trecho)
     {
+        foreach (string palavra in (trecho ?? string.Empty).Split((char[])null, System.StringSplitOptions.RemoveEmptyEntries))
+            CriarPalavra(palavra);
+    }
+
+    private void CriarPalavra(string palavra)
+    {
         GameObject objetoTexto = new GameObject("TrechoFrase", typeof(RectTransform), typeof(TextMeshProUGUI));
         objetoTexto.transform.SetParent(areaFrase, false);
 
         TextMeshProUGUI texto = objetoTexto.GetComponent<TextMeshProUGUI>();
-        texto.text = trecho ?? string.Empty;
+        texto.text = palavra;
         texto.fontSize = 28;
         texto.color = Color.black;
         texto.alignment = TextAlignmentOptions.Midline;
@@ -140,7 +223,8 @@ public class CompletarFraseUI : MonoBehaviour
         texto.raycastTarget = false;
 
         LayoutElement layout = objetoTexto.AddComponent<LayoutElement>();
-        layout.minWidth = 10;
+        layout.preferredWidth = Mathf.Ceil(texto.preferredWidth) + 2f;
+        layout.preferredHeight = 40f;
         layout.flexibleWidth = 0;
     }
 
@@ -153,6 +237,7 @@ public class CompletarFraseUI : MonoBehaviour
         TMP_Text texto = botao.GetComponentInChildren<TMP_Text>();
         if (texto != null)
             texto.text = marcadorEspacoVazio;
+        DimensionarBotao(botao, texto, 140f);
 
         int indiceCapturado = indice;
         botao.onClick.RemoveAllListeners();
@@ -178,6 +263,7 @@ public class CompletarFraseUI : MonoBehaviour
             TMP_Text texto = botao.GetComponentInChildren<TMP_Text>();
             if (texto != null)
                 texto.text = opcao;
+            DimensionarBotao(botao, texto, 90f);
 
             string opcaoCapturada = opcao;
             botao.onClick.RemoveAllListeners();
@@ -185,6 +271,14 @@ public class CompletarFraseUI : MonoBehaviour
 
             botoesOpcoes.Add(botao);
         }
+    }
+
+    private static void DimensionarBotao(Button botao, TMP_Text rotulo, float minimo)
+    {
+        var layout = botao.GetComponent<LayoutElement>();
+        if (layout == null) layout = botao.gameObject.AddComponent<LayoutElement>();
+        layout.preferredWidth = Mathf.Max(minimo, (rotulo != null ? rotulo.preferredWidth : 0f) + 28f);
+        layout.preferredHeight = 46f;
     }
 
     private void SelecionarPalavra(string palavra, Button botao)
@@ -201,7 +295,7 @@ public class CompletarFraseUI : MonoBehaviour
                 imagem.color = opcao == botao ? corSelecionado : corNormal;
         }
 
-        MostrarFeedback($"Selected: {palavra}. Now choose a blank.", Color.white);
+        MostrarFeedback($"Selected: {palavra}. Now choose a blank.", CoresFeedbackExercicio.Neutro);
     }
 
     private void ClicarNaLacuna(int indice)
@@ -231,7 +325,7 @@ public class CompletarFraseUI : MonoBehaviour
                 imagem.color = corNormal;
         }
 
-        MostrarFeedback(string.Empty, Color.white);
+        MostrarFeedback(string.Empty, CoresFeedbackExercicio.Neutro);
     }
 
     private void AtualizarVisualLacuna(int indice)
@@ -241,6 +335,7 @@ public class CompletarFraseUI : MonoBehaviour
             texto.text = string.IsNullOrEmpty(respostasSelecionadas[indice])
                 ? marcadorEspacoVazio
                 : respostasSelecionadas[indice];
+        DimensionarBotao(botoesLacunas[indice], texto, 140f);
     }
 
     public bool Respondeu()
@@ -306,6 +401,10 @@ public class CompletarFraseUI : MonoBehaviour
     private void LimparFilhos(Transform pai)
     {
         for (int i = pai.childCount - 1; i >= 0; i--)
-            Destroy(pai.GetChild(i).gameObject);
+        {
+            var filho = pai.GetChild(i).gameObject;
+            filho.SetActive(false);
+            Destroy(filho);
+        }
     }
 }

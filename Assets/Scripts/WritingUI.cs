@@ -28,8 +28,7 @@ public class WritingUI : MonoBehaviour
 
         campoResposta.interactable = true;
         campoResposta.text = exercicio.respostaJogador ?? string.Empty;
-        if (textoFeedback != null)
-            textoFeedback.text = string.Empty;
+        MostrarFeedback(string.Empty);
     }
 
     public bool SalvarResposta()
@@ -49,8 +48,7 @@ public class WritingUI : MonoBehaviour
         string resposta = campoResposta.text == null ? string.Empty : campoResposta.text.Trim();
         if (string.IsNullOrWhiteSpace(resposta))
         {
-            if (textoFeedback != null)
-                textoFeedback.text = "Write an answer before continuing.";
+            MostrarFeedback("Write an answer before continuing.");
             return false;
         }
 
@@ -73,10 +71,13 @@ public class WritingUI : MonoBehaviour
         return tentativasRestantes;
     }
 
-    public void MostrarFeedback(string mensagem)
+    public void MostrarFeedback(string mensagem, bool? correto = null)
     {
         if (textoFeedback != null)
+        {
             textoFeedback.text = mensagem;
+            textoFeedback.color = CoresFeedbackExercicio.Para(correto);
+        }
     }
 
     public void BloquearResposta()

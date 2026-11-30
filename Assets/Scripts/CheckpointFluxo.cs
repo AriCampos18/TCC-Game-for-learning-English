@@ -142,15 +142,17 @@ internal sealed partial class RoteiroNpcCheckpoint
 
         var etapa = indice == etapas.Count ? new Etapa(Fim, null, null, null, 0, npc) : etapas[indice];
         var proximo = estado["next_exercise"] as JObject;
+        bool associacaoRespondida = etapa.Modelo is ExercicioAssociacao
+            && CheckpointJogo.AssociacaoRespondidaNoMarco(estado, etapa.Ator.CheckpointNpcKey, etapa.Ponto, etapa.Ordem);
         if ((string)estado["line_key"] != (etapa.Fala == null ? null : legado ? etapa.Chave : etapa.ChaveCheckpoint)
-            || (etapa.Ponto == null ? proximo != null
+            || (etapa.Ponto == null || associacaoRespondida ? proximo != null
                 : proximo == null || (string)proximo["npc_key"] != etapa.Ator.CheckpointNpcKey
                     || (string)proximo["point_key"] != etapa.Ponto || (int?)proximo["ordem"] != etapa.Ordem))
             throw new InvalidDataException("A etapa do roteiro diverge da fala ou exercício salvo.");
 
         var exercicios = etapas.Where(e => e.Ponto != null)
             .Select(e => (e.Ator.CheckpointNpcKey, e.Ponto, e.Ordem)).ToHashSet();
-        var esperados = etapas.Take(indice).Where(e => e.Ponto != null)
+        var esperados = etapas.Take(indice + (associacaoRespondida ? 1 : 0)).Where(e => e.Ponto != null)
             .Select(e => (e.Ator.CheckpointNpcKey, e.Ponto, e.Ordem)).ToHashSet();
         var concluidos = ((JArray)estado["exercises"])
             .Select(e => ((string)e["key"]["npc_key"], (string)e["key"]["point_key"], (int)e["key"]["ordem"]))
@@ -240,6 +242,45 @@ internal sealed partial class CheckpointJogo
         "Market", "Airport", "Clothing Store", "Hotel", "Home", "Visitor Center", "Restaurant", "College"
     };
     internal const string InicioEfetivo = "scenario.started";
+    private const string MarcoAssociacaoRespondida = "exercise.association_answered";
+
+    private static bool ChaveCorresponde(JToken chave, string npc, string ponto, int ordem) =>
+        chave != null && (string)chave["npc_key"] == npc && (string)chave["point_key"] == ponto
+        && (int?)chave["ordem"] == ordem;
+
+    internal static bool AssociacaoRespondidaNoMarco(JObject visita, string npc, string ponto, int ordem) =>
+        visita?["milestones"] is JArray marcos && marcos.Values<string>().Contains(MarcoAssociacaoRespondida)
+        && visita["exercises"] is JArray resultados && resultados.Any(r => ChaveCorresponde(r["key"], npc, ponto, ordem)
+            && (string)r["outcome"] is "correct" or "failed");
+
+    internal void CapturarRespostaDaAssociacao(ExercicioBase exercicio, InteracaoNPC npc)
+    {
+        var atual = dispositivo?.Atual;
+        var sessao = SessaoCenario.Atual;
+        if ((string)atual?["phase"] != "scenario_active" || atual["visit"] is not JObject visita
+            || (string)visita["visit_id"] != VisitaId || !sessao.Permite(npc.Cenario)
+            || !ChaveCorresponde(visita["next_exercise"], npc.CheckpointNpcKey, exercicio.pointKey, exercicio.ordemBanco))
+            return;
+
+        var gerenciador = GerenciadorProgressao.Instance;
+        var revisao = RevisaoManager.Instance;
+        if (gerenciador == null || revisao == null)
+            return;
+        var fila = revisao.CapturarFilaCheckpoint(sessao.Nome);
+        if (fila == null)
+            return;
+
+        var resultados = gerenciador.ResultadosCheckpoint();
+        if (!resultados.Any(r => ChaveCorresponde(r["key"], npc.CheckpointNpcKey, exercicio.pointKey, exercicio.ordemBanco)))
+            return;
+        var respondida = (JObject)visita.DeepClone();
+        respondida["exercises"] = resultados;
+        respondida["review"]["queue"] = fila;
+        respondida["review"]["completed"] = revisao.CapturarRevisadosCheckpoint();
+        respondida.Remove("next_exercise");
+        ((JArray)respondida["milestones"]).Add(MarcoAssociacaoRespondida);
+        Capturar("scenario_active", respondida, atual["pose"] as JObject);
+    }
     internal const string HotelCartao = "hotel.room_card";
     internal const string HotelAssociacao = "hotel.association";
     internal const string HotelRevisao = "hotel.review";
@@ -603,7 +644,17 @@ internal sealed partial class CheckpointJogo
             if (linha != null)
                 visita["line_key"] = linha;
             if (ponto != null)
-                visita["next_exercise"] = new JObject { ["npc_key"] = npcExercicio, ["point_key"] = ponto, ["ordem"] = ordem };
+            {
+                var visitaAnterior = dispositivo?.Atual?["visit"] as JObject;
+                bool mesmoCursor = (string)visitaAnterior?["visit_id"] == VisitaId
+                    && (string)visitaAnterior?["npc_key"] == npcRoteiro
+                    && visitaAnterior?["safe_steps"] is JArray etapasAnteriores
+                    && etapasAnteriores.Take(2).Values<string>().SequenceEqual(cursor.Take(2).Values<string>());
+                if (mesmoCursor && AssociacaoRespondidaNoMarco(visitaAnterior, npcExercicio, ponto, ordem))
+                    inicios.Add(MarcoAssociacaoRespondida);
+                else
+                    visita["next_exercise"] = new JObject { ["npc_key"] = npcExercicio, ["point_key"] = ponto, ["ordem"] = ordem };
+            }
         }
         if (passo == HotelAssociacao)
             visita["next_exercise"] = new JObject { ["npc_key"] = MissoesHotel.Recepcao, ["point_key"] = "hotel_vocabulary", ["ordem"] = 1 };
@@ -631,7 +682,7 @@ internal sealed partial class CheckpointJogo
         await tarefa();
     }
 
-    internal void Resultado()
+    internal void Resultado(bool salvarResultadoVisita)
     {
         if (restaurando || VisitaId == null || GerenciadorProgressao.Instance == null)
             return;
@@ -652,7 +703,8 @@ internal sealed partial class CheckpointJogo
         visita["review"] = new JObject { ["phase"] = "completed", ["queue"] = new JArray(),
             ["completed"] = new JArray(resultados.Where(r => (string)r["outcome"] == "failed").Select(r => r["key"].DeepClone())) };
         visitaConcluida = visita;
-        Capturar("scenario_result", visita);
+        if (salvarResultadoVisita)
+            Capturar("scenario_result", visita);
     }
 
     internal void ResultadoProgressao(string resultado, string anterior, string novo)
@@ -730,9 +782,9 @@ internal sealed partial class CheckpointJogo
         var associacao = AssociacaoFinal(cenarioSalvo, (string)visita?["level"]);
         var proximoExercicio = visita?["next_exercise"] as JObject;
         bool associacaoFinal = perfilConfere && fase == "scenario_active" && associacao.Ponto != null
-            && passo == perfil.Prefixo + ".association" && (string)proximoExercicio?["npc_key"] == perfil.Npc
-            && (string)proximoExercicio?["point_key"] == associacao.Ponto
-            && (int?)proximoExercicio?["ordem"] == associacao.Ordem;
+            && passo == perfil.Prefixo + ".association"
+            && (ChaveCorresponde(proximoExercicio, perfil.Npc, associacao.Ponto, associacao.Ordem)
+                || AssociacaoRespondidaNoMarco(visita, perfil.Npc, associacao.Ponto, associacao.Ordem));
         bool caminhoCityPark = perfilConfere && cenarioSalvo == "Visitor Center" && fase == "scenario_active"
             && passo == VisitorAguardandoParque;
         bool caminhoAirport = perfilConfere && cenarioSalvo == "Airport" && fase == "scenario_active"
@@ -957,6 +1009,21 @@ internal sealed partial class CheckpointJogo
         {
             if (!final.MostrarInicioCenario(cenarioSalvo))
                 throw new InvalidDataException("A introdução do cenário não está ativa na hierarquia.");
+        }
+        else if (fase == "scenario_result" && gerenciador.DeveExibirDecisaoDiretamente)
+        {
+            // O checkpoint antigo ainda não tem decisão. Finaliza após liberar a gravação.
+            continuarMarco = () =>
+            {
+                if (contexto.Corresponde(versao) && gerenciador.DeveExibirDecisaoDiretamente)
+                {
+                    ModoJogoManager.Instance?.DefinirModoUI(true);
+                    if (final.modalBarraProgressao != null)
+                        final.modalBarraProgressao.SetActive(true);
+                    gerenciador.FinalizarCenario();
+                }
+                return Task.CompletedTask;
+            };
         }
         else if (!interno)
             final.RetomarResultadoCheckpoint(versao, fase, decisao);

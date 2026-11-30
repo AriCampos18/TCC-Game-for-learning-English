@@ -497,9 +497,19 @@ public class ModalFinalManager : MonoBehaviour
                 voz.Stop();
         }
 
-        ExibirResultado(visitaOrigem, resultado, nivelAnterior, nivelNovo, avaliarAoContinuar: resultado != "Teste");
+        var progressao = GerenciadorProgressao.Instance;
         if (resultado != "Teste")
-            CheckpointJogo.Instance?.Resultado();
+        {
+            bool decidir = progressao != null && progressao.DeveExibirDecisaoDiretamente;
+            CheckpointJogo.Instance?.Resultado(salvarResultadoVisita: !decidir);
+            if (decidir)
+            {
+                progressao.FinalizarCenario();
+                return;
+            }
+        }
+
+        ExibirResultado(visitaOrigem, resultado, nivelAnterior, nivelNovo, avaliarAoContinuar: resultado != "Teste");
     }
 
     internal void RetomarResultadoCheckpoint(int visitaOrigem, string fase, JObject decisao)

@@ -136,7 +136,7 @@ public class SpeakingUI : MonoBehaviour
         if (passou)
             feedbackFinal.Append("<color=#2E7D32>Good job! Your answer was accepted.</color>");
         else
-            feedbackFinal.Append("<color=#000000>The sentence is correct, but some words need more practice.</color>");
+            feedbackFinal.Append("<color=#C62828>The sentence is correct, but some words need more practice.</color>");
 
         if (boas.Length > 0)
         {
@@ -150,7 +150,7 @@ public class SpeakingUI : MonoBehaviour
             feedbackFinal.Append(ruins);
         }
 
-        textoFeedback.text = feedbackFinal.ToString();
+        DefinirFeedback(feedbackFinal.ToString());
     }
 
     public void InicializarExercicio(ExercicioSpeaking ex, InteracaoNPC npcQueChamou)
@@ -165,7 +165,7 @@ public class SpeakingUI : MonoBehaviour
         bloqueado = false;
         botaoMicrofone.interactable = true;
         statusGravacao.text = "Press the microphone to start recording.";
-        if (textoFeedback != null) textoFeedback.text = "";
+        DefinirFeedback(string.Empty);
 
         // ✨ Se a sua legenda pequena estiver ligada de um exercício anterior, desativa ela aqui
         if (modalLegendaNPC != null)
@@ -372,8 +372,7 @@ public class SpeakingUI : MonoBehaviour
                 : "<color=#C62828>Try again.</color>";
         }
 
-        if (textoFeedback != null)
-            textoFeedback.text = feedback;
+        DefinirFeedback(feedback, correto);
     }
 
     public void AtualizarTextoFeedback(string mensagemBase, List<string> palavrasErradas)
@@ -397,8 +396,7 @@ public class SpeakingUI : MonoBehaviour
             sb.Append("\"");
         }
 
-        if (textoFeedback != null)
-            textoFeedback.text = sb.ToString();
+        DefinirFeedback(sb.ToString(), false);
     }
 
     // Mantido o feedback padrão de sucesso para quando o Modal passar direto
@@ -406,8 +404,14 @@ public class SpeakingUI : MonoBehaviour
     {
         statusGravacao.text = "<color=#2E7D32>Correct answer.</color>";
 
-        if (textoFeedback != null)
-            textoFeedback.text = "Great pronunciation!";
+        DefinirFeedback("Great pronunciation!", true);
+    }
+
+    private void DefinirFeedback(string mensagem, bool? correto = null)
+    {
+        if (textoFeedback == null) return;
+        textoFeedback.text = mensagem;
+        textoFeedback.color = CoresFeedbackExercicio.Para(correto);
     }
     void ToggleGravacao()
     {
@@ -446,15 +450,11 @@ public class SpeakingUI : MonoBehaviour
 
     public void MostrarFeedbackFimTentativas()
     {
-        if (textoFeedback != null)
-        {
-            textoFeedback.text =
-                "You have used all your chances. You can try again later in the revision section.";
-        }
+        DefinirFeedback("You have used all your chances. You can try again later in the revision section.", false);
 
         if (statusGravacao != null)
         {
-            statusGravacao.text = "No attempts remaining.";
+            statusGravacao.text = "<color=#C62828>No attempts remaining.</color>";
         }
     }
 
@@ -564,7 +564,7 @@ public class SpeakingUI : MonoBehaviour
             if (statusGravacao != null)
                 statusGravacao.text = "Audio ready! Press 'Confirm' to submit.";
             if (textoFeedback != null)
-                textoFeedback.text = "<i>Audio recorded. Click the confirmation button to evaluate.</i>";
+                DefinirFeedback("<i>Audio recorded. Click the confirmation button to evaluate.</i>");
         }
         else
         {

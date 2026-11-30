@@ -13,6 +13,153 @@ using UnityEditor;
 using UnityEngine;
 using UnityEngine.UI;
 
+public sealed class ProgressaoRegressionTests
+{
+    private const BindingFlags Interno = BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic;
+    private static readonly System.Type Gerenciador = typeof(GerenciadorProgressao);
+
+    [TestCase("A1", 0, false, false)]
+    [TestCase("A1", 1, false, true)]
+    [TestCase("A1-A2", 0, false, true)]
+    [TestCase("A2", 0, false, false)]
+    [TestCase("A2", 1, false, true)]
+    [TestCase("A2-B1", 0, false, true)]
+    [TestCase("B1", 0, false, false)]
+    [TestCase("B1", 1, false, true)]
+    [TestCase("A1", 0, true, true)]
+    public void ExibeDecisaoApenasQuandoAVisitaFechaAAvaliacao(string nivel, int concluidos, bool extra, bool direto)
+    {
+        var objeto = new GameObject("Resultado de teste");
+        var tipoSessao = Gerenciador.Assembly.GetType("SessaoCenario");
+        var sessao = tipoSessao.GetField("Atual", Interno).GetValue(null);
+        try
+        {
+            objeto.SetActive(false);
+            var progressao = objeto.AddComponent<GerenciadorProgressao>();
+            int visita = (int)tipoSessao.GetMethod("Preparar", Interno).Invoke(sessao, new object[] { "Market", nivel });
+            tipoSessao.GetMethod("Iniciar", Interno).Invoke(sessao, new object[] { visita });
+            void Definir(string campo, object valor) => Gerenciador.GetField(campo, Interno).SetValue(progressao, valor);
+            Definir("visitaCenario", visita);
+            Definir("totalExercicios", 1);
+            Definir("totalAvaliavel", 1);
+            Definir("quantidadeCenariosIniciais", Gerenciador.GetMethod("QuantidadeInicial", Interno).Invoke(null, new object[] { nivel }));
+            Definir("cenariosConcluidos", concluidos);
+            Definir("cenarioExtraSolicitado", extra);
+            bool ExibeDireto() => (bool)Gerenciador.GetProperty("DeveExibirDecisaoDiretamente", Interno).GetValue(progressao);
+            Assert.That(ExibeDireto(), Is.False);
+            tipoSessao.GetMethod("MostrarResultado", Interno).Invoke(sessao, new object[] { visita });
+            Assert.That(ExibeDireto(), Is.EqualTo(direto));
+            Definir("cenarioFinalizado", true);
+            Assert.That(ExibeDireto(), Is.False);
+        }
+        finally
+        {
+            tipoSessao.GetMethod("Encerrar", Interno).Invoke(sessao, null);
+            UnityEngine.Object.DestroyImmediate(objeto);
+        }
+    }
+
+    [TestCase("A1", 2, 50f)]
+    [TestCase("A1-A2", 1, 100f)]
+    [TestCase("A2", 2, 50f)]
+    [TestCase("A2-B1", 1, 100f)]
+    [TestCase("B1", 2, 50f)]
+    public void PesoDeCadaCenarioERecuperacao(string nivel, int quantidade, float peso)
+    {
+        Assert.That(Gerenciador.GetMethod("QuantidadeInicial", Interno).Invoke(null, new object[] { nivel }), Is.EqualTo(quantidade));
+        float Calcular(bool extra, float anteriores, float atual) =>
+            (float)Gerenciador.GetMethod("CalcularAproveitamento", Interno)
+                .Invoke(null, new object[] { quantidade, extra, anteriores, atual });
+
+        Assert.That(Calcular(false, 0f, 1f), Is.EqualTo(peso));
+        Assert.That(Calcular(false, quantidade - 1, 1f), Is.EqualTo(100f));
+        Assert.That(Calcular(false, 0f, 0.75f), Is.EqualTo(peso * 0.75f));
+        Assert.That(Calcular(true, 1f, 0f), Is.Zero);
+        Assert.That(Calcular(true, 0f, 1f), Is.EqualTo(100f));
+    }
+
+    [Test]
+    public void PreenchimentoPreservaFracaoAoRedimensionarFaixa()
+    {
+        var faixa = new GameObject("Faixa de teste", typeof(RectTransform));
+        var fill = new GameObject("Preenchimento de teste", typeof(RectTransform));
+        try
+        {
+            faixa.SetActive(false);
+            var barra = faixa.AddComponent<ProgressoNivelManager>();
+            var rect = (RectTransform)faixa.transform;
+            barra.fillBarra = (RectTransform)fill.transform;
+            barra.fillBarra.SetParent(rect, false);
+            rect.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, 346f);
+            typeof(ProgressoNivelManager).GetMethod("AtualizarVisual", Interno).Invoke(barra, new object[] { 50f });
+            Assert.That(barra.fillBarra.rect.width, Is.EqualTo(173f).Within(0.01f));
+            rect.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, 500f);
+            Assert.That(barra.fillBarra.rect.width, Is.EqualTo(250f).Within(0.01f));
+            typeof(ProgressoNivelManager).GetMethod("AtualizarVisual", Interno).Invoke(barra, new object[] { 100f });
+            Assert.That(barra.fillBarra.rect.width, Is.EqualTo(500f).Within(0.01f));
+        }
+        finally { UnityEngine.Object.DestroyImmediate(faixa); }
+    }
+
+    [Test]
+    public void CheckpointReconheceSomenteAssociacaoRespondidaComMarcoEChaveCorrespondente()
+    {
+        var checkpoint = Gerenciador.Assembly.GetType("CheckpointJogo");
+        var ler = checkpoint.GetMethod("AssociacaoRespondidaNoMarco", Interno);
+        var visita = JObject.Parse(@"{
+            ""milestones"": [""exercise.association_answered""],
+            ""exercises"": [{""key"": {""npc_key"": ""cashier_npc"", ""point_key"": ""checkout_vocabulary"", ""ordem"": 1},
+                             ""outcome"": ""correct""}]}");
+        bool Confere(int ordem) => (bool)ler.Invoke(null, new object[]
+            { visita, "cashier_npc", "checkout_vocabulary", ordem });
+        Assert.That(Confere(1), Is.True);
+        Assert.That(Confere(2), Is.False);
+        visita["milestones"] = new JArray();
+        Assert.That(Confere(1), Is.False);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void CheckpointMantemResultadoDaVisitaAoAbrirCicloExtra(bool avaliacaoSalva)
+    {
+        var objeto = new GameObject("Progressão de teste");
+        string nivelAnterior = DadosJogador.nivelUsuario;
+        try
+        {
+            objeto.SetActive(false);
+            DadosJogador.nivelUsuario = "A1";
+            var progressao = objeto.AddComponent<GerenciadorProgressao>();
+            var progresso = JObject.Parse(@"{
+              ""cycle_id"": ""ciclo-anterior"", ""completed_visit_ids"": [""primeira-visita""],
+              ""initial_scenario_count"": 2, ""cycle_totals"": {""graded"": 10,""correct"": 6},
+              ""visit_totals"": {""graded"": 10,""correct"": 6}, ""extra_pending"": false,
+              ""recent_scenario_ids"": [], ""bar_correct_keys"": []}");
+            if (avaliacaoSalva)
+                progresso["evaluation"] = JObject.Parse(@"{
+                    ""completed"": [{""visit_id"": ""primeira-visita"", ""graded"": 10, ""correct"": 7}],
+                    ""planned"": 12, ""recovered"": []}");
+            Gerenciador.GetMethod("RestaurarCheckpoint", Interno).Invoke(progressao, new object[]
+                { progresso, new JArray(), true, null });
+            Assert.That(progressao.CalcularAcuracia(), Is.EqualTo(avaliacaoSalva ? 35f : 30f).Within(0.01f));
+
+            Gerenciador.GetMethod("ReiniciarCiclo", Interno).Invoke(progressao, new object[] { true });
+            var extra = (JObject)Gerenciador.GetMethod("CapturarProgressaoCheckpoint", Interno)
+                .Invoke(progressao, new object[] { true, null, new JArray() });
+            Assert.That(progressao.CalcularAcuracia(), Is.Zero);
+            Assert.That((bool)extra["extra_pending"], Is.True);
+            Assert.That((string)extra["cycle_id"], Is.Not.EqualTo((string)progresso["cycle_id"]));
+            Assert.That(((JArray)extra["completed_visit_ids"]).Count, Is.Zero);
+            Assert.That(((JArray)extra["evaluation"]["completed"]).Count, Is.Zero);
+            Assert.That((int)extra["visit_totals"]["correct"], Is.EqualTo(6));
+        }
+        finally
+        {
+            DadosJogador.nivelUsuario = nivelAnterior;
+            UnityEngine.Object.DestroyImmediate(objeto);
+        }
+    }
+}
+
 public sealed class CheckpointMissionRegressionTests
 {
     private const BindingFlags Interno = BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic;

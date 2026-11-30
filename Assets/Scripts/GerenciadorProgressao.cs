@@ -25,6 +25,7 @@ public class GerenciadorProgressao : MonoBehaviour
     private int totalExerciciosCiclo;
     private int exerciciosAcertadosCiclo;
     private int totalAvaliavel;
+    private HashSet<(string Npc, string Ponto, int Ordem)> planoVisita = new();
     private readonly JArray cenariosAvaliados = new JArray();
     private JArray acertosBarraLegada = new JArray();
     private readonly Dictionary<string, JObject> recuperados = new Dictionary<string, JObject>();
@@ -41,10 +42,10 @@ public class GerenciadorProgressao : MonoBehaviour
     private static float Fracao(int acertos, int total) =>
         total > 0 ? Math.Clamp(acertos / (float)total, 0f, 1f) : 0f;
 
-    private static int ContarAvaliaveis(string cenario, string nivel) =>
-        LinhaDoTempoExercicios.Criar(cenario, nivel).Etapas
-            .Where(e => e.Tipo == TipoEtapaRoteiro.Exercicio)
-            .Select(e => (e.Npc, e.Ponto, e.Ordem)).Distinct().Count();
+    private static int QuantidadeInicial(string nivel) => nivel is "A1" or "A2" or "B1" ? 2 : 1;
+
+    private static (string Npc, string Ponto, int Ordem) EtapaDaChave(JObject chave) =>
+        ((string)chave["npc_key"], (string)chave["point_key"], (int)chave["ordem"]);
 
     private void AtualizarBarra() => ProgressoNivelManager.Instance?.AtualizarVisual(Aproveitamento);
 
@@ -83,6 +84,17 @@ public class GerenciadorProgressao : MonoBehaviour
 
     internal JArray ResultadosCheckpoint() => (JArray)resultadosCheckpoint.DeepClone();
 
+    internal bool? ResultadoRegistrado(ExercicioBase exercicio, InteracaoNPC origem)
+    {
+        var chave = CheckpointJogo.ChaveExercicio(exercicio, origem, incluirCenario: false);
+        if (chave == null || !SessaoCenario.Atual.Corresponde(visitaCenario))
+            return null;
+        string identidade = CheckpointJogo.IdentidadeExercicio(chave);
+        var resultado = resultadosCheckpoint.FirstOrDefault(r =>
+            CheckpointJogo.IdentidadeExercicio((JObject)r["key"]) == identidade);
+        return (string)resultado?["outcome"] switch { "correct" => true, "failed" => false, _ => null };
+    }
+
     internal void RestaurarCheckpoint(JObject progresso, JArray resultados, bool jaFinalizado, JObject visita)
     {
         nivelAtual = DadosJogador.nivelUsuario;
@@ -91,7 +103,9 @@ public class GerenciadorProgressao : MonoBehaviour
         visitasContabilizadas.Clear();
         visitasContabilizadas.AddRange(progresso["completed_visit_ids"].Values<string>());
         cenariosConcluidos = visitasContabilizadas.Count;
-        quantidadeCenariosIniciais = (int)progresso["initial_scenario_count"];
+        quantidadeCenariosIniciais = QuantidadeInicial(nivelAtual);
+        if ((int?)progresso["initial_scenario_count"] != quantidadeCenariosIniciais)
+            Debug.LogWarning($"Progressão: peso do checkpoint ajustado ao nível {nivelAtual}.", this);
         totalExerciciosCiclo = (int)progresso["cycle_totals"]["graded"];
         exerciciosAcertadosCiclo = (int)progresso["cycle_totals"]["correct"];
         cenarioExtraSolicitado = (bool)progresso["extra_pending"];
@@ -111,9 +125,10 @@ public class GerenciadorProgressao : MonoBehaviour
         if (avaliacao != null)
         {
             foreach (var item in avaliacao["completed"])
-                cenariosAvaliados.Add(item.DeepClone());
+                if (visitasContabilizadas.Contains((string)item["visit_id"]))
+                    cenariosAvaliados.Add(item.DeepClone());
             foreach (JObject chave in avaliacao["recovered"])
-                recuperados.Add(CheckpointJogo.IdentidadeExercicio(chave), (JObject)chave.DeepClone());
+                recuperados.TryAdd(CheckpointJogo.IdentidadeExercicio(chave), (JObject)chave.DeepClone());
         }
         else if (visitasContabilizadas.Count == 1)
         {
@@ -121,9 +136,22 @@ public class GerenciadorProgressao : MonoBehaviour
             anterior["visit_id"] = visitasContabilizadas[0];
             cenariosAvaliados.Add(anterior);
         }
+        planoVisita.Clear();
         totalAvaliavel = (int?)avaliacao?["planned"] ?? 0;
-        if (totalAvaliavel == 0 && visita != null && !jaFinalizado)
-            totalAvaliavel = ContarAvaliaveis(CheckpointJogo.NomeCenario((int)visita["scenario_id"]), (string)visita["level"]);
+        if (visita != null && !jaFinalizado)
+        {
+            string cenario = CheckpointJogo.NomeCenario((int)visita["scenario_id"]);
+            string nivelVisita = (string)visita["level"];
+            planoVisita = LinhaDoTempoExercicios.PlanejarExercicios(cenario, nivelVisita);
+            planoVisita.UnionWith(resultados.Select(r => EtapaDaChave((JObject)r["key"])));
+            if (totalAvaliavel == 0 && (visitaCenario != 0 || resultados.Count > 0))
+            {
+                totalAvaliavel = planoVisita.Count;
+                Debug.Log($"Progressão: checkpoint legado em {cenario}/{nivelVisita}, plano reconstruído com {totalAvaliavel} exercícios.", this);
+            }
+            else if (totalAvaliavel > 0 && totalAvaliavel != planoVisita.Count)
+                Debug.LogWarning($"Progressão: {cenario}/{nivelVisita} tem {planoVisita.Count} exercícios no roteiro atual. Visita retomada com o denominador salvo de {totalAvaliavel}.", this);
+        }
         ProgressoNivelManager.Instance?.InicializarBarra();
         AtualizarBarra();
     }
@@ -160,7 +188,9 @@ public class GerenciadorProgressao : MonoBehaviour
     }
 
     // Inicia um novo ciclo de avaliação.
-    public void IniciarCiclo()
+    public void IniciarCiclo() => ReiniciarCiclo(false);
+
+    private void ReiniciarCiclo(bool extra)
     {
         checkpointCiclo = Guid.NewGuid().ToString();
         visitasContabilizadas.Clear();
@@ -168,7 +198,8 @@ public class GerenciadorProgressao : MonoBehaviour
         cenariosConcluidos = 0;
         totalExerciciosCiclo = 0;
         exerciciosAcertadosCiclo = 0;
-        cenarioExtraSolicitado = false;
+        cenarioExtraSolicitado = extra;
+        acertosBarraLegada.RemoveAll();
 
         nivelAtual = DadosJogador.nivelUsuario;
 
@@ -179,19 +210,10 @@ public class GerenciadorProgressao : MonoBehaviour
             return;
         }
 
-        if (nivelAtual == "A1" ||
-            nivelAtual == "A2" ||
-            nivelAtual == "B1")
-        {
-            quantidadeCenariosIniciais = 2;
-        }
-        else
-        {
-            quantidadeCenariosIniciais = 1;
-        }
+        quantidadeCenariosIniciais = QuantidadeInicial(nivelAtual);
 
         cicloInicializado = true;
-        AtualizarBarra();
+        ProgressoNivelManager.Instance?.InicializarBarra();
 
         Debug.Log(
             $"Novo ciclo: nível {nivelAtual} | " +
@@ -206,22 +228,30 @@ public class GerenciadorProgressao : MonoBehaviour
     {
         if (!SessaoCenario.Atual.EmJogo || SessaoCenario.Atual.Corresponde(visitaCenario))
             return;
-        visitaCenario = SessaoCenario.Atual.Versao;
+        LimparAvaliacaoDaVisita();
         if (!cicloInicializado)
             IniciarCiclo();
 
         if (!cicloInicializado)
             return;
 
+        visitaCenario = SessaoCenario.Atual.Versao;
+        cenarioFinalizado = false;
+        nivelAtual = SessaoCenario.Atual.Nivel;
+        planoVisita = LinhaDoTempoExercicios.PlanejarExercicios(SessaoCenario.Atual.Nome, nivelAtual);
+        totalAvaliavel = planoVisita.Count;
+        AtualizarBarra();
+    }
+
+    private void LimparAvaliacaoDaVisita()
+    {
+        visitaCenario = 0;
         totalExercicios = 0;
         exerciciosAcertados = 0;
-
+        totalAvaliavel = 0;
+        planoVisita.Clear();
         resultadosCheckpoint.RemoveAll();
-        cenarioFinalizado = false;
         recuperados.Clear();
-        nivelAtual = DadosJogador.nivelUsuario;
-        totalAvaliavel = ContarAvaliaveis(SessaoCenario.Atual.Nome, nivelAtual);
-        AtualizarBarra();
     }
 
     public void RegistrarResultado(
@@ -242,6 +272,9 @@ public class GerenciadorProgressao : MonoBehaviour
         string identidade = CheckpointJogo.IdentidadeExercicio(chave);
         if (resultadosCheckpoint.Any(r => CheckpointJogo.IdentidadeExercicio((JObject)r["key"]) == identidade))
             return;
+
+        if (!planoVisita.Contains(EtapaDaChave(chave)))
+            Debug.LogWarning($"Progressão: exercício executado fora do plano da visita ({identidade}). O resultado será registrado com o denominador de {totalAvaliavel}.", this);
 
         totalExercicios++;
         var resultado = new JObject { ["key"] = chave, ["outcome"] = acertou ? "correct" : "failed" };
@@ -276,10 +309,16 @@ public class GerenciadorProgressao : MonoBehaviour
 
     public float CalcularAcuracia() => Aproveitamento;
 
-    // Chamado ao fechar o modal final do cenário.
+    internal bool DeveExibirDecisaoDiretamente =>
+        PodeFinalizarVisita && totalExercicios > 0 && totalAvaliavel > 0
+        && (cenarioExtraSolicitado || cenariosConcluidos + 1 >= quantidadeCenariosIniciais);
+
+    private bool PodeFinalizarVisita =>
+        SessaoCenario.Atual.EmResultado && SessaoCenario.Atual.Corresponde(visitaCenario) && !cenarioFinalizado;
+
     public string FinalizarCenario()
     {
-        if (!SessaoCenario.Atual.EmResultado || !SessaoCenario.Atual.Corresponde(visitaCenario) || cenarioFinalizado)
+        if (!PodeFinalizarVisita)
             return "CenarioJaFinalizado";
 
         float aproveitamentoExtra = cenarioExtraSolicitado ? Aproveitamento : 0f;
@@ -402,14 +441,7 @@ public class GerenciadorProgressao : MonoBehaviour
     // Solicita um cenário extra e separa suas métricas.
     private void SolicitarCenarioExtra()
     {
-        cenarioExtraSolicitado = true;
-        visitasContabilizadas.Clear();
-
-        // Zera os contadores da avaliação inicial.
-        // A acurácia do extra será calculada individualmente.
-        totalExerciciosCiclo = 0;
-        exerciciosAcertadosCiclo = 0;
-        cenariosConcluidos = 0;
+        ReiniciarCiclo(true);
 
         Debug.Log(
             "Será necessário concluir um cenário extra. " +
@@ -495,11 +527,6 @@ public class GerenciadorProgressao : MonoBehaviour
     {
         nivelAtual = novoNivel;
         DadosJogador.nivelUsuario = novoNivel;
-
-        if (ProgressoNivelManager.Instance != null)
-        {
-            ProgressoNivelManager.Instance.InicializarBarra();
-        }
     }
 
     private void MostrarResultado(string resultado, string nivelAnterior, string nivelNovo)
@@ -519,6 +546,8 @@ public class GerenciadorProgressao : MonoBehaviour
             return;
 
         SessaoCenario.Atual.Encerrar();
+        LimparAvaliacaoDaVisita();
+        AtualizarBarra();
         MissionManager.Instance?.EncerrarCenario();
         modalFinalManager?.LimparVisita();
         GameProgress.EstaEmDialogo = false;

@@ -5,6 +5,7 @@ public class FlowLayoutGroup : LayoutGroup
 {
     public float spacingX = 6f;
     public float spacingY = 6f;
+    public bool centralizarLinhas;
 
     public override void CalculateLayoutInputHorizontal()
     {
@@ -29,6 +30,12 @@ public class FlowLayoutGroup : LayoutGroup
 
     private void Organizar()
     {
+        if (centralizarLinhas)
+        {
+            OrganizarLinhasCentralizadas();
+            return;
+        }
+
         float larguraDisponivel = rectTransform.rect.width - padding.left - padding.right;
 
         float x = padding.left;
@@ -56,5 +63,42 @@ public class FlowLayoutGroup : LayoutGroup
             x += largura + spacingX;
             alturaLinha = Mathf.Max(alturaLinha, altura);
         }
+    }
+
+    private void OrganizarLinhasCentralizadas()
+    {
+        float disponivel = Mathf.Max(1f, rectTransform.rect.width - padding.horizontal);
+        float y = padding.top;
+        int inicio = 0;
+        while (inicio < rectChildren.Count)
+        {
+            float larguraLinha = 0f;
+            float alturaLinha = 0f;
+            int fim = inicio;
+            for (; fim < rectChildren.Count; fim++)
+            {
+                var filho = rectChildren[fim];
+                float largura = Mathf.Clamp(LayoutUtility.GetPreferredWidth(filho), 1f, disponivel);
+                float proposta = larguraLinha + (fim == inicio ? 0f : spacingX) + largura;
+                if (fim > inicio && proposta > disponivel) break;
+                larguraLinha = proposta;
+                alturaLinha = Mathf.Max(alturaLinha, LayoutUtility.GetPreferredHeight(filho));
+            }
+
+            float x = padding.left + (disponivel - larguraLinha) / 2f;
+            for (int i = inicio; i < fim; i++)
+            {
+                var filho = rectChildren[i];
+                float largura = Mathf.Clamp(LayoutUtility.GetPreferredWidth(filho), 1f, disponivel);
+                float altura = LayoutUtility.GetPreferredHeight(filho);
+                SetChildAlongAxis(filho, 0, x, largura);
+                SetChildAlongAxis(filho, 1, y + (alturaLinha - altura) / 2f, altura);
+                x += largura + spacingX;
+            }
+            y += alturaLinha + (fim < rectChildren.Count ? spacingY : 0f);
+            inicio = fim;
+        }
+        float alturaTotal = y + padding.bottom;
+        SetLayoutInputForAxis(alturaTotal, alturaTotal, alturaTotal, 0f, 1);
     }
 }

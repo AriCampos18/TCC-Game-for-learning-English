@@ -143,6 +143,28 @@ public class RevisaoManager : MonoBehaviour
             item.cenario == cenario && !item.aguardandoAssociacao);
     }
 
+    internal void RegistrarAssociacaoRevisada(ExercicioBase exercicio, InteracaoNPC npc)
+    {
+        if (!ValidarContextoRegistro(exercicio, npc))
+            return;
+        var chave = CheckpointJogo.ChaveExercicio(exercicio, npc, false);
+        if (chave == null)
+            return;
+        var item = exerciciosErrados.Find(e => !e.aguardandoAssociacao && e.cenario == cenarioAtual
+            && ReferenceEquals(e.exercicio, exercicio) && e.npcOrigem == npc);
+        if (item == null)
+            return;
+
+        FinalizarRevisao(item, chave);
+        CheckpointJogo.Instance?.CapturarRevisao(cenarioAtual, visitaAtual);
+    }
+
+    private void FinalizarRevisao(ExercicioRevisao item, JObject chave)
+    {
+        if (exerciciosErrados.Remove(item) && chave != null)
+            revisadosCheckpoint.Add(chave);
+    }
+
     internal JArray CapturarFilaCheckpoint(string cenario)
     {
         var fila = new JArray();
@@ -357,10 +379,7 @@ public class RevisaoManager : MonoBehaviour
                         return false;
                     }
 
-                    exerciciosErrados.Remove(item);
-                    var chave = CheckpointJogo.ChaveExercicio(item.exercicio, item.npcOrigem, false);
-                    if (chave != null)
-                        revisadosCheckpoint.Add(chave);
+                    FinalizarRevisao(item, CheckpointJogo.ChaveExercicio(item.exercicio, item.npcOrigem, false));
                 }
                 finally
                 {
@@ -416,6 +435,11 @@ public class RevisaoManager : MonoBehaviour
         bool revisaoConcluida = false;
         try
         {
+            if (npcApresentador is RestaurantWaiterNPC garcom)
+            {
+                if (modalOverride == null) modalOverride = garcom.modalExercicio;
+                if (legendaOverride == null) legendaOverride = garcom.modalLegenda;
+            }
             revisaoConcluida = await FazerRevisao(npcApresentador, modalOverride, avisoRevisaoOverride, legendaOverride);
         }
         finally
@@ -543,8 +567,13 @@ public class RevisaoManager : MonoBehaviour
         if (modalLegenda != null)
             modalLegenda.SetActive(false);
 
+        bool enquadrarGarcom = npcApresentador is RestaurantWaiterNPC && tipo != TipoExercicio.Associacao
+            && npcApresentador.movimentoPlayer != null && npcApresentador.playerCamera != null;
+        int visita = SessaoCenario.Atual.Versao;
         RectTransform rect = modalExercicio.panel.GetComponent<RectTransform>();
-        if (rect != null && tipo != TipoExercicio.Associacao)
+        if (enquadrarGarcom)
+            await npcApresentador.EntrarModoExercicio(tipo);
+        else if (rect != null && tipo != TipoExercicio.Associacao)
         {
             rect.anchorMin = new Vector2(0.5f, 0.5f);
             rect.anchorMax = new Vector2(0.5f, 0.5f);
@@ -552,23 +581,21 @@ public class RevisaoManager : MonoBehaviour
             rect.anchoredPosition = Vector2.zero;
         }
 
-        modalExercicio.Abrir(
-            tipo,
-            exercicio,
-            npcApresentador,
-            revisao,
-            faseAssociacao,
-            contextoVisual);
-
-        int abertura = modalExercicio.VersaoAbertura;
+        int abertura = 0;
         try
         {
+            if (!SessaoCenario.Atual.Permite(npcApresentador.Cenario, visita))
+                return false;
+            modalExercicio.Abrir(tipo, exercicio, npcApresentador, revisao, faseAssociacao, contextoVisual);
+            abertura = modalExercicio.VersaoAbertura;
             return await AguardarExercicioRevisao(modalExercicio);
         }
         finally
         {
-            if (contextoVisual != null && modalExercicio != null)
+            if (abertura != 0 && contextoVisual != null && modalExercicio != null)
                 modalExercicio.RestaurarEnunciadoExibido(abertura);
+            if (enquadrarGarcom && npcApresentador != null && SessaoCenario.Atual.Permite(npcApresentador.Cenario, visita))
+                await npcApresentador.SairModoExercicio(tipo);
         }
     }
 

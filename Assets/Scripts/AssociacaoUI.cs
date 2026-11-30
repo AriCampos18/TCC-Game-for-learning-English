@@ -33,6 +33,7 @@ public class AssociacaoUI : MonoBehaviour
     private const float AlturaCabecalho = 30f;
 
     public event Action EstadoFinalizado;
+    internal event Action<bool> ResultadoDefinitivo;
 
     public bool TodasAssociacoesConcluidas { get; private set; }
     public bool TentativasEsgotadas { get; private set; }
@@ -425,12 +426,13 @@ public class AssociacaoUI : MonoBehaviour
             if (TodasAssociacoesConcluidas)
             {
                 DesabilitarPalavrasRestantes();
-                ExibirFeedback("Todos os pares foram associados corretamente.");
+                ExibirFeedback("Todos os pares foram associados corretamente.", true);
+                ResultadoDefinitivo?.Invoke(true);
                 FinalizarExercicio();
             }
             else
             {
-                ExibirFeedback("Par correto. Continue associando as palavras.");
+                ExibirFeedback("Par correto. Continue associando as palavras.", true);
             }
 
             return;
@@ -438,7 +440,12 @@ public class AssociacaoUI : MonoBehaviour
 
         processandoPar = true;
         tentativasRestantes--;
-        ExibirFeedback("Par incorreto. Tentativas restantes: " + tentativasRestantes + ".");
+        if (tentativasRestantes == 0)
+        {
+            TentativasEsgotadas = true;
+            ResultadoDefinitivo?.Invoke(false);
+        }
+        ExibirFeedback("Par incorreto. Tentativas restantes: " + tentativasRestantes + ".", false);
         StartCoroutine(PiscarParIncorreto(
             botoesPortugues[indicePortuguesSelecionado],
             botoesIngles[indiceInglesSelecionado]));
@@ -464,9 +471,8 @@ public class AssociacaoUI : MonoBehaviour
 
         if (tentativasRestantes == 0)
         {
-            TentativasEsgotadas = true;
             DesabilitarPalavrasRestantes();
-            ExibirFeedback("As tentativas acabaram. Use Continue para prosseguir.");
+            ExibirFeedback("As tentativas acabaram. Use Continue para prosseguir.", false);
             FinalizarExercicio();
         }
         else
@@ -523,10 +529,23 @@ public class AssociacaoUI : MonoBehaviour
         EstadoFinalizado?.Invoke();
     }
 
-    private void ExibirFeedback(string mensagem)
+    internal void RestaurarResultado(bool acertou)
+    {
+        TodasAssociacoesConcluidas = acertou;
+        TentativasEsgotadas = !acertou;
+        PodeContinuar = true;
+        DesabilitarPalavrasRestantes();
+        ExibirFeedback(acertou ? "Todos os pares foram associados corretamente."
+            : "As tentativas acabaram. Use Continue para prosseguir.", acertou);
+    }
+
+    private void ExibirFeedback(string mensagem, bool? correto = null)
     {
         if (feedbackAssociacao != null)
+        {
             feedbackAssociacao.text = mensagem;
+            feedbackAssociacao.color = CoresFeedbackExercicio.Para(correto);
+        }
     }
 
     private void CriarFeedbackAssociacao()

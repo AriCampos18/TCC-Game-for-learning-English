@@ -697,7 +697,7 @@ public class ModalExercicio : MonoBehaviour
     private bool aguardandoOkFinal = false;
     private string textoOriginalBotao = "Confirm your Answer";
     private bool modoRevisao = false;
-    private ApresentacaoAssociacao apresentacaoAssociacao;
+    private ApresentacaoModal apresentacaoModal;
 
     public Vector2 posicaoLegendaRepeticao = new Vector2(350f, 50f);
 
@@ -756,6 +756,11 @@ public class ModalExercicio : MonoBehaviour
 
     private void OnDestroy()
     {
+        if (associacaoUI != null)
+        {
+            associacaoUI.EstadoFinalizado -= AtualizarBotaoContinueAssociacao;
+            associacaoUI.ResultadoDefinitivo -= RegistrarResultadoAssociacao;
+        }
         if (confirmarResposta != null)
             confirmarResposta.onClick.RemoveListener(Confirmar);
         if (botaoRepetirFalaNPC != null)
@@ -773,12 +778,6 @@ public class ModalExercicio : MonoBehaviour
         {
             if (associacaoUI == null || !associacaoUI.PodeContinuar)
                 return;
-
-            bool acertouAssociacao = associacaoUI.TodasAssociacoesConcluidas;
-            if (!acertouAssociacao && associacaoUI.TentativasEsgotadas)
-                RegistrarErroParaRevisao();
-
-            RegistrarResultadoExercicio(acertouAssociacao);
 
             if (RevisaoManager.Instance != null)
                 RevisaoManager.Instance.ConcluirAssociacao(exercicioAtual);
@@ -810,7 +809,7 @@ public class ModalExercicio : MonoBehaviour
                     if (alternativasUI.EstaCorreto())
                     {
                         alternativasUI.MostrarResultadoVisual();
-                        alternativasUI.MostrarFeedback("Good job! You got the answer right.");
+                        alternativasUI.MostrarFeedback("Good job! You got the answer right.", true);
                         alternativasUI.BloquearAlternativas();
 
                         Debug.Log("Good. You got the answer right!");
@@ -821,6 +820,7 @@ public class ModalExercicio : MonoBehaviour
                         alternativasUI.MostrarResultadoVisual();
                         alternativasUI.ReduzirTentativa();
                         int chances = alternativasUI.ObterTentativasRestantes();
+                        alternativasUI.MostrarFeedback($"Incorrect answer. Attempts remaining: {chances}.", false);
 
                         Debug.Log($"Resposta incorreta nas Alternativas. Tentativas restantes: {chances}");
 
@@ -840,7 +840,7 @@ public class ModalExercicio : MonoBehaviour
                         }
                         else
                         {
-                            alternativasUI.MostrarFeedback("You have used all your chances. You can try again later in the revision section.");
+                            alternativasUI.MostrarFeedback("You have used all your chances. You can try again later in the revision section.", false);
                             alternativasUI.BloquearAlternativas();
 
                             RegistrarErroParaRevisao();
@@ -1016,7 +1016,7 @@ public class ModalExercicio : MonoBehaviour
                 {
                     completarFraseUI.MostrarFeedback(
                         "Good job! You got the answer right.",
-                        new Color32(46, 125, 50, 255));
+                        CoresFeedbackExercicio.Correto);
                     completarFraseUI.BloquearOpcoes();
                     acertouExercicio = true;
                 }
@@ -1030,7 +1030,7 @@ public class ModalExercicio : MonoBehaviour
                     {
                         completarFraseUI.MostrarFeedback(
                             $"Not quite. Try again! Attempts remaining: {chances}",
-                            new Color32(230, 150, 35, 255));
+                            CoresFeedbackExercicio.Incorreto);
                         confirmarResposta.interactable = true;
                         return;
                     }
@@ -1038,7 +1038,7 @@ public class ModalExercicio : MonoBehaviour
                     // Sem tentativas: bloqueia o exercício e envia para revisão.
                     completarFraseUI.MostrarFeedback(
                         "You have used all your chances. You can try again later in the revision section.",
-                        Color.red);
+                        CoresFeedbackExercicio.Incorreto);
                     completarFraseUI.BloquearOpcoes();
                     RegistrarErroParaRevisao();
                 }
@@ -1087,7 +1087,7 @@ public class ModalExercicio : MonoBehaviour
                     return;
                 }
 
-                writingUI.MostrarFeedback(resultadoWriting.feedback);
+                writingUI.MostrarFeedback(resultadoWriting.feedback, resultadoWriting.correto);
                 if (!resultadoWriting.correto)
                 {
                     writingUI.ReduzirTentativa();
@@ -1103,7 +1103,7 @@ public class ModalExercicio : MonoBehaviour
 
                     writingUI.MostrarFeedback(
                         resultadoWriting.feedback +
-                        "\nYou have used all your chances. You can try again later in the revision section."
+                        "\nYou have used all your chances. You can try again later in the revision section.", false
                     );
                     writingUI.BloquearResposta();
                     RegistrarErroParaRevisao();
@@ -1250,7 +1250,7 @@ public class ModalExercicio : MonoBehaviour
         if (npc == null || !npc.PertenceAoCenarioAtivo)
             throw new System.OperationCanceledException("Exercício de uma visita inativa.");
 
-        RestaurarApresentacaoAssociacao();
+        RestaurarApresentacaoModal();
         visitaExercicio = SessaoCenario.Atual.Versao;
         versaoExercicio++;
         tipoAtual = tipo;
@@ -1272,11 +1272,13 @@ public class ModalExercicio : MonoBehaviour
             return;
         }
 
-        if (tipo == TipoExercicio.Associacao)
+        if (tipo == TipoExercicio.Associacao || npc is RestaurantWaiterNPC)
         {
-            GarantirPainelAssociacao();
+            if (tipo == TipoExercicio.Associacao)
+                GarantirPainelAssociacao();
             if (panel.transform is RectTransform rect)
-                apresentacaoAssociacao = new ApresentacaoAssociacao(rect, ModoVR ? npc.playerCamera : null);
+                apresentacaoModal = new ApresentacaoModal(rect, ModoVR ? npc.playerCamera : null,
+                    lateral: tipo != TipoExercicio.Associacao);
         }
 
         if (enunciado != null && ex != null)
@@ -1367,10 +1369,18 @@ public class ModalExercicio : MonoBehaviour
             exercicioAssociacao.SetActive(true);
             associacaoUI.EstadoFinalizado -= AtualizarBotaoContinueAssociacao;
             associacaoUI.EstadoFinalizado += AtualizarBotaoContinueAssociacao;
+            associacaoUI.ResultadoDefinitivo -= RegistrarResultadoAssociacao;
+            associacaoUI.ResultadoDefinitivo += RegistrarResultadoAssociacao;
             if (!associacaoUI.InicializarExercicio((ExercicioAssociacao)ex,
                 enunciado != null ? enunciado.rectTransform : null,
                 confirmarResposta != null ? confirmarResposta.transform as RectTransform : null))
                 Debug.LogError("Não foi possível inicializar o exercício de associação.");
+            else if (!modoRevisao && GerenciadorProgressao.Instance?.ResultadoRegistrado(ex, npc) is bool acertou)
+            {
+                associacaoUI.RestaurarResultado(acertou);
+                if (confirmarResposta != null)
+                    confirmarResposta.interactable = true;
+            }
         }
         else if (tipo == TipoExercicio.CompletarFrase)
         {
@@ -1379,7 +1389,8 @@ public class ModalExercicio : MonoBehaviour
 
             titulo.text = "Complete the Sentence";
             exercicioCompletarFrase.SetActive(true);
-            completarFraseUI.InicializarExercicio((ExercicioCompletarFrase)ex);
+            completarFraseUI.InicializarExercicio((ExercicioCompletarFrase)ex,
+                confirmarResposta != null ? confirmarResposta.transform as RectTransform : null);
         }
     }
 
@@ -1406,16 +1417,16 @@ public class ModalExercicio : MonoBehaviour
             associacaoUI = exercicioAssociacao.AddComponent<AssociacaoUI>();
     }
 
-    private void OnDisable() => RestaurarApresentacaoAssociacao();
+    private void OnDisable() => RestaurarApresentacaoModal();
 
-    private void RestaurarApresentacaoAssociacao()
+    private void RestaurarApresentacaoModal()
     {
-        var apresentacao = apresentacaoAssociacao;
-        apresentacaoAssociacao = null;
+        var apresentacao = apresentacaoModal;
+        apresentacaoModal = null;
         apresentacao?.Restaurar();
     }
 
-    private sealed class ApresentacaoAssociacao
+    private sealed class ApresentacaoModal
     {
         private readonly RectTransform rect;
         private readonly Transform pai;
@@ -1425,7 +1436,7 @@ public class ModalExercicio : MonoBehaviour
         private readonly Quaternion rotacao;
         private readonly bool reposicionadoEmRV;
 
-        internal ApresentacaoAssociacao(RectTransform rect, Transform camera)
+        internal ApresentacaoModal(RectTransform rect, Transform camera, bool lateral)
         {
             this.rect = rect;
             pai = rect.parent;
@@ -1444,15 +1455,26 @@ public class ModalExercicio : MonoBehaviour
             rect.anchoredPosition3D = new Vector3(0f, 0f, posicao.z);
             if (camera == null || dimensoes.x <= 0f || dimensoes.y <= 0f
                 || !rect.TryGetComponent<Canvas>(out var canvas) || canvas.renderMode != RenderMode.WorldSpace)
+            {
+                if (lateral && pai is RectTransform area && area.rect.width > 0f && dimensoes.x > 0f)
+                {
+                    float largura = dimensoes.x * Mathf.Abs(escala.x);
+                    float fator = Mathf.Min(1f, area.rect.width * 0.58f / Mathf.Max(1f, largura));
+                    rect.localScale = escala * fator;
+                    float margemDireita = area.rect.width * 0.04f;
+                    rect.anchoredPosition3D = new Vector3((area.rect.width - largura * fator) / 2f - margemDireita, 0f, posicao.z);
+                }
                 return;
+            }
 
             // Mantém a superfície do Canvas e seus alvos de interação juntos.
             reposicionadoEmRV = true;
             rect.SetParent(null, false);
             const float distancia = 1.6f;
-            float escalaPainel = Mathf.Min(1.2f / dimensoes.x, 1.05f / dimensoes.y);
+            float escalaPainel = Mathf.Min((lateral ? 0.9f : 1.2f) / dimensoes.x, 1.05f / dimensoes.y);
             rect.localScale = Vector3.one * escalaPainel;
-            rect.SetPositionAndRotation(camera.position + camera.forward * distancia, camera.rotation);
+            rect.SetPositionAndRotation(camera.position + camera.forward * distancia
+                + camera.right * (lateral ? 0.46f : 0f), camera.rotation);
         }
 
         internal void Restaurar()
@@ -1479,6 +1501,20 @@ public class ModalExercicio : MonoBehaviour
             confirmarResposta.interactable = associacaoUI.PodeContinuar;
     }
 
+    private void RegistrarResultadoAssociacao(bool acertou)
+    {
+        if (!ExercicioVigente(versaoExercicio) || exercicioFinalizado || tipoAtual != TipoExercicio.Associacao)
+            return;
+
+        if (!acertou)
+            RegistrarErroParaRevisao();
+        RegistrarResultadoExercicio(acertou);
+        if (modoRevisao)
+            RevisaoManager.Instance?.RegistrarAssociacaoRevisada(exercicioAtual, npcAtual);
+        else
+            CheckpointJogo.Instance?.CapturarRespostaDaAssociacao(exercicioAtual, npcAtual);
+    }
+
     public void Fechar()
     {
         if (exercicioFinalizado || !ExercicioDaVisita(versaoExercicio))
@@ -1487,7 +1523,7 @@ public class ModalExercicio : MonoBehaviour
         RestaurarEnunciadoExibido(versaoExercicio);
         versaoExercicio++;
         exercicioFinalizado = true;
-        RestaurarApresentacaoAssociacao();
+        RestaurarApresentacaoModal();
         if (panel != null)
             panel.SetActive(false);
         Time.timeScale = 1f;
@@ -1511,4 +1547,14 @@ public class ModalExercicio : MonoBehaviour
     {
         Fechar();
     }
+}
+
+internal static class CoresFeedbackExercicio
+{
+    internal static readonly Color Correto = new Color32(46, 125, 50, 255);
+    internal static readonly Color Incorreto = new Color32(198, 40, 40, 255);
+    internal static readonly Color Neutro = Color.black;
+
+    internal static Color Para(bool? correto) =>
+        correto.HasValue ? (correto.Value ? Correto : Incorreto) : Neutro;
 }

@@ -19,7 +19,7 @@ public class BlocosUI : MonoBehaviour
             tentativasRestantes = 3;
             feedbackAtualString = "";
 
-            if (textoFeedback != null) textoFeedback.text = "";
+            AtualizarFeedback(string.Empty, CoresFeedbackExercicio.Neutro);
 
             string[] palavrasEmbaralhadas = exercicio.blocosPalavras.ToArray();
             gerador.CriarBlocosDasPalavras(palavrasEmbaralhadas);
@@ -76,7 +76,7 @@ public class BlocosUI : MonoBehaviour
             feedbackAtualString =
                 $"Great job. You are right!\n";
 
-            AtualizarFeedback(feedbackAtualString, new Color32(46, 125, 50, 255));
+            AtualizarFeedback(feedbackAtualString, CoresFeedbackExercicio.Correto);
             return true;
         }
 
@@ -98,7 +98,7 @@ public class BlocosUI : MonoBehaviour
                 : $"Almost there. Try again.{detalhes}";
         }
 
-        AtualizarFeedback(feedbackAtualString, Color.red);
+        AtualizarFeedback(feedbackAtualString, CoresFeedbackExercicio.Incorreto);
         return false;
     }
 

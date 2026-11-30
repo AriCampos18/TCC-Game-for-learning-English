@@ -51,8 +51,7 @@ public class AlternativasUI : MonoBehaviour
             botoes[i].image.color = corNormal;
         }
 
-        if (textoFeedback != null)
-            textoFeedback.text = "";
+        MostrarFeedback(string.Empty);
     }
 
     void Selecionar(int index)
@@ -91,10 +90,13 @@ public class AlternativasUI : MonoBehaviour
         }
     }
 
-    public void MostrarFeedback(string mensagem)
+    public void MostrarFeedback(string mensagem, bool? correto = null)
     {
         if (textoFeedback != null)
+        {
             textoFeedback.text = mensagem;
+            textoFeedback.color = CoresFeedbackExercicio.Para(correto);
+        }
     }
     
     public bool Respondeu()

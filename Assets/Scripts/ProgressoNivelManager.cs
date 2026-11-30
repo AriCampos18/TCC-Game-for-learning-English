@@ -6,7 +6,6 @@ public class ProgressoNivelManager : MonoBehaviour
 {
     public static ProgressoNivelManager Instance;
     public RectTransform fillBarra;
-    public float larguraMaxima = 347.616f;
     public TextMeshProUGUI textoInicioNivel;
     public TextMeshProUGUI textoFimNivel;
 
@@ -60,22 +59,14 @@ public class ProgressoNivelManager : MonoBehaviour
 
     internal void AtualizarVisual(float porcentagem)
     {
-        float progresso = porcentagem / 100f;
+        if (fillBarra == null || fillBarra.parent is not RectTransform)
+            return;
 
-        if (fillBarra != null)
-        {
-            progresso = Mathf.Clamp01(progresso);
-
-            fillBarra.anchorMin = new Vector2(0f, 0.5f);
-            fillBarra.anchorMax = new Vector2(0f, 0.5f);
-            fillBarra.pivot = new Vector2(0f, 0.5f);
-
-            fillBarra.anchoredPosition = new Vector2(0f, fillBarra.anchoredPosition.y);
-
-            fillBarra.sizeDelta = new Vector2(
-                larguraMaxima * progresso,
-                fillBarra.sizeDelta.y
-            );
-        }
+        float fracaoPreenchida = Mathf.Clamp01(porcentagem / 100f);
+        fillBarra.anchorMin = new Vector2(0f, 0.5f);
+        fillBarra.anchorMax = new Vector2(fracaoPreenchida, 0.5f);
+        fillBarra.pivot = new Vector2(0f, 0.5f);
+        fillBarra.anchoredPosition = new Vector2(0f, fillBarra.anchoredPosition.y);
+        fillBarra.sizeDelta = new Vector2(0f, fillBarra.sizeDelta.y);
     }
 }
