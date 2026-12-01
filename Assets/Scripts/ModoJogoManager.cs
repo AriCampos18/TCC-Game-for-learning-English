@@ -120,9 +120,9 @@ public class ModoJogoManager : MonoBehaviour
     private MaoTecladoRV[] maosTecladoRV;
     private int? pressionandoTecladoRV;
     private readonly Dictionary<int, int> selecoesCamposRV = new();
-    private int quadroUltimaTeclaRV = -1;
     private bool yPressionadoRV;
-    private OVRInput.Controller controlesDoToqueRV;
+    private float proximoDiagnosticoMaosRV;
+    private string ultimoDiagnosticoMaosRV;
 
     private sealed class FiltroTecladoRV : IGameObjectFilter
     {
@@ -135,6 +135,7 @@ public class ModoJogoManager : MonoBehaviour
     {
         internal OVRHand Mao;
         internal OVRSkeleton Esqueleto;
+        internal OVRInput.Hand Lado;
         internal PokeInteractor Interator;
 
         internal bool Rastreada => Mao != null && Mao.isActiveAndEnabled && Mao.IsTracked
@@ -142,7 +143,7 @@ public class ModoJogoManager : MonoBehaviour
 
         internal Transform PontaDoIndicador()
         {
-            if (Esqueleto.Bones == null) return null;
+            if (Esqueleto == null || Esqueleto.Bones == null) return null;
             var tipo = Esqueleto.GetSkeletonType();
             var indicador = tipo == OVRSkeleton.SkeletonType.XRHandLeft || tipo == OVRSkeleton.SkeletonType.XRHandRight
                 ? OVRSkeleton.BoneId.XRHand_IndexTip : OVRSkeleton.BoneId.Hand_IndexTip;
@@ -152,6 +153,11 @@ public class ModoJogoManager : MonoBehaviour
             return null;
         }
     }
+    internal void ManterFocoDoTecladoRV(TMPro.TMP_InputField campo)
+    {
+        if (ModoVR && tecladoVR != null) tecladoVR.ManterFocoAoAlternarSenha(campo);
+    }
+
     internal GameObject TecladoPara(Transform painel) => tecladoVR != null ? tecladoVR.PainelPara(painel) : null;
     private bool apresentacaoXRAtiva;
     private readonly List<(PointableCanvas ponto, RectTransform painel, Canvas canvas, BoundsClipper limites,
@@ -524,6 +530,7 @@ public class ModoJogoManager : MonoBehaviour
         // No VR, a interação com a interface é feita pelo Ray Interactor
         // dos controles, então não usamos o cursor do mouse.
         bool vr = ModoVR;
+        if (vr) AtualizarRastreamentoMaosRV();
         if (poseLoginAplicada && poseLoginVR != vr)
             RestaurarPoseAntesDoLogin();
         AtualizarApresentacao();
@@ -1038,12 +1045,26 @@ public class ModoJogoManager : MonoBehaviour
             });
             filtroToqueTecladoRV = true;
         }
-        if (maosTecladoRV == null && ativo && rigMeta != null)
+        if (maosTecladoRV == null) return;
+        foreach (var mao in maosTecladoRV)
+        {
+            var ponta = ativo && filtroToqueTecladoRV && toqueTecladoRV != null && mao.Rastreada
+                && OVRInput.GetControllerIsInHandState(mao.Lado) != OVRInput.ControllerInHandState.ControllerInHand
+                ? mao.PontaDoIndicador() : null;
+            PrepararToqueDoIndicador(mao, ponta);
+        }
+    }
+
+    private void AtualizarRastreamentoMaosRV()
+    {
+        if (rigMeta == null) return;
+        if (maosTecladoRV == null)
         {
             var maos = new List<MaoTecladoRV>();
             foreach (var mao in rigMeta.GetComponentsInChildren<OVRHand>(true))
             {
-                if (mao == null || !mao.TryGetComponent<OVRSkeleton>(out var esqueleto) || esqueleto == null)
+                if (mao == null || mao.m_showState != OVRInput.InputDeviceShowState.ControllerNotInHand
+                    || !mao.TryGetComponent<OVRSkeleton>(out var esqueleto) || esqueleto == null)
                     continue;
                 var tipo = esqueleto.GetSkeletonType();
                 bool esquerda = tipo == OVRSkeleton.SkeletonType.HandLeft
@@ -1053,45 +1074,64 @@ public class ModoJogoManager : MonoBehaviour
                     continue;
                 maos.Add(new MaoTecladoRV
                 {
-                    Mao = mao, Esqueleto = esqueleto
+                    Mao = mao, Esqueleto = esqueleto,
+                    Lado = esquerda ? OVRInput.Hand.HandLeft : OVRInput.Hand.HandRight
                 });
             }
             maosTecladoRV = maos.ToArray();
         }
 
-        if (maosTecladoRV == null) return;
-        if (pressionandoTecladoRV is int id && ControlesAtivosRV() != controlesDoToqueRV && MaoDoPonteiro(id) == null)
-            CancelarEntradaTecladoRV();
         foreach (var mao in maosTecladoRV)
         {
-            var ponta = ativo && filtroToqueTecladoRV && toqueTecladoRV != null && mao.Rastreada
-                ? mao.PontaDoIndicador() : null;
-            if (ponta != null && mao.Interator == null)
-            {
-                var objeto = new GameObject("Toque do indicador no teclado");
-                objeto.SetActive(false);
-                objeto.transform.SetParent(mao.Mao.transform, false);
-                mao.Interator = objeto.AddComponent<PokeInteractor>();
-                mao.Interator.InjectAllPokeInteractor(ponta);
-                mao.Interator.SetTimeProvider(() => Time.unscaledTime);
-                objeto.SetActive(true);
-                mao.Interator.InjectOptionalInteractableFilters(new List<IGameObjectFilter>
-                {
-                    new FiltroTecladoRV(alvo => toqueTecladoRV != null && toqueTecladoRV.gameObject == alvo)
-                });
-            }
-            if (mao.Interator == null) continue;
-            if (ponta != null)
-                mao.Interator.InjectPointTransform(ponta);
-            else if (mao.Interator.gameObject.activeSelf)
-                CancelarPonteiroTecladoRV(mao.Interator.Identifier);
-            if (mao.Interator.gameObject.activeSelf != (ponta != null))
-                mao.Interator.gameObject.SetActive(ponta != null);
+            if (mao.Mao == null) continue;
+            // Link can report NoHand for the controller while still returning a tracked hand.
+            var controle = OVRInput.GetControllerIsInHandState(mao.Lado);
+            mao.Mao.m_showState = controle == OVRInput.ControllerInHandState.ControllerInHand
+                ? OVRInput.InputDeviceShowState.ControllerNotInHand : OVRInput.InputDeviceShowState.Always;
         }
+
+        if (Time.unscaledTime < proximoDiagnosticoMaosRV) return;
+        proximoDiagnosticoMaosRV = Time.unscaledTime + 1f;
+        var estado = new System.Text.StringBuilder($"runtime={XRSettings.loadedDeviceName}; handTracking={OVRPlugin.GetHandTrackingEnabled()}; fontes={maosTecladoRV.Length}");
+        foreach (var mao in maosTecladoRV)
+        {
+            if (mao.Mao == null) continue;
+            bool malhaVisivel = System.Array.Exists(mao.Mao.GetComponentsInChildren<SkinnedMeshRenderer>(true),
+                r => r != null && r.enabled && r.gameObject.activeInHierarchy && !r.forceRenderingOff
+                    && r.sharedMesh != null
+                    && (cameraCompartilhada == null || (cameraCompartilhada.cullingMask & (1 << r.gameObject.layer)) != 0));
+            estado.Append($" | {mao.Lado}: ativo={mao.Mao.isActiveAndEnabled}, rastreado={mao.Mao.IsTracked}, dados={mao.Mao.IsDataValid}, esqueleto={mao.Esqueleto != null && mao.Esqueleto.IsDataValid}, indicador={mao.PontaDoIndicador() != null}, malhaHabilitada={malhaVisivel}");
+        }
+        var diagnostico = estado.ToString();
+        if (diagnostico == ultimoDiagnosticoMaosRV) return;
+        ultimoDiagnosticoMaosRV = diagnostico;
+        Debug.Log($"[Mãos RV] {diagnostico}", this);
     }
 
-    private static OVRInput.Controller ControlesAtivosRV() =>
-        OVRInput.GetActiveController() & OVRInput.Controller.Touch;
+    private void PrepararToqueDoIndicador(MaoTecladoRV mao, Transform ponta)
+    {
+        if (ponta != null && mao.Interator == null)
+        {
+            var objeto = new GameObject("Toque do indicador no teclado");
+            objeto.SetActive(false);
+            objeto.transform.SetParent(mao.Mao.transform, false);
+            mao.Interator = objeto.AddComponent<PokeInteractor>();
+            mao.Interator.InjectAllPokeInteractor(ponta);
+            mao.Interator.SetTimeProvider(() => Time.unscaledTime);
+            objeto.SetActive(true);
+            mao.Interator.InjectOptionalInteractableFilters(new List<IGameObjectFilter>
+            {
+                new FiltroTecladoRV(alvo => toqueTecladoRV != null && toqueTecladoRV.gameObject == alvo)
+            });
+        }
+        if (mao.Interator == null) return;
+        if (ponta != null)
+            mao.Interator.InjectPointTransform(ponta);
+        else if (mao.Interator.gameObject.activeSelf)
+            CancelarPonteiroTecladoRV(mao.Interator.Identifier);
+        if (mao.Interator.gameObject.activeSelf != (ponta != null))
+            mao.Interator.gameObject.SetActive(ponta != null);
+    }
 
     private MaoTecladoRV MaoDoPonteiro(int id) => maosTecladoRV == null ? null
         : System.Array.Find(maosTecladoRV, mao => mao.Interator != null && mao.Interator.Identifier == id);
@@ -1106,8 +1146,7 @@ public class ModoJogoManager : MonoBehaviour
         }
 
         var mao = MaoDoPonteiro(id);
-        if ((mao != null && !mao.Rastreada) || (mao == null && pressionandoTecladoRV == id
-            && ControlesAtivosRV() != controlesDoToqueRV))
+        if (mao != null && !mao.Rastreada)
         {
             CancelarPonteiroTecladoRV(id);
             return false;
@@ -1115,16 +1154,13 @@ public class ModoJogoManager : MonoBehaviour
 
         if (evento.Type == PointerEventType.Select)
         {
-            if (pressionandoTecladoRV.HasValue || quadroUltimaTeclaRV == Time.frameCount)
-                return false;
+            if (pressionandoTecladoRV.HasValue) return false;
             pressionandoTecladoRV = id;
-            controlesDoToqueRV = ControlesAtivosRV();
         }
         else if (evento.Type == PointerEventType.Unselect)
         {
             if (pressionandoTecladoRV != id) return false;
             pressionandoTecladoRV = null;
-            quadroUltimaTeclaRV = Time.frameCount;
         }
         return true;
     }

@@ -167,6 +167,7 @@ public sealed class AuthenticationUIController : MonoBehaviour
 
         ResetarIndicadores();
         rememberMeToggle.SetIsOnWithoutNotify(false);
+        VisibilidadeSenha.RestaurarOcultacao(loginPasswordInput);
         loginPanel.SetActive(true);
         registerPanel.SetActive(false);
         virtualKeyboard.HideKeyboard();
@@ -193,6 +194,8 @@ public sealed class AuthenticationUIController : MonoBehaviour
 
         loginPanel.SetActive(false);
         ResetarIndicadores();
+        VisibilidadeSenha.RestaurarOcultacao(registerPasswordInput);
+        VisibilidadeSenha.RestaurarOcultacao(registerConfirmPasswordInput);
         registerPanel.SetActive(true);
         virtualKeyboard.HideKeyboard();
         ClearStatusMessages();
@@ -554,8 +557,7 @@ public sealed class AuthenticationUIController : MonoBehaviour
     private void ConfigurarCamposDeSenha()
     {
         foreach (var campo in new[] { loginPasswordInput, registerPasswordInput, registerConfirmPasswordInput })
-            if (campo != null)
-                campo.contentType = TMP_InputField.ContentType.Password;
+            VisibilidadeSenha.Configurar(campo);
         foreach (var status in new[] { loginStatusText, registerStatusText })
             if (status != null)
             {

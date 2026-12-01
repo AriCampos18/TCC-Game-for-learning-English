@@ -47,6 +47,8 @@ public sealed class VRVirtualKeyboard : MonoBehaviour
     private readonly Vector3[] cantosAutenticacaoRV = new Vector3[4];
 
     internal GameObject Painel => keyboardPanel;
+    internal bool EditaCampo(TMP_InputField campo) => focusedField == campo && keyboardPanel != null
+        && keyboardPanel.activeInHierarchy;
 
     internal GameObject PainelPara(Transform origem) =>
         focusedField != null && focusedField.transform.IsChildOf(origem) ? keyboardPanel : null;
@@ -79,6 +81,7 @@ public sealed class VRVirtualKeyboard : MonoBehaviour
         var selecao = EventSystem.current?.currentSelectedGameObject;
         if (selecao == ultimaSelecao) return;
         ultimaSelecao = selecao;
+        if (focusedField != null && VisibilidadeSenha.EhBotaoDoCampo(selecao, focusedField)) return;
         var campo = selecao != null ? selecao.GetComponentInParent<TMP_InputField>() : null;
         if (campo != null && campo.isActiveAndEnabled && campo.IsInteractable() && !campo.readOnly)
         {
@@ -294,7 +297,8 @@ public sealed class VRVirtualKeyboard : MonoBehaviour
     internal void RegistrarCursorDoRaio(Transform alvo, Vector2 tela, Camera camera)
     {
         var campo = alvo.GetComponentInParent<TMP_InputField>();
-        if (!CampoDisponivel(campo) || campo.textComponent == null || camera == null) return;
+        if (!CampoDisponivel(campo) || campo.textComponent == null || camera == null
+            || VisibilidadeSenha.EhBotaoDoCampo(alvo.gameObject, campo)) return;
         var texto = campo.textComponent;
         int indice = 0;
         if (texto.textInfo.characterCount > 0 && campo.text.Length > 0)
@@ -543,6 +547,11 @@ public sealed class VRVirtualKeyboard : MonoBehaviour
         if (inicio > 0 && char.IsSurrogatePair(currentText, inicio - 1)) inicio--;
         focusedField.text = currentText.Remove(inicio, caret - inicio);
         AtualizarCursor(inicio);
+    }
+
+    internal void ManterFocoAoAlternarSenha(TMP_InputField campo)
+    {
+        if (EditaCampo(campo)) AtualizarCursor(cursor);
     }
 
     private void AtualizarCursor(int indice)

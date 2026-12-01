@@ -59,8 +59,8 @@ internal sealed class RecuperacaoSenhaUI : IDisposable
         }
         if (mensagemSenha != null) corStatusSenha = mensagemSenha.color;
 
-        if (novaSenha != null) novaSenha.contentType = TMP_InputField.ContentType.Password;
-        if (confirmacao != null) confirmacao.contentType = TMP_InputField.ContentType.Password;
+        VisibilidadeSenha.Configurar(novaSenha);
+        VisibilidadeSenha.Configurar(confirmacao);
         if (codigoDigitado != null)
         {
             codigoDigitado.contentType = TMP_InputField.ContentType.IntegerNumber;
@@ -102,6 +102,8 @@ internal sealed class RecuperacaoSenhaUI : IDisposable
         ocultarTeclado();
         email.SetActive(painel == email);
         codigo.SetActive(painel == codigo);
+        VisibilidadeSenha.RestaurarOcultacao(novaSenha);
+        VisibilidadeSenha.RestaurarOcultacao(confirmacao);
         senha.SetActive(painel == senha);
     }
 
