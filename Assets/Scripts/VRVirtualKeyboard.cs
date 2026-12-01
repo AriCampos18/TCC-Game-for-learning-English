@@ -10,7 +10,8 @@ using UnityEngine.XR;
 public sealed class VRVirtualKeyboard : MonoBehaviour
 {
     private const string KeyPrefix = "Key_";
-    private const string ShiftKey = "SHIFT";
+    private const string CapsKey = "CAPS LOCK";
+    private static readonly Color32 CorCapsAtivo = new Color32(38, 126, 88, 255);
     private const string BackspaceKey = "BACKSPACE";
     private const string SpaceKey = "SPACE";
     private const string ClearKey = "CLEAR";
@@ -27,7 +28,14 @@ public sealed class VRVirtualKeyboard : MonoBehaviour
 
     private TMP_InputField focusedField;
     private GameObject ultimaSelecao;
-    private bool shiftEnabled;
+    private bool capsAtivo;
+    private int cursor;
+    private int cursorDoRaio;
+    private TMP_InputField campoDoRaio;
+    private RectTransform botaoCadastro, botaoRecuperacao;
+    private Vector2 posicaoCadastro, posicaoRecuperacao;
+    private Color corCapsOriginal;
+    private Rect areaDasTeclas;
     private Func<bool> isVrActive = () => XRSettings.isDeviceActive;
     private Transform paiOriginal;
     private int indiceOriginal;
@@ -61,6 +69,9 @@ public sealed class VRVirtualKeyboard : MonoBehaviour
         if (keyboardPanel == gameObject && keyboardPanel.GetComponentsInChildren<Button>(true).Length == 0)
             CriarTeclas();
         BindKeyboardButtons();
+        AtualizarCaseDasTeclas();
+        if (keyboardPanel != null && keyboardPanel.TryGetComponent<Image>(out var fundo))
+            fundo.raycastTarget = false;
     }
 
     internal void ObservarSelecao(Camera camera)
@@ -159,10 +170,12 @@ public sealed class VRVirtualKeyboard : MonoBehaviour
         var modo = ModoJogoManager.Instance;
         if (modo != null) modo.CancelarEntradaTecladoRV();
         focusedField = campo;
-        shiftEnabled = false;
+        cursor = Mathf.Clamp(campo.stringPosition, 0, campo.text.Length);
+        AjustarAcoesLogin(campo);
         if (keyboardPanel == gameObject)
             Posicionar(modo != null ? modo.CameraDaInterfaceRV : Camera.main);
         if (keyboardPanel != null) keyboardPanel.SetActive(true);
+        MedirAreaDasTeclas();
     }
 
     private void Posicionar(Camera camera)
@@ -228,6 +241,89 @@ public sealed class VRVirtualKeyboard : MonoBehaviour
         return posicao - vista.TransformVector(Vector3.up * abaixar);
     }
 
+    internal Rect AreaDasTeclas(Rect areaPadrao) => areaDasTeclas.width > 0f ? areaDasTeclas : areaPadrao;
+
+    private void MedirAreaDasTeclas()
+    {
+        if (keyboardPanel == null || keyboardPanel.transform is not RectTransform painel) return;
+        var min = new Vector2(float.PositiveInfinity, float.PositiveInfinity);
+        var max = new Vector2(float.NegativeInfinity, float.NegativeInfinity);
+        var cantos = new Vector3[4];
+        foreach (var botao in buttonHandlers.Keys)
+        {
+            if (botao == null || !botao.gameObject.activeInHierarchy) continue;
+            ((RectTransform)botao.transform).GetWorldCorners(cantos);
+            foreach (var canto in cantos)
+            {
+                Vector2 local = painel.InverseTransformPoint(canto);
+                min = Vector2.Min(min, local);
+                max = Vector2.Max(max, local);
+            }
+        }
+        if (min.x < max.x && min.y < max.y)
+            areaDasTeclas = Rect.MinMaxRect(min.x, min.y, max.x, max.y);
+    }
+
+    private void AjustarAcoesLogin(TMP_InputField campo)
+    {
+        RestaurarAcoesLogin();
+        var painel = campo.GetComponentInParent<AuthenticationUIController>();
+        if (painel == null) return;
+        painel.ObterAcoesSecundariasDoLogin(campo, out var cadastro, out var recuperacao);
+        if (cadastro == null || recuperacao == null || cadastro.parent != recuperacao.parent
+            || cadastro.anchorMin != recuperacao.anchorMin || cadastro.anchorMax != recuperacao.anchorMax) return;
+
+        botaoCadastro = cadastro;
+        botaoRecuperacao = recuperacao;
+        posicaoCadastro = botaoCadastro.anchoredPosition;
+        posicaoRecuperacao = botaoRecuperacao.anchoredPosition;
+        const float intervalo = 24f;
+        float centro = posicaoRecuperacao.x;
+        float y = posicaoRecuperacao.y + 8f;
+        botaoCadastro.anchoredPosition = new Vector2(centro + (botaoRecuperacao.rect.width + intervalo) / 2f, y);
+        botaoRecuperacao.anchoredPosition = new Vector2(centro - (botaoCadastro.rect.width + intervalo) / 2f, y);
+    }
+
+    private void RestaurarAcoesLogin()
+    {
+        if (botaoCadastro != null) botaoCadastro.anchoredPosition = posicaoCadastro;
+        if (botaoRecuperacao != null) botaoRecuperacao.anchoredPosition = posicaoRecuperacao;
+        botaoCadastro = botaoRecuperacao = null;
+    }
+
+    internal void RegistrarCursorDoRaio(Transform alvo, Vector2 tela, Camera camera)
+    {
+        var campo = alvo.GetComponentInParent<TMP_InputField>();
+        if (!CampoDisponivel(campo) || campo.textComponent == null || camera == null) return;
+        var texto = campo.textComponent;
+        int indice = 0;
+        if (texto.textInfo.characterCount > 0 && campo.text.Length > 0)
+        {
+            int caractere = TMP_TextUtilities.GetCursorIndexFromPosition(texto, tela, camera, out var lado);
+            if (caractere >= 0 && caractere < texto.textInfo.characterCount)
+            {
+                var info = texto.textInfo.characterInfo[caractere];
+                indice = info.index + (lado == CaretPosition.Right ? info.stringLength : 0);
+            }
+        }
+        campoDoRaio = campo;
+        cursorDoRaio = Mathf.Clamp(indice, 0, campo.text.Length);
+    }
+
+    internal void AplicarCursorDoRaio()
+    {
+        if (campoDoRaio == null) return;
+        if (CampoDisponivel(campoDoRaio)
+            && EventSystem.current != null && EventSystem.current.currentSelectedGameObject == campoDoRaio.gameObject)
+        {
+            if (focusedField != campoDoRaio) AbrirCampo(campoDoRaio);
+            cursor = cursorDoRaio;
+            focusedField.stringPosition = cursor;
+            if (!focusedField.isFocused) return;
+        }
+        campoDoRaio = null;
+    }
+
     private void LateUpdate()
     {
         var modo = ModoJogoManager.Instance;
@@ -255,6 +351,8 @@ public sealed class VRVirtualKeyboard : MonoBehaviour
         if (keyboardPanel != null && keyboardPanel.activeSelf
             && (!isVrActive() || !CampoDisponivel(focusedField)))
             HideKeyboard();
+        else if (focusedField != null && focusedField.isFocused && campoDoRaio == null)
+            cursor = focusedField.stringPosition;
     }
 
     private static bool CampoDisponivel(TMP_InputField campo) =>
@@ -270,8 +368,10 @@ public sealed class VRVirtualKeyboard : MonoBehaviour
 
         switch (key)
         {
-            case ShiftKey:
-                shiftEnabled = !shiftEnabled;
+            case CapsKey:
+            case "SHIFT":
+                capsAtivo = !capsAtivo;
+                AtualizarCaseDasTeclas();
                 return;
             case BackspaceKey:
                 DeletePreviousCharacter();
@@ -285,14 +385,14 @@ public sealed class VRVirtualKeyboard : MonoBehaviour
                 return;
             case ClearKey:
                 focusedField.text = string.Empty;
-                focusedField.caretPosition = 0;
+                AtualizarCursor(0);
                 return;
             case DoneKey:
                 focusedField = null;
                 HideKeyboard();
                 return;
             default:
-                InsertText(shiftEnabled ? key.ToUpperInvariant() : key.ToLowerInvariant());
+                InsertText(FormatarTecla(key));
                 return;
         }
     }
@@ -308,7 +408,10 @@ public sealed class VRVirtualKeyboard : MonoBehaviour
         }
 
         focusedField = null;
-        shiftEnabled = false;
+        campoDoRaio = null;
+        capsAtivo = false;
+        AtualizarCaseDasTeclas();
+        RestaurarAcoesLogin();
         if (posicionado && transform is RectTransform rect && paiOriginal != null)
         {
             rect.SetParent(paiOriginal, false);
@@ -340,9 +443,31 @@ public sealed class VRVirtualKeyboard : MonoBehaviour
             }
 
             string key = button.name.Substring(KeyPrefix.Length);
+            if ((key == CapsKey || key == "SHIFT") && button.targetGraphic != null)
+                corCapsOriginal = button.targetGraphic.color;
             UnityAction handler = () => PressKey(key);
             button.onClick.AddListener(handler);
             buttonHandlers.Add(button, handler);
+        }
+    }
+
+    private string FormatarTecla(string tecla) => capsAtivo ? tecla.ToUpperInvariant() : tecla.ToLowerInvariant();
+
+    private void AtualizarCaseDasTeclas()
+    {
+        foreach (var botao in buttonHandlers.Keys)
+        {
+            if (botao == null) continue;
+            string tecla = botao.name.Substring(KeyPrefix.Length);
+            var legenda = botao.GetComponentInChildren<TextMeshProUGUI>(true);
+            if (tecla == CapsKey || tecla == "SHIFT")
+            {
+                if (legenda != null) legenda.text = capsAtivo ? "CAPS ON" : "CAPS LOCK";
+                if (botao.targetGraphic != null)
+                    botao.targetGraphic.color = capsAtivo ? CorCapsAtivo : corCapsOriginal;
+            }
+            else if (tecla.Length == 1 && char.IsLetter(tecla[0]) && legenda != null)
+                legenda.text = FormatarTecla(tecla);
         }
     }
 
@@ -355,7 +480,7 @@ public sealed class VRVirtualKeyboard : MonoBehaviour
             new[] { "A", "S", "D", "F", "G", "H", "J", "K", "L", "Ç", "Ã", "Õ", "Ê", "Ô", "Â" },
             new[] { "Z", "X", "C", "V", "B", "N", "M", ",", "?", "!", "'", "/", ":", "À", "Ü" },
             new[] { "#", "$", "%", "&", "*", "(", ")", "=", "[", "]", "{", "}", ";", "^", "~" },
-            new[] { ShiftKey, SpaceKey, BackspaceKey, ClearKey, "ENTER", DoneKey }
+            new[] { CapsKey, SpaceKey, BackspaceKey, ClearKey, "ENTER", DoneKey }
         };
         if (TryGetComponent<Image>(out var fundo))
             fundo.color = new Color32(23, 29, 41, 255);
@@ -390,7 +515,7 @@ public sealed class VRVirtualKeyboard : MonoBehaviour
     private void InsertText(string value)
     {
         string currentText = focusedField.text ?? string.Empty;
-        int caret = Mathf.Clamp(focusedField.caretPosition, 0, currentText.Length);
+        int caret = Mathf.Clamp(cursor, 0, currentText.Length);
         if (focusedField.characterLimit > 0 && currentText.Length >= focusedField.characterLimit)
             return;
         if (focusedField.characterValidation == TMP_InputField.CharacterValidation.Digit
@@ -405,19 +530,33 @@ public sealed class VRVirtualKeyboard : MonoBehaviour
             value = validado.ToString();
         }
         focusedField.text = currentText.Insert(caret, value);
-        focusedField.caretPosition = caret + value.Length;
+        AtualizarCursor(caret + value.Length);
     }
 
     private void DeletePreviousCharacter()
     {
         string currentText = focusedField.text ?? string.Empty;
-        int caret = Mathf.Clamp(focusedField.caretPosition, 0, currentText.Length);
-        if (caret == 0)
-        {
-            return;
-        }
+        int caret = Mathf.Clamp(cursor, 0, currentText.Length);
+        if (caret == 0) return;
 
-        focusedField.text = currentText.Remove(caret - 1, 1);
-        focusedField.caretPosition = caret - 1;
+        int inicio = caret - 1;
+        if (inicio > 0 && char.IsSurrogatePair(currentText, inicio - 1)) inicio--;
+        focusedField.text = currentText.Remove(inicio, caret - inicio);
+        AtualizarCursor(inicio);
+    }
+
+    private void AtualizarCursor(int indice)
+    {
+        cursor = Mathf.Clamp(indice, 0, focusedField.text.Length);
+        focusedField.stringPosition = cursor;
+
+        var eventos = EventSystem.current;
+        if (eventos != null && eventos.currentSelectedGameObject != focusedField.gameObject)
+        {
+            campoDoRaio = focusedField;
+            cursorDoRaio = cursor;
+            eventos.SetSelectedGameObject(focusedField.gameObject);
+            focusedField.ActivateInputField();
+        }
     }
 }

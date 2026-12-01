@@ -119,6 +119,7 @@ public class ModoJogoManager : MonoBehaviour
     private bool filtroToqueTecladoRV;
     private MaoTecladoRV[] maosTecladoRV;
     private int? pressionandoTecladoRV;
+    private readonly Dictionary<int, int> selecoesCamposRV = new();
     private int quadroUltimaTeclaRV = -1;
     private bool yPressionadoRV;
     private OVRInput.Controller controlesDoToqueRV;
@@ -134,13 +135,10 @@ public class ModoJogoManager : MonoBehaviour
     {
         internal OVRHand Mao;
         internal OVRSkeleton Esqueleto;
-        internal OVRInput.Handedness Lado;
-        internal OVRInput.Controller Controle;
         internal PokeInteractor Interator;
 
         internal bool Rastreada => Mao != null && Mao.isActiveAndEnabled && Mao.IsTracked
-            && Esqueleto != null && Esqueleto.IsDataValid
-            && OVRInput.GetActiveControllerForHand(Lado) != Controle;
+            && Esqueleto != null && Esqueleto.IsDataValid;
 
         internal Transform PontaDoIndicador()
         {
@@ -690,6 +688,7 @@ public class ModoJogoManager : MonoBehaviour
             if (item.Key != null && item.Key.worldCamera == RaycasterModalVR.CameraDeProjecao)
                 item.Key.worldCamera = item.Value;
         camerasInterfaceAntesDoRaycast.Clear();
+        if (tecladoVR != null && ModoVR) tecladoVR.AplicarCursorDoRaio();
     }
 
     private void AtualizarInterfaceXR(bool vr)
@@ -1013,7 +1012,8 @@ public class ModoJogoManager : MonoBehaviour
             bool ativo = PermitePonteiro(item.painel);
             if (ativo && item.limites != null)
             {
-                var rect = item.painel.rect;
+                var rect = item.painel == painelTecladoRV && tecladoVR != null
+                    ? tecladoVR.AreaDasTeclas(item.painel.rect) : item.painel.rect;
                 item.limites.Position = item.limites.transform.InverseTransformPoint(item.painel.TransformPoint(rect.center));
                 var largura = item.limites.transform.InverseTransformVector(item.painel.TransformVector(Vector3.right * rect.width));
                 var altura = item.limites.transform.InverseTransformVector(item.painel.TransformVector(Vector3.up * rect.height));
@@ -1053,9 +1053,7 @@ public class ModoJogoManager : MonoBehaviour
                     continue;
                 maos.Add(new MaoTecladoRV
                 {
-                    Mao = mao, Esqueleto = esqueleto,
-                    Lado = esquerda ? OVRInput.Handedness.LeftHanded : OVRInput.Handedness.RightHanded,
-                    Controle = esquerda ? OVRInput.Controller.LTouch : OVRInput.Controller.RTouch
+                    Mao = mao, Esqueleto = esqueleto
                 });
             }
             maosTecladoRV = maos.ToArray();
@@ -1075,6 +1073,7 @@ public class ModoJogoManager : MonoBehaviour
                 objeto.transform.SetParent(mao.Mao.transform, false);
                 mao.Interator = objeto.AddComponent<PokeInteractor>();
                 mao.Interator.InjectAllPokeInteractor(ponta);
+                mao.Interator.SetTimeProvider(() => Time.unscaledTime);
                 objeto.SetActive(true);
                 mao.Interator.InjectOptionalInteractableFilters(new List<IGameObjectFilter>
                 {
@@ -1207,6 +1206,12 @@ public class ModoJogoManager : MonoBehaviour
         return null;
     }
 
+    internal void RegistrarRaycastCampoRV(int ponteiro, Transform alvo, Vector2 tela, Camera camera)
+    {
+        if (selecoesCamposRV.Remove(ponteiro, out int quadro) && Time.frameCount - quadro <= 1 && tecladoVR != null)
+            tecladoVR.RegistrarCursorDoRaio(alvo, tela, camera);
+    }
+
     private void EncaminharPonteiro(Canvas raiz, RectTransform painel, PointerEvent evento)
     {
         if (!ModoVR || moduloMeta == null || !moduloMeta.isActiveAndEnabled) return;
@@ -1237,7 +1242,12 @@ public class ModoJogoManager : MonoBehaviour
             return;
         if (painel == painelTecladoRV && !AceitarEventoTecladoRV(evento)) return;
         if (evento.Type == PointerEventType.Unhover || evento.Type == PointerEventType.Cancel)
+        {
             paineis.Remove(evento.Identifier);
+            selecoesCamposRV.Remove(evento.Identifier);
+        }
+        if (painel != painelTecladoRV && evento.Type == PointerEventType.Select)
+            selecoesCamposRV[evento.Identifier] = Time.frameCount;
         existente.ProcessPointerEvent(evento);
     }
 
@@ -1254,6 +1264,7 @@ public class ModoJogoManager : MonoBehaviour
         foreach (var id in ponteirosEncerrados)
         {
             paineis.Remove(id);
+            selecoesCamposRV.Remove(id);
             ponteiro.ProcessPointerEvent(new PointerEvent(id, PointerEventType.Cancel, Pose.identity));
         }
         ponteirosEncerrados.Clear();
@@ -1262,6 +1273,7 @@ public class ModoJogoManager : MonoBehaviour
     private void LimparPonteirosRaiz()
     {
         RaycasterModalVR.PaineisPorPonteiro.Clear();
+        selecoesCamposRV.Clear();
         foreach (var ponteiro in ponteirosRaiz.Values)
             PointableCanvasModule.UnregisterPointableCanvas(ponteiro);
         ponteirosRaiz.Clear();

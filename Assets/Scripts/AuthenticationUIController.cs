@@ -174,6 +174,14 @@ public sealed class AuthenticationUIController : MonoBehaviour
         HideErrorModal();
     }
 
+    internal void ObterAcoesSecundariasDoLogin(TMP_InputField campo, out RectTransform cadastro,
+        out RectTransform recuperacao)
+    {
+        bool noLogin = loginPanel != null && campo.transform.IsChildOf(loginPanel.transform);
+        cadastro = noLogin && openRegisterButton != null ? openRegisterButton.transform as RectTransform : null;
+        recuperacao = noLogin && botaoEsqueciSenha != null ? botaoEsqueciSenha.transform as RectTransform : null;
+    }
+
     public void OpenRegister()
     {
         CancelarRetornoCadastro();

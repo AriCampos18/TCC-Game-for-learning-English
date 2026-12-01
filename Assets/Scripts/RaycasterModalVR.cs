@@ -65,6 +65,7 @@ public sealed class RaycasterModalVR : GraphicRaycaster
                     var resultado = candidato;
                     resultado.index = resultados.Count;
                     resultados.Add(resultado);
+                    manager.RegistrarRaycastCampoRV(evento.pointerId, alvo, evento.position, CameraDeProjecao);
                 }
                 break;
             }
