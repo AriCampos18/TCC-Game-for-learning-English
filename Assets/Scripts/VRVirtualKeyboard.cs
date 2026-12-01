@@ -24,7 +24,7 @@ public sealed class VRVirtualKeyboard : MonoBehaviour
     [Tooltip("Horizontal distance in meters from the headset to the keyboard center.")]
     [SerializeField, Min(0.25f)] private float distanciaRV = 0.40f;
     [Tooltip("Vertical offset in meters relative to the headset. Negative values lower the keyboard.")]
-    [SerializeField] private float deslocamentoVerticalRV = -0.18f;
+    [SerializeField] private float deslocamentoVerticalRV = -0.10f;
     [Tooltip("Upward tilt of the key face in degrees from vertical.")]
     [SerializeField, Range(0f, 75f)] private float inclinacaoRV = 42f;
 
@@ -52,7 +52,11 @@ public sealed class VRVirtualKeyboard : MonoBehaviour
     private Quaternion rotacaoOriginal;
     private bool posicionado;
     private float seguirDepoisDe;
+    private const float AnguloInferiorConfortavel = 35f;
     private readonly Vector3[] cantosAutenticacaoRV = new Vector3[4];
+    private RectTransform painelAutenticacaoAjustado;
+    private Selectable[] controlesAutenticacao;
+    private Vector3 deslocamentoAutenticacaoLocal;
 
     internal GameObject Painel => keyboardPanel;
     internal bool EditaCampo(TMP_InputField campo) => focusedField == campo && keyboardPanel != null
@@ -187,6 +191,8 @@ public sealed class VRVirtualKeyboard : MonoBehaviour
             Posicionar(modo != null ? modo.CameraDaInterfaceRV : Camera.main);
         if (keyboardPanel != null) keyboardPanel.SetActive(true);
         MedirAreaDasTeclas();
+        if (posicionado && modo != null && modo.CameraDaInterfaceRV != null && transform is RectTransform rect)
+            AjustarFolgaAutenticacao(modo.CameraDaInterfaceRV.transform, rect);
     }
 
     private void Posicionar(Camera camera)
@@ -201,61 +207,88 @@ public sealed class VRVirtualKeyboard : MonoBehaviour
         rect.localScale = Vector3.one * 0.00105f;
         canvas.renderMode = RenderMode.WorldSpace;
         canvas.worldCamera = camera;
-        ObterPose(camera.transform, out var posicao, out var rotacao);
-        posicao = AfastarDosCamposDeAutenticacao(camera.transform, rect, posicao, rotacao);
+        ObterPose(camera.transform, rect, out var posicao, out var rotacao);
         rect.SetPositionAndRotation(posicao, rotacao);
+        AjustarFolgaAutenticacao(camera.transform, rect);
         seguirDepoisDe = Time.unscaledTime;
         posicionado = true;
     }
 
-    private void ObterPose(Transform vista, out Vector3 posicao, out Quaternion rotacao)
+    private void ObterPose(Transform vista, RectTransform teclado, out Vector3 posicao, out Quaternion rotacao)
+    {
+        Quaternion direcao = RotacaoHorizontal(vista);
+        rotacao = direcao * Quaternion.Euler(inclinacaoRV, 0f, 0f);
+        posicao = vista.position + direcao * Vector3.forward * distanciaRV + Vector3.up * deslocamentoVerticalRV;
+
+        float limiteInferior = Mathf.Tan(AnguloInferiorConfortavel * Mathf.Deg2Rad);
+        var escala = teclado.lossyScale;
+        float elevar = 0f;
+        for (int i = 0; i < 2; i++)
+        {
+            float y = i == 0 ? teclado.rect.yMin : teclado.rect.yMax;
+            var borda = Quaternion.Inverse(direcao) * (posicao - vista.position
+                + rotacao * new Vector3(0f, y * escala.y, 0f));
+            elevar = Mathf.Max(elevar, -borda.y - borda.z * limiteInferior);
+        }
+        posicao += Vector3.up * elevar;
+    }
+
+    private static Quaternion RotacaoHorizontal(Transform vista)
     {
         Vector3 frente = Vector3.ProjectOnPlane(vista.forward, Vector3.up);
         if (frente.sqrMagnitude < 0.01f)
             frente = Vector3.Cross(vista.right, Vector3.up);
-        frente.Normalize();
-        rotacao = Quaternion.LookRotation(frente, Vector3.up) * Quaternion.Euler(inclinacaoRV, 0f, 0f);
-        posicao = vista.position + frente * distanciaRV + Vector3.up * deslocamentoVerticalRV;
+        return Quaternion.LookRotation(frente, Vector3.up);
     }
 
-    private Vector3 AfastarDosCamposDeAutenticacao(Transform vista, RectTransform teclado,
-        Vector3 posicao, Quaternion rotacao)
+    private void AjustarFolgaAutenticacao(Transform vista, RectTransform teclado)
     {
         var modo = ModoJogoManager.Instance;
-        if (modo == null || focusedField == null) return posicao;
-        var painel = modo.PainelAutenticacaoDoCampoRV(focusedField.transform);
-        if (painel == null) return posicao;
+        var painel = modo != null && focusedField != null ? modo.PainelAutenticacaoDoCampoRV(focusedField.transform) : null;
+        if (painel != painelAutenticacaoAjustado)
+        {
+            RestaurarFolgaAutenticacao();
+            painelAutenticacaoAjustado = painel;
+            controlesAutenticacao = painel != null ? painel.GetComponentsInChildren<Selectable>(true) : null;
+        }
+        if (painel == null || painel.parent == null) return;
 
-        // Compare as bordas na perspectiva da câmera, pois o teclado está mais perto.
-        painel.GetWorldCorners(cantosAutenticacaoRV);
-        float bordaInferior = float.PositiveInfinity;
+        // Use the level-head view so looking down never drives the keyboard away.
+        var inversa = Quaternion.Inverse(RotacaoHorizontal(vista));
+        teclado.GetWorldCorners(cantosAutenticacaoRV);
+        float topoTeclado = float.NegativeInfinity;
         foreach (var canto in cantosAutenticacaoRV)
         {
-            var local = vista.InverseTransformPoint(canto);
-            if (local.z <= 0f) return posicao;
-            bordaInferior = Mathf.Min(bordaInferior, local.y / local.z);
+            var local = inversa * (canto - vista.position);
+            if (local.z > 0f) topoTeclado = Mathf.Max(topoTeclado, local.y / local.z);
         }
 
-        float limite = bordaInferior - 0.04f;
-        Vector3 direcaoBaixo = vista.InverseTransformDirection(Vector3.down);
-        float ganho = limite * direcaoBaixo.z - direcaoBaixo.y;
-        if (ganho <= 0.001f) return posicao;
-
-        float abaixar = 0f;
-        var escala = teclado.lossyScale;
-        var area = teclado.rect;
-        void ConferirCanto(float x, float y)
+        Vector3 elevacaoAnterior = vista.InverseTransformVector(painel.parent.TransformVector(deslocamentoAutenticacaoLocal));
+        float elevar = 0f;
+        foreach (var controle in controlesAutenticacao)
         {
-            var canto = rotacao * new Vector3(x * escala.x, y * escala.y, 0f);
-            var local = vista.InverseTransformPoint(posicao + canto);
-            if (local.z > 0f)
-                abaixar = Mathf.Max(abaixar, (local.y - local.z * limite) / ganho);
+            if (controle == null || !controle.isActiveAndEnabled || controle.transform is not RectTransform area) continue;
+            area.GetWorldCorners(cantosAutenticacaoRV);
+            foreach (var canto in cantosAutenticacaoRV)
+            {
+                var local = vista.InverseTransformPoint(canto) - elevacaoAnterior;
+                if (local.z > 0f) elevar = Mathf.Max(elevar, (topoTeclado + 0.04f) * local.z - local.y);
+            }
         }
-        ConferirCanto(area.xMin, area.yMin);
-        ConferirCanto(area.xMin, area.yMax);
-        ConferirCanto(area.xMax, area.yMin);
-        ConferirCanto(area.xMax, area.yMax);
-        return posicao + Vector3.down * abaixar;
+
+        // The head-locked login can move up to clear the keyboard, with a reversible local offset.
+        var deslocamento = painel.parent.InverseTransformVector(vista.up * elevar);
+        painel.localPosition += deslocamento - deslocamentoAutenticacaoLocal;
+        deslocamentoAutenticacaoLocal = deslocamento;
+    }
+
+    private void RestaurarFolgaAutenticacao()
+    {
+        if (painelAutenticacaoAjustado != null)
+            painelAutenticacaoAjustado.localPosition -= deslocamentoAutenticacaoLocal;
+        painelAutenticacaoAjustado = null;
+        controlesAutenticacao = null;
+        deslocamentoAutenticacaoLocal = Vector3.zero;
     }
 
     internal Rect AreaDasTeclas(Rect areaPadrao) => areaDasTeclas.width > 0f ? areaDasTeclas : areaPadrao;
@@ -356,11 +389,11 @@ public sealed class VRVirtualKeyboard : MonoBehaviour
         if (Time.unscaledTime < seguirDepoisDe) return;
 
         var vista = modo.CameraDaInterfaceRV.transform;
-        ObterPose(vista, out var posicao, out var rotacao);
+        ObterPose(vista, rect, out var posicao, out var rotacao);
         float peso = 1f - Mathf.Exp(-5f * Time.unscaledDeltaTime);
         rotacao = Quaternion.Slerp(rect.rotation, rotacao, peso);
-        posicao = AfastarDosCamposDeAutenticacao(vista, rect, Vector3.Lerp(rect.position, posicao, peso), rotacao);
-        rect.SetPositionAndRotation(posicao, rotacao);
+        rect.SetPositionAndRotation(Vector3.Lerp(rect.position, posicao, peso), rotacao);
+        AjustarFolgaAutenticacao(vista, rect);
     }
 
     private void Update()
@@ -429,6 +462,7 @@ public sealed class VRVirtualKeyboard : MonoBehaviour
         capsAtivo = false;
         AtualizarCaseDasTeclas();
         RestaurarAcoesLogin();
+        RestaurarFolgaAutenticacao();
         if (posicionado && transform is RectTransform rect && paiOriginal != null)
         {
             rect.SetParent(paiOriginal, false);
