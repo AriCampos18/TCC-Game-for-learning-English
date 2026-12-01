@@ -28,9 +28,9 @@ public class BlocosUI : MonoBehaviour
             AtualizarFeedback(string.Empty, CoresFeedbackExercicio.Neutro);
 
             string[] palavrasEmbaralhadas = exercicio.blocosPalavras.ToArray();
-            gerador.CriarBlocosDasPalavras(palavrasEmbaralhadas);
             Canvas.ForceUpdateCanvases();
             PrepararLayout(enunciado, confirmar);
+            gerador.CriarBlocosDasPalavras(palavrasEmbaralhadas);
             Canvas.ForceUpdateCanvases();
             ReiniciarRolagem(rolagemPalavras);
             ReiniciarRolagem(rolagemMontagem);
@@ -55,8 +55,16 @@ public class BlocosUI : MonoBehaviour
                     elementosCentrais.Add(elemento);
             }
             separadores = elementosCentrais.ToArray();
-            rolagemPalavras = CriarArea(painel, (RectTransform)gerador.containerPalavras, "Available words");
-            rolagemMontagem = CriarArea(painel, (RectTransform)gerador.containerMontagem, "Answer");
+            var palavrasOriginais = gerador.containerPalavras;
+            var montagemOriginal = gerador.containerMontagem;
+            gerador.LimparContainers();
+
+            rolagemPalavras = CriarArea(painel, "Available words");
+            rolagemMontagem = CriarArea(painel, "Answer");
+            gerador.containerPalavras = rolagemPalavras.content;
+            gerador.containerMontagem = rolagemMontagem.content;
+            palavrasOriginais.gameObject.SetActive(false);
+            montagemOriginal.gameObject.SetActive(false);
         }
 
         float limiteSuperior = enunciado != null ? Borda(enunciado, moldura, false) - 12f
@@ -70,6 +78,7 @@ public class BlocosUI : MonoBehaviour
         painel.anchorMax = Vector2.one;
         painel.offsetMin = new Vector2(30f, limiteInferior - moldura.rect.yMin);
         painel.offsetMax = new Vector2(-30f, limiteSuperior - moldura.rect.yMax);
+        painel.ForceUpdateRectTransforms();
 
         float topo = painel.rect.yMax;
         float baseArea = painel.rect.yMin;
@@ -110,32 +119,22 @@ public class BlocosUI : MonoBehaviour
         area.offsetMax = new Vector2(0f, Mathf.Max(baseArea, topo) - painel.rect.yMax);
     }
 
-    private static ScrollRect CriarArea(RectTransform painel, RectTransform conteudo, string nome)
+    private static ScrollRect CriarArea(RectTransform painel, string nome)
     {
         var objeto = new GameObject(nome, typeof(RectTransform), typeof(Image), typeof(RectMask2D), typeof(ScrollRect));
         var area = (RectTransform)objeto.transform;
         area.SetParent(painel, false);
         objeto.GetComponent<Image>().color = Color.clear;
 
-        conteudo.SetParent(area, false);
+        var conteudo = FlowLayoutGroup.CriarConteudo(area, "Blocks", preservarLargura: true, espacamentoVertical: 8f);
         conteudo.anchorMin = new Vector2(0f, 1f);
         conteudo.anchorMax = Vector2.one;
         conteudo.pivot = new Vector2(0.5f, 1f);
         conteudo.sizeDelta = Vector2.zero;
         conteudo.anchoredPosition3D = Vector3.zero;
 
-        foreach (var layout in conteudo.GetComponents<LayoutGroup>())
-            if (layout is not FlowLayoutGroup) layout.enabled = false;
-
-        var fluxo = conteudo.GetComponent<FlowLayoutGroup>();
-        if (fluxo == null) fluxo = conteudo.gameObject.AddComponent<FlowLayoutGroup>();
-        fluxo.centralizarLinhas = true;
-        fluxo.preservarLarguraDosItens = true;
-        fluxo.padding = new RectOffset(10, 10, 6, 6);
-        fluxo.spacingX = fluxo.spacingY = 8f;
-
-        var ajuste = conteudo.GetComponent<ContentSizeFitter>();
-        if (ajuste == null) ajuste = conteudo.gameObject.AddComponent<ContentSizeFitter>();
+        conteudo.GetComponent<FlowLayoutGroup>().padding = new RectOffset(10, 10, 6, 6);
+        var ajuste = conteudo.gameObject.AddComponent<ContentSizeFitter>();
         ajuste.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
         ajuste.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
         ajuste.enabled = true;

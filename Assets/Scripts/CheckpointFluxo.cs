@@ -189,7 +189,26 @@ internal sealed partial class RoteiroNpcCheckpoint
             .Select(e => ((string)e["key"]["npc_key"], (string)e["key"]["point_key"], (int)e["key"]["ordem"]))
             .Where(exercicios.Contains);
         if (!esperados.SetEquals(concluidos))
+        {
+            // Only the known historical Visitor Center A1 snapshot can rewind across recorded results.
+            bool visitorA1Historico = !versaoManifesto.HasValue && estado["script_version_id"] == null
+                && (string)estado["npc_key"] == "visitor_center_npc" && (string)estado["level"] == "A1"
+                && dados[0] == "script.v2.3A67D041F644053D43EE65691E413E181877885EDE5CC277A20E50F20F73524F"
+                && dados[1] == "line.visitor_center_npc.4" && estado["exercises"] is JArray historicos
+                && historicos.Count == 1 && (string)historicos[0]["outcome"] == "correct"
+                && (int?)historicos[0]["key"]?["exercise_id"] == 177
+                && concluidos.SequenceEqual(new[] { ("visitor_center_npc", "destination_choice", 1) });
+            if (visitorA1Historico)
+            {
+                int primeiro = etapas.FindIndex(e => e.Ponto == "city_information" && e.Ordem == 1);
+                if (primeiro >= 0)
+                {
+                    Debug.LogWarning("Checkpoint: Visitor Center A1 historical cursor recovered; existing result preserved.");
+                    return (primeiro, dados.Skip(2).ToArray());
+                }
+            }
             throw new InvalidDataException("Os exercícios concluídos divergem da etapa do roteiro.");
+        }
         if (shelfA1Historico)
             Debug.Log("Checkpoint diagnóstico: cursor final histórico do Shelf A1 aceito.");
         return (indice, dados.Skip(2).ToArray());
@@ -221,6 +240,28 @@ internal sealed partial class RoteiroNpcCheckpoint
         npc.ValidarRoteiroCheckpoint(visita);
         var etapa = indice == etapas.Count
             ? new Etapa(Fim, null, null, null, 0, npc) : etapas[indice];
+        var progresso = GerenciadorProgressao.Instance;
+        if (progresso != null)
+        {
+            var faltante = etapas.Take(indice).FirstOrDefault(e => e.Ponto != null
+                && !progresso.TemResultadoTerminal(e.Ator.CheckpointNpcKey, e.Ponto, e.Ordem));
+            if (faltante != null)
+            {
+                Debug.LogWarning($"[Checkpoint] cursor not captured: missing terminal result for {faltante.Chave}; next={etapa.ChaveCheckpoint}.");
+                return;
+            }
+
+            // A cursor may not precede an already recorded result. Association keeps its
+            // existing answered marker while it awaits the Continue button.
+            var adiantado = etapas.Skip(indice).FirstOrDefault(e => e.Ponto != null
+                && !(e == etapa && e.Modelo is ExercicioAssociacao)
+                && progresso.TemResultadoTerminal(e.Ator.CheckpointNpcKey, e.Ponto, e.Ordem));
+            if (adiantado != null)
+            {
+                Debug.LogWarning($"[Checkpoint] cursor not captured: result ahead of cursor for {adiantado.Chave}; next={etapa.ChaveCheckpoint}.");
+                return;
+            }
+        }
         var dados = new JArray(Assinatura, etapa.ChaveCheckpoint);
         var marcos = situacao == null ? Array.Empty<string>() : situacao();
         if (marcos == null)
@@ -231,7 +272,7 @@ internal sealed partial class RoteiroNpcCheckpoint
             etapa.Ponto, etapa.Ordem, etapa.Ator.CheckpointNpcKey);
     }
 
-    internal async Task Executar(int inicio = 0)
+    internal async Task Executar(int inicio = 0, bool recuperarVisitorA1 = false)
     {
         if (visita == 0)
             throw new InvalidOperationException("Uma descrição administrativa não pode executar o roteiro.");
@@ -254,7 +295,9 @@ internal sealed partial class RoteiroNpcCheckpoint
                 var etapa = etapas[indice];
                 if (etapa.Ponto != null)
                     CheckpointJogo.IdentificarFallback(etapa.Modelo, etapa.Ponto, etapa.Ordem, SessaoCenario.Atual.Nivel);
-                await etapa.Executar();
+                if (!recuperarVisitorA1 || etapa.Ponto == null
+                    || GerenciadorProgressao.Instance?.TemResultadoTerminal(etapa.Ator.CheckpointNpcKey, etapa.Ponto, etapa.Ordem) != true)
+                    await etapa.Executar();
                 npc.ValidarRoteiroCheckpoint(visita);
             }
             indiceEmExecucao = etapas.Count;
@@ -602,7 +645,11 @@ internal sealed partial class CheckpointJogo
     internal void CapturarEtapaNpc(InteracaoNPC npc, int versao, JArray cursor, string linha, string ponto, int ordem, string npcExercicio)
     {
         if (!SessaoCenario.Atual.Permite(npc.Cenario, versao))
+        {
+            if (npc.Cenario == "Visitor Center")
+                Debug.Log("[Checkpoint] capture discarded: NPC visit is no longer current.", this);
             return;
+        }
         CapturarMarcoInterno(npc.Cenario, RoteiroNpcCheckpoint.Passo, npcRoteiro: npc.CheckpointNpcKey,
             cursor: cursor, linha: linha, ponto: ponto, ordem: ordem, npcExercicio: npcExercicio);
     }
@@ -612,6 +659,14 @@ internal sealed partial class CheckpointJogo
         string npcExercicio = null)
     {
         var contexto = SessaoCenario.Atual;
+        void Descarte(string motivo)
+        {
+            if (cenario != "Visitor Center") return;
+            var id = (string)cursor?.Skip(1).FirstOrDefault();
+            Debug.Log($"[Checkpoint] capture discarded: {motivo}; scenario={cenario}, level={contexto.Nivel}, "
+                + $"script_version_id={contexto.Roteiro?.Id}, milestone={passo}, step_id={id}; "
+                + $"last accepted: {ResumirMarco(dispositivo?.Atual)}", this);
+        }
         var progresso = GerenciadorProgressao.Instance;
         var selecao = FindAnyObjectByType<ModalSelecaoCenario>(FindObjectsInactive.Include);
         var perfil = PerfilRevisao(cenario);
@@ -630,28 +685,46 @@ internal sealed partial class CheckpointJogo
             || (cenario == "Airport" && MissionManager.Instance?.UsaCatalogoAirport != true)
             || RevisaoManager.Instance == null
             || RevisaoManager.Instance.GetAssociacoesPendentes(cenario).Count != 0)
+        {
+            Descarte("milestone prerequisites or pending association");
             return;
+        }
 
         var resultados = progresso.ResultadosCheckpoint();
         var totais = progresso.CapturarProgressaoCheckpoint(true, null, processadas)["visit_totals"];
-        if (resultados.Count != (int)totais["graded"]
+        if (resultados.Count(r => (string)r["outcome"] != "skipped") != (int)totais["graded"]
             || resultados.Select(r => IdentidadeExercicio((JObject)r["key"])).Distinct().Count() != resultados.Count)
+        {
+            Descarte("exercise totals or duplicate result keys");
             return;
+        }
 
         if (associacaoFinal && resultados.Any(r => (string)r["key"]["npc_key"] == perfil.Npc
             && (string)r["key"]["point_key"] == associacao.Ponto && (int)r["key"]["ordem"] == associacao.Ordem))
+        {
+            Descarte("association already answered");
             return;
+        }
         var fila = RevisaoManager.Instance.CapturarFilaCheckpoint(cenario);
         var erros = resultados.Where(r => (string)r["outcome"] == "failed").Select(r => (JObject)r["key"])
             .ToDictionary(IdentidadeExercicio);
         if (fila == null || fila.Cast<JObject>().Select(IdentidadeExercicio).Distinct().Count() != fila.Count)
+        {
+            Descarte("unresolved or duplicate review keys");
             return;
+        }
         var revisados = RevisaoManager.Instance.CapturarRevisadosCheckpoint();
         foreach (var item in fila.Concat(revisados).Cast<JObject>())
             if (!erros.Remove(IdentidadeExercicio(item)))
+            {
+                Descarte("review key has no matching failure");
                 return;
+            }
         if (erros.Count != 0)
+        {
+            Descarte("failed exercise missing in review state");
             return;
+        }
 
         var missoes = MissionManager.Instance?.CapturarMissoesCheckpoint();
         var chavesMissoes = CatalogoMissoes.ChavesEsperadas(cenario, contexto.Nivel);
@@ -665,7 +738,10 @@ internal sealed partial class CheckpointJogo
                     || (caminhoCityPark && (string)m["mission_key"] == MissoesVisitorCenter.ChaveChegada(contexto.Nivel))
                     || (missaoAtiva != null && (string)m["mission_key"] == missaoAtiva)
                     ? "active" : "completed")).Any())))
+        {
+            Descarte("mission state incompatible with milestone");
             return;
+        }
 
         var visita = NovaVisita(contexto.Nome, contexto.Nivel, passo);
         visita["npc_key"] = npcRoteiro ?? perfil.Npc;
@@ -727,7 +803,25 @@ internal sealed partial class CheckpointJogo
             aberturaRevisao?.TrySetResult(true);
     }
 
-    internal async Task ContinuarMarcoInterno()
+    internal async Task ContinuarMarcoDepoisDoLogin()
+    {
+        int visita = SessaoCenario.Atual.Versao;
+        string cenario = SessaoCenario.Atual.Nome;
+        try { await ContinuarMarcoInterno(); }
+        catch (OperationCanceledException) when (vida.IsCancellationRequested || !SessaoCenario.Atual.Corresponde(visita)) { }
+        catch (Exception erro)
+        {
+            DiagnosticarFalha(EtapaDiagnostico, erro, this);
+            if (!SessaoCenario.Atual.Permite(cenario, visita)) return;
+            GameProgress.EstaEmDialogo = true;
+            FindAnyObjectByType<FirstPlayerController>()?.DesativarControle();
+            ModoJogoManager.Instance?.DefinirModoUI(true);
+            AvisoCompacto.AbrirNoPainel(VinculosModaisTcc.Painel(gameObject, "ModalErroAviso"),
+                "Retomada interrompida.\nO checkpoint foi preservado.", inferior: false);
+        }
+    }
+
+    private async Task ContinuarMarcoInterno()
     {
         var tarefa = continuarMarco;
         continuarMarco = null;
@@ -750,8 +844,8 @@ internal sealed partial class CheckpointJogo
             var execucao = tarefa();
             if (await Task.WhenAny(abertura.Task, execucao) == abertura.Task)
             {
-                _ = ObservarRevisaoRetomada(execucao);
                 await abertura.Task;
+                await execucao;
                 return;
             }
 
@@ -767,13 +861,6 @@ internal sealed partial class CheckpointJogo
         }
     }
 
-    private async Task ObservarRevisaoRetomada(Task execucao)
-    {
-        try { await execucao; }
-        catch (OperationCanceledException) when (vida.IsCancellationRequested) { }
-        catch (Exception erro) { DiagnosticarFalha(EtapaDiagnostico, erro, this); }
-    }
-
     internal void Resultado(bool salvarResultadoVisita)
     {
         if (restaurando || VisitaId == null || GerenciadorProgressao.Instance == null)
@@ -783,7 +870,7 @@ internal sealed partial class CheckpointJogo
         var visita = NovaVisita(sessaoCenario.Nome, sessaoCenario.Nivel, "scenario.result");
         var resultados = gerenciador.ResultadosCheckpoint();
         var totais = gerenciador.CapturarProgressaoCheckpoint(true, null, processadas)["visit_totals"];
-        if (resultados.Count != (int)totais["graded"]
+        if (resultados.Count(r => (string)r["outcome"] != "skipped") != (int)totais["graded"]
             || resultados.Select(r => IdentidadeExercicio((JObject)r["key"])).Distinct().Count() != resultados.Count)
         {
             Status = "Resultado sem chaves completas • entrada preservada";
@@ -832,7 +919,13 @@ internal sealed partial class CheckpointJogo
     private void Capturar(string fase, JObject visita, JObject pose = null)
     {
         if (restaurando || encerrando || semPosse || descarregado || retomadaProtegida || dispositivo == null || GerenciadorProgressao.Instance == null)
+        {
+            if ((int?)visita?["scenario_id"] == SessaoCenario.Id("Visitor Center"))
+                Debug.Log($"[Checkpoint] capture blocked: restoring={restaurando}, closing={encerrando}, no_writer={semPosse}, "
+                    + $"unloaded={descarregado}, protected={retomadaProtegida}, storage={dispositivo != null}, "
+                    + $"progression={GerenciadorProgressao.Instance != null}; {ResumirVisita(fase, visita)}", this);
             return;
+        }
         if ((int?)visita?["scenario_id"] == SessaoCenario.Id("Market"))
             RegistrarCestaNoMarco(visita);
         var novo = new JObject {
@@ -862,6 +955,7 @@ internal sealed partial class CheckpointJogo
             dispositivo.MarcoAnterior = null;
         dispositivo.Atual = novo;
         dispositivo.Alterado = true;
+        Debug.Log($"[Checkpoint] milestone accepted: base_revision={dispositivo.Revisao}; {ResumirMarco(novo)}", this);
         _ = Persistir();
     }
 

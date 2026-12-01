@@ -8,6 +8,20 @@ public class FlowLayoutGroup : LayoutGroup
     public bool centralizarLinhas;
     public bool preservarLarguraDosItens;
 
+    internal static RectTransform CriarConteudo(Transform pai, string nome, bool preservarLargura, float espacamentoVertical)
+    {
+        // LayoutGroup prohibits adding a second group to an existing GameObject.
+        var objeto = new GameObject(nome, typeof(RectTransform), typeof(FlowLayoutGroup));
+        var rect = (RectTransform)objeto.transform;
+        rect.SetParent(pai, false);
+        var fluxo = objeto.GetComponent<FlowLayoutGroup>();
+        fluxo.centralizarLinhas = true;
+        fluxo.preservarLarguraDosItens = preservarLargura;
+        fluxo.spacingX = 8f;
+        fluxo.spacingY = espacamentoVertical;
+        return rect;
+    }
+
     private float LarguraDoItem(RectTransform item, float disponivel)
     {
         float largura = Mathf.Max(1f, LayoutUtility.GetPreferredWidth(item));
@@ -17,32 +31,33 @@ public class FlowLayoutGroup : LayoutGroup
     public override void CalculateLayoutInputHorizontal()
     {
         base.CalculateLayoutInputHorizontal();
-        Organizar();
+        if (!centralizarLinhas) Organizar();
     }
 
     public override void CalculateLayoutInputVertical()
     {
-        Organizar();
+        if (centralizarLinhas)
+        {
+            float altura = OrganizarLinhasCentralizadas();
+            SetLayoutInputForAxis(altura, altura, altura, 0f, 1);
+        }
+        else Organizar();
     }
 
     public override void SetLayoutHorizontal()
     {
-        Organizar();
+        if (centralizarLinhas) OrganizarLinhasCentralizadas(eixo: 0);
+        else Organizar();
     }
 
     public override void SetLayoutVertical()
     {
-        Organizar();
+        if (centralizarLinhas) OrganizarLinhasCentralizadas(eixo: 1);
+        else Organizar();
     }
 
     private void Organizar()
     {
-        if (centralizarLinhas)
-        {
-            OrganizarLinhasCentralizadas();
-            return;
-        }
-
         float larguraDisponivel = rectTransform.rect.width - padding.left - padding.right;
 
         float x = padding.left;
@@ -72,7 +87,7 @@ public class FlowLayoutGroup : LayoutGroup
         }
     }
 
-    private void OrganizarLinhasCentralizadas()
+    private float OrganizarLinhasCentralizadas(int eixo = -1)
     {
         float disponivel = Mathf.Max(1f, rectTransform.rect.width - padding.horizontal);
         float y = padding.top;
@@ -93,19 +108,25 @@ public class FlowLayoutGroup : LayoutGroup
             }
 
             float x = padding.left + (disponivel - larguraLinha) / 2f;
-            for (int i = inicio; i < fim; i++)
-            {
-                var filho = rectChildren[i];
-                float largura = LarguraDoItem(filho, disponivel);
-                float altura = LayoutUtility.GetPreferredHeight(filho);
-                SetChildAlongAxis(filho, 0, x, largura);
-                SetChildAlongAxis(filho, 1, y + (alturaLinha - altura) / 2f, altura);
-                x += largura + spacingX;
-            }
+            if (eixo >= 0)
+                for (int i = inicio; i < fim; i++)
+                {
+                    var filho = rectChildren[i];
+                    if (eixo == 0)
+                    {
+                        float largura = LarguraDoItem(filho, disponivel);
+                        SetChildAlongAxis(filho, 0, x, largura);
+                        x += largura + spacingX;
+                    }
+                    else
+                    {
+                        float altura = LayoutUtility.GetPreferredHeight(filho);
+                        SetChildAlongAxis(filho, 1, y + (alturaLinha - altura) / 2f, altura);
+                    }
+                }
             y += alturaLinha + (fim < rectChildren.Count ? spacingY : 0f);
             inicio = fim;
         }
-        float alturaTotal = y + padding.bottom;
-        SetLayoutInputForAxis(alturaTotal, alturaTotal, alturaTotal, 0f, 1);
+        return y + padding.bottom;
     }
 }

@@ -1192,7 +1192,8 @@ public class VisitorCenterNPC: InteracaoNPC, IRoteiroNpcCheckpoint
 
             if (RevisaoManager.Instance != null)
                 finalizacaoConcluida =
-                    await RevisaoManager.Instance.ExecutarRevisaoEExibirModalFinal(this);
+                    await RevisaoManager.Instance.ExecutarRevisaoEExibirModalFinal(this, modalExercicio,
+                        legendaOverride: modalLegenda);
             else
                 Debug.LogError("RevisaoManager não está disponível para finalizar Visitor Center.");
         }
@@ -1202,7 +1203,7 @@ public class VisitorCenterNPC: InteracaoNPC, IRoteiroNpcCheckpoint
         }
         finally
         {
-            if (!finalizacaoConcluida && VisitaAtual == visitaAtendida)
+            if (!finalizacaoConcluida && !associacaoChegadaConcluida && VisitaAtual == visitaAtendida)
             {
                 finalizacaoIniciada = false;
                 aguardandoChegadaCityPark = true;
@@ -1274,7 +1275,7 @@ public class VisitorCenterNPC: InteracaoNPC, IRoteiroNpcCheckpoint
             exerciciosAlternativas.Add(
                 new ExercicioAlternativas()
                 {
-                    enunciado = "What place ould you like to visit?",
+                    enunciado = "What place would you like to visit?",
                     alternativas = new List<string>() { 
                         "Living room\r\n", 
                         "City park\r\n", 
@@ -2040,6 +2041,8 @@ else if (nivelAtual == "A2-B1")
         InicializarConteudosPorNivel();
         var roteiro = CriarRoteiro(versao);
         var cursor = ValidarCursorDoRoteiro(visita, versao, roteiro, out bool repetirDirecoes);
+        bool recuperarVisitorA1 = nivelAtual == "A1" && cursor.Indice == 1
+            && (string)visita["line_key"] == "line.visitor_center_npc.4";
         if (cursor.Situacao.Length != 1)
             throw new System.IO.InvalidDataException("Estado inesperado no roteiro de Visitor Center.");
         catalogoExercicios = await ExerciseManager.Instance.LoadForNpcAsync(NpcKey, nivelAtual, token);
@@ -2060,7 +2063,7 @@ else if (nivelAtual == "A2-B1")
             {
                 if (repetirDirecoes)
                     await PlayAudioETexto(3);
-                await roteiro.Executar(cursor.Indice);
+                await roteiro.Executar(cursor.Indice, recuperarVisitorA1);
             }
             finally
             {

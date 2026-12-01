@@ -102,6 +102,9 @@ internal sealed partial class CheckpointJogo : MonoBehaviour
                     novo.modoGiro = (string)atual["preferences"]?["turn_mode"] ?? novo.modoGiro;
                     novo.Status = "Marco anterior retomado • checkpoint avançado protegido";
                 }
+                var marcoRetomado = novo.retomadaProtegida ? novo.dispositivo.MarcoAnterior : atual;
+                Debug.Log($"[Checkpoint] recovered: revision={novo.dispositivo.Revisao}, "
+                    + $"protected_fallback={novo.retomadaProtegida}; {ResumirMarco(marcoRetomado)}", novo);
                 novo.RetomouFase = true;
             }
             novo.DiagnosticarEtapa("checkpoint connection and restore preparation complete");
@@ -267,6 +270,7 @@ internal sealed partial class CheckpointJogo : MonoBehaviour
                 if ((string)resposta["save_id"] != envio.Id)
                     throw new InvalidDataException("Recibo de checkpoint de outro envio.");
                 CheckpointSincronizacao.Confirmar(dispositivo, envio, (long)resposta["revision"]);
+                Debug.Log($"[Checkpoint] server confirmed: revision={(long)resposta["revision"]}; {ResumirMarco(envio.Estado)}", this);
                 await GravarLocal();
                 if (!descarregado)
                     AtualizarStatus();
@@ -314,11 +318,30 @@ internal sealed partial class CheckpointJogo : MonoBehaviour
         FindAnyObjectByType<FirstPlayerController>()?.DesativarControle();
     }
 
-    private Task GravarLocal()
+    private async Task GravarLocal()
     {
         long numero = CheckpointLocal.ProximaSequencia();
         string conteudo = JsonConvert.SerializeObject(dispositivo);
-        return Task.Run(() => arquivo.Gravar(conteudo, numero));
+        long revisao = dispositivo.Revisao;
+        string marco = ResumirMarco(dispositivo.Atual);
+        bool gravado = await Task.Run(() => arquivo.Gravar(conteudo, numero));
+        string resultado = gravado ? "stored" : "skipped: newer local write";
+        Debug.Log($"[Checkpoint] local {resultado}: revision={revisao}, sequence={numero}; {marco}", this);
+    }
+
+    private static string ResumirMarco(JObject estado) =>
+        ResumirVisita((string)estado?["phase"], estado?["visit"] as JObject);
+
+    private static string ResumirVisita(string fase, JObject visita)
+    {
+        string Seguro(string chave) => !string.IsNullOrEmpty(chave) &&
+            System.Text.RegularExpressions.Regex.IsMatch(chave, @"\A[A-Za-z0-9_.:-]{1,128}\z") ? chave : "-";
+        var etapas = visita?["safe_steps"] as JArray;
+        var passo = etapas != null && etapas.Count > 1 ? (string)etapas[1] : null;
+        string versao = ((long?)visita?["script_version_id"])?.ToString() ?? (visita == null ? "-" : "legacy");
+        return $"phase={Seguro(fase)}, scenario={(int?)visita?["scenario_id"]}, level={Seguro((string)visita?["level"])}, "
+            + $"script_version_id={versao}, milestone={Seguro((string)visita?["step_key"])}, "
+            + $"step_id={Seguro(passo)}";
     }
 
     private void AtualizarStatus()
@@ -375,8 +398,10 @@ internal sealed partial class CheckpointJogo : MonoBehaviour
 
     internal async Task Logout()
     {
+        DiagnosticarSincronizacaoLogout("requested");
         if (!await PrepararEncerramento())
             return;
+        DiagnosticarSincronizacaoLogout("before session close");
         vida.Cancel();
         using (var limite = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
         {
@@ -401,6 +426,13 @@ internal sealed partial class CheckpointJogo : MonoBehaviour
         SessaoCenario.Atual.Bloqueada = false;
         DadosJogador.nivelUsuario = null;
         SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+    }
+
+    private void DiagnosticarSincronizacaoLogout(string etapa)
+    {
+        Debug.Log($"[Checkpoint] logout {etapa}: revision={dispositivo?.Revisao}, dirty={dispositivo?.Alterado}, "
+            + $"request_active={sincronizacao != null && !sincronizacao.IsCompleted}, pending={dispositivo?.Pendente != null}, "
+            + $"writer={possuiEscrita && !semPosse}, server_rejected={pendenteRejeitado}; {ResumirMarco(dispositivo?.Atual)}", this);
     }
 
     internal async Task Sair()

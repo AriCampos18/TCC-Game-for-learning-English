@@ -84,6 +84,11 @@ public class GerenciadorProgressao : MonoBehaviour
 
     internal JArray ResultadosCheckpoint() => (JArray)resultadosCheckpoint.DeepClone();
 
+    internal bool TemResultadoTerminal(string npc, string ponto, int ordem) =>
+        SessaoCenario.Atual.Corresponde(visitaCenario) && resultadosCheckpoint.Any(r =>
+            (string)r["key"]?["npc_key"] == npc && (string)r["key"]?["point_key"] == ponto
+            && (int?)r["key"]?["ordem"] == ordem);
+
     internal bool? ResultadoRegistrado(ExercicioBase exercicio, InteracaoNPC origem)
     {
         var chave = CheckpointJogo.ChaveExercicio(exercicio, origem, incluirCenario: false);
@@ -291,6 +296,17 @@ public class GerenciadorProgressao : MonoBehaviour
             $"Exercícios do cenário: {totalExercicios} | " +
             $"Acertos: {exerciciosAcertados}"
         );
+    }
+
+    internal void RegistrarExercicioPulado(ExercicioBase exercicio, InteracaoNPC origem)
+    {
+        if (!SessaoCenario.Atual.EmJogo || !SessaoCenario.Atual.Corresponde(visitaCenario)
+            || cenarioFinalizado || origem == null || origem.Cenario != SessaoCenario.Atual.Nome)
+            return;
+        var chave = CheckpointJogo.ChaveExercicio(exercicio, origem, incluirCenario: false);
+        if (chave == null || TemResultadoTerminal((string)chave["npc_key"], (string)chave["point_key"], (int)chave["ordem"]))
+            return;
+        resultadosCheckpoint.Add(new JObject { ["key"] = chave, ["outcome"] = "skipped" });
     }
 
     internal void RecuperarAcerto(ExercicioBase exercicio, InteracaoNPC origem)

@@ -404,7 +404,7 @@ public sealed class AuthenticationUIController : MonoBehaviour
                 aviso?.Dispose();
                 Close();
                 if (checkpoint?.RetomadaInterna == true)
-                    await checkpoint.ContinuarMarcoInterno();
+                    _ = checkpoint.ContinuarMarcoDepoisDoLogin();
                 else if (checkpoint?.RetomouFase == true)
                     modeManager?.DefinirModoUI(true);
                 else

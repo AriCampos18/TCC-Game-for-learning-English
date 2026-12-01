@@ -29,6 +29,7 @@ public class RevisaoManager : MonoBehaviour
     private int visitaAtual;
     private bool finalizacaoEmAndamento;
     private bool cenarioFinalizado;
+    private AvisoCompacto avisoFalhaRevisao;
 
     void Awake()
     {
@@ -42,6 +43,7 @@ public class RevisaoManager : MonoBehaviour
 
     private void OnDestroy()
     {
+        avisoFalhaRevisao?.Dispose();
         if (Instance == this)
             Instance = null;
     }
@@ -57,6 +59,8 @@ public class RevisaoManager : MonoBehaviour
         if (!SessaoCenario.Atual.Permite(cenario))
             return;
 
+        avisoFalhaRevisao?.Dispose();
+        avisoFalhaRevisao = null;
         cenarioAtual = cenario;
         visitaAtual = SessaoCenario.Atual.Versao;
         finalizacaoEmAndamento = false;
@@ -293,6 +297,7 @@ public class RevisaoManager : MonoBehaviour
             return false;
         }
 
+        VincularApresentacao(npcApresentador, ref modalOverride, ref legendaOverride);
         List<ExercicioRevisao> associacoes =
             GetAssociacoesPendentes(cenarioAtual);
 
@@ -446,23 +451,31 @@ public class RevisaoManager : MonoBehaviour
         bool revisaoConcluida = false;
         try
         {
-            if (npcApresentador is RestaurantWaiterNPC garcom)
-            {
-                if (modalOverride == null) modalOverride = garcom.modalExercicio;
-                if (legendaOverride == null) legendaOverride = garcom.modalLegenda;
-            }
+            avisoFalhaRevisao?.Dispose();
+            avisoFalhaRevisao = null;
+            VincularApresentacao(npcApresentador, ref modalOverride, ref legendaOverride);
             revisaoConcluida = await FazerRevisao(npcApresentador, modalOverride, avisoRevisaoOverride, legendaOverride);
+        }
+        catch (System.Exception erro)
+        {
+            CheckpointJogo.DiagnosticarFalha("review finalization", erro, this);
         }
         finally
         {
             if (SessaoCenario.Atual.Permite(cenarioAtual, visita) && !cenarioFinalizado)
             {
                 finalizacaoEmAndamento = false;
-                GameProgress.EstaEmDialogo = false;
-                jogador.AtivarControle();
-
-                if (npcApresentador.crosshair != null)
-                    npcApresentador.crosshair.SetActive(true);
+                if (revisaoConcluida)
+                {
+                    GameProgress.EstaEmDialogo = false;
+                    jogador.AtivarControle();
+                    if (npcApresentador.crosshair != null)
+                        npcApresentador.crosshair.SetActive(true);
+                }
+                else
+                {
+                    ExibirFalhaRevisao(npcApresentador, modalOverride, visita);
+                }
             }
         }
 
@@ -509,11 +522,44 @@ public class RevisaoManager : MonoBehaviour
         return true;
     }
 
+    private static void VincularApresentacao(InteracaoNPC npc, ref ModalExercicio modal, ref GameObject legenda)
+    {
+        (ModalExercicio exercicio, GameObject texto) referencias = npc switch
+        {
+            VisitorCenterNPC origem => (origem.modalExercicio, origem.modalLegenda),
+            checkinNPC origem => (origem.modalExercicio, origem.modalLegenda),
+            ClothingSellerNPC origem => (origem.modalExercicio, origem.modalLegenda),
+            RecepcionistHotelNPC origem => (origem.modalExercicio, origem.modalLegenda),
+            motherNPC origem => (origem.modalExercicio, origem.modalLegenda),
+            RestaurantWaiterNPC origem => (origem.modalExercicio, origem.modalLegenda),
+            SecretaryCollegeNPC origem => (origem.modalExercicio, origem.modalLegenda),
+            CashierNPC origem => (origem.modalExercicio, origem.modalLegenda),
+            _ => (null, null)
+        };
+        if (modal == null) modal = referencias.exercicio;
+        if (legenda == null) legenda = referencias.texto;
+    }
+
+    private void ExibirFalhaRevisao(InteracaoNPC npc, ModalExercicio modal, int visita)
+    {
+        if (modal != null && modal.panel != null && modal.panel.activeSelf) modal.Fechar();
+        if (npc.crosshair != null) npc.crosshair.SetActive(false);
+        npc.movimentoPlayer?.DesativarControle();
+        GameProgress.EstaEmDialogo = true;
+        ModoJogoManager.Instance?.DefinirModoUI(true);
+        var painel = VinculosModaisTcc.Painel(npc.gameObject, "ModalErroAviso");
+        avisoFalhaRevisao = AvisoCompacto.AbrirNoPainel(painel,
+            "Revisão indisponível.\nRetome pelo checkpoint.", inferior: false);
+        Debug.LogError($"Revisão interrompida em {cenarioAtual}. A visita e as pendências foram mantidas.", this);
+        if (avisoFalhaRevisao != null)
+            CheckpointJogo.Instance?.ConfirmarAberturaRevisao(visita);
+    }
+
     private ModalExercicio ObterModalExercicio(ModalExercicio modalOverride)
     {
         ModalExercicio modal = modalOverride;
         if (modal == null)
-            modal = FindObjectOfType<ModalExercicio>();
+            modal = FindAnyObjectByType<ModalExercicio>(FindObjectsInactive.Include);
 
         if (modal == null || modal.panel == null)
         {
@@ -543,7 +589,7 @@ public class RevisaoManager : MonoBehaviour
         if (legendaOverride != null)
             return legendaOverride;
 
-        ModalLegenda legenda = FindObjectOfType<ModalLegenda>();
+        ModalLegenda legenda = FindAnyObjectByType<ModalLegenda>(FindObjectsInactive.Include);
         return legenda != null ? legenda.gameObject : null;
     }
 

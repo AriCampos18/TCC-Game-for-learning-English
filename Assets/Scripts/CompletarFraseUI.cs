@@ -94,6 +94,7 @@ public class CompletarFraseUI : MonoBehaviour
         painel.anchorMax = Vector2.one;
         painel.offsetMin = new Vector2(30f, baseArea - moldura.rect.yMin);
         painel.offsetMax = new Vector2(-30f, topo - moldura.rect.yMax);
+        painel.ForceUpdateRectTransforms();
 
         if (rolagem != null) return;
         var viewport = new GameObject("Área de frase e opções", typeof(RectTransform), typeof(Image), typeof(RectMask2D), typeof(ScrollRect));
@@ -118,8 +119,10 @@ public class CompletarFraseUI : MonoBehaviour
         pilha.childForceExpandWidth = true;
         pilha.childForceExpandHeight = false;
         conteudo.GetComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-        PrepararLinhas(areaFrase, rect);
-        PrepararLinhas(containerOpcoes, rect);
+        areaFrase.gameObject.SetActive(false);
+        containerOpcoes.gameObject.SetActive(false);
+        areaFrase = FlowLayoutGroup.CriarConteudo(rect, "Sentence", preservarLargura: false, espacamentoVertical: 10f);
+        containerOpcoes = FlowLayoutGroup.CriarConteudo(rect, "Options", preservarLargura: false, espacamentoVertical: 10f);
 
         rolagem = viewport.GetComponent<ScrollRect>();
         rolagem.viewport = area;
@@ -134,20 +137,6 @@ public class CompletarFraseUI : MonoBehaviour
         var cantos = new Vector3[4];
         elemento.GetWorldCorners(cantos);
         return moldura.InverseTransformPoint(cantos[superior ? 1 : 0]).y;
-    }
-
-    private static void PrepararLinhas(Transform grupo, RectTransform pai)
-    {
-        grupo.SetParent(pai, false);
-        foreach (var layout in grupo.GetComponents<LayoutGroup>())
-            if (layout is not FlowLayoutGroup) layout.enabled = false;
-        foreach (var ajuste in grupo.GetComponents<ContentSizeFitter>())
-            ajuste.enabled = false;
-        var fluxo = grupo.GetComponent<FlowLayoutGroup>();
-        if (fluxo == null) fluxo = grupo.gameObject.AddComponent<FlowLayoutGroup>();
-        fluxo.centralizarLinhas = true;
-        fluxo.spacingX = 8f;
-        fluxo.spacingY = 10f;
     }
 
     private void PrepararRespostasCorretas(ExercicioCompletarFrase exercicio)

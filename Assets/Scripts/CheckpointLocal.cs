@@ -78,12 +78,12 @@ internal sealed class CheckpointLocal
         }
     }
 
-    internal void Gravar(string conteudo, long sequencia)
+    internal bool Gravar(string conteudo, long sequencia)
     {
         lock (Acesso)
         {
             if (UltimasGravacoes.TryGetValue(caminho, out long ultima) && sequencia <= ultima)
-                return;
+                return false;
             Directory.CreateDirectory(Path.GetDirectoryName(caminho));
             using (var trava = new FileStream(caminho + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
             {
@@ -99,6 +99,7 @@ internal sealed class CheckpointLocal
 
                 Escrever(caminho, conteudo);
                 UltimasGravacoes[caminho] = sequencia;
+                return true;
             }
         }
     }

@@ -1250,6 +1250,21 @@ public class ModalExercicio : MonoBehaviour
         if (npc == null || !npc.PertenceAoCenarioAtivo)
             throw new System.OperationCanceledException("Exercício de uma visita inativa.");
 
+        try
+        {
+            AbrirConteudo(tipo, ex, npc, revisao, faseAssociacao, contextoVisual);
+        }
+        catch
+        {
+            RestaurarApresentacaoModal();
+            if (panel != null) panel.SetActive(false);
+            throw;
+        }
+    }
+
+    private void AbrirConteudo(TipoExercicio tipo, ExercicioBase ex, InteracaoNPC npc,
+        bool revisao, bool faseAssociacao, string contextoVisual)
+    {
         RestaurarApresentacaoModal();
         visitaExercicio = SessaoCenario.Atual.Versao;
         versaoExercicio++;
@@ -1390,9 +1405,13 @@ public class ModalExercicio : MonoBehaviour
                 throw new System.InvalidOperationException("Configure o painel e o CompletarFraseUI no ModalExercicio.");
 
             titulo.text = "Complete the Sentence";
+            if (revisao) CheckpointJogo.Instance?.DiagnosticarEtapa("review phrase: activate exercise panel");
             exercicioCompletarFrase.SetActive(true);
+            if (revisao) CheckpointJogo.Instance?.DiagnosticarEtapa(
+                $"review phrase: initialize controls (panel_active={exercicioCompletarFrase.activeInHierarchy})");
             bool inicializado = completarFraseUI.InicializarExercicio((ExercicioCompletarFrase)ex,
                 confirmarResposta != null ? confirmarResposta.transform as RectTransform : null);
+            if (revisao) CheckpointJogo.Instance?.DiagnosticarEtapa($"review phrase: initialized={inicializado}");
             if (revisao && !inicializado)
                 throw new System.InvalidOperationException("Completar Frase: painel, lacunas ou opcoes indisponiveis na revisao.");
         }
@@ -1537,6 +1556,8 @@ public class ModalExercicio : MonoBehaviour
 
     public void FinalizarExercicio()
     {
+        if (tipoAtual == TipoExercicio.Speaking && !modoRevisao && !exercicioFinalizado && ExercicioVigente(versaoExercicio))
+            GerenciadorProgressao.Instance?.RegistrarExercicioPulado(exercicioAtual, npcAtual);
         Fechar();
     }
 }

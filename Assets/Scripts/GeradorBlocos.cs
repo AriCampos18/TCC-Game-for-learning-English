@@ -1,5 +1,6 @@
 using UnityEngine;
 using TMPro;
+using UnityEngine.UI;
 
 public class GeradorDeBlocos : MonoBehaviour
 {
@@ -16,6 +17,9 @@ public class GeradorDeBlocos : MonoBehaviour
         foreach (string palavra in listaDePalavras)
         {
             GameObject novoBloco = Instantiate(blocoPrefab, containerPalavras);
+            // The parent flow owns the RectTransform size. The prefab layout still measures its label and padding.
+            if (novoBloco.TryGetComponent<ContentSizeFitter>(out var ajuste))
+                ajuste.enabled = false;
 
             CanvasGroup cg = novoBloco.GetComponent<CanvasGroup>();
             if (cg == null)
