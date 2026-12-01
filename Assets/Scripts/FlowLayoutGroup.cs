@@ -6,6 +6,13 @@ public class FlowLayoutGroup : LayoutGroup
     public float spacingX = 6f;
     public float spacingY = 6f;
     public bool centralizarLinhas;
+    public bool preservarLarguraDosItens;
+
+    private float LarguraDoItem(RectTransform item, float disponivel)
+    {
+        float largura = Mathf.Max(1f, LayoutUtility.GetPreferredWidth(item));
+        return preservarLarguraDosItens ? largura : Mathf.Min(largura, disponivel);
+    }
 
     public override void CalculateLayoutInputHorizontal()
     {
@@ -78,7 +85,7 @@ public class FlowLayoutGroup : LayoutGroup
             for (; fim < rectChildren.Count; fim++)
             {
                 var filho = rectChildren[fim];
-                float largura = Mathf.Clamp(LayoutUtility.GetPreferredWidth(filho), 1f, disponivel);
+                float largura = LarguraDoItem(filho, disponivel);
                 float proposta = larguraLinha + (fim == inicio ? 0f : spacingX) + largura;
                 if (fim > inicio && proposta > disponivel) break;
                 larguraLinha = proposta;
@@ -89,7 +96,7 @@ public class FlowLayoutGroup : LayoutGroup
             for (int i = inicio; i < fim; i++)
             {
                 var filho = rectChildren[i];
-                float largura = Mathf.Clamp(LayoutUtility.GetPreferredWidth(filho), 1f, disponivel);
+                float largura = LarguraDoItem(filho, disponivel);
                 float altura = LayoutUtility.GetPreferredHeight(filho);
                 SetChildAlongAxis(filho, 0, x, largura);
                 SetChildAlongAxis(filho, 1, y + (alturaLinha - altura) / 2f, altura);

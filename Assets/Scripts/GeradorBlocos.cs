@@ -45,7 +45,16 @@ public class GeradorDeBlocos : MonoBehaviour
 
     public void LimparContainers()
     {
-        foreach (Transform filho in containerPalavras) Destroy(filho.gameObject);
-        foreach (Transform filho in containerMontagem) Destroy(filho.gameObject);
+        LimparContainer(containerPalavras);
+        LimparContainer(containerMontagem);
+    }
+
+    private void LimparContainer(Transform container)
+    {
+        foreach (Transform filho in container)
+        {
+            filho.gameObject.SetActive(false);
+            Destroy(filho.gameObject);
+        }
     }
 }

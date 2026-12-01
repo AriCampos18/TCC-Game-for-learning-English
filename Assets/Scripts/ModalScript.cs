@@ -1352,7 +1352,9 @@ public class ModalExercicio : MonoBehaviour
         {
             titulo.text = "Ordering Exercise";
             exercicioBlocos.SetActive(true);
-            blocosUI.InicializarExercicio((ExercicioBlocos)ex);
+            blocosUI.InicializarExercicio((ExercicioBlocos)ex,
+                enunciado != null ? enunciado.rectTransform : null,
+                confirmarResposta != null ? confirmarResposta.transform as RectTransform : null);
         }
         else if (tipo == TipoExercicio.Writing)
         {
