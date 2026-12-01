@@ -228,7 +228,7 @@
 //                     opcoesFala = new List<string>()
 //                     {
 //                         "Yes, I went yesterday\n",
-//                         "Yes, plase\n",
+//                         "Yes, please\n",
 //                         "No, I am a park\n"
 //                     },
 //                     respostaCorreta = 1
