@@ -197,10 +197,10 @@ public class ModoJogoManager : MonoBehaviour
             posicao = elemento.anchoredPosition3D;
         }
 
-        internal void Montar(RectTransform quadro)
+        internal void Montar(RectTransform quadro, Vector2 margem)
         {
             elemento.SetParent(quadro, false);
-            elemento.anchoredPosition3D = new Vector3(posicao.x, posicao.y, 0f);
+            elemento.anchoredPosition3D = new Vector3(margem.x, margem.y, 0f);
         }
 
         internal void Restaurar()
@@ -704,6 +704,7 @@ public class ModoJogoManager : MonoBehaviour
             return;
 
         apresentacaoXRAtiva = vr;
+        if (selecaoCenario != null) selecaoCenario.DefinirLayoutRV(vr);
         if (rigMeta != null)
             rigMeta.SetLocalPositionAndRotation(vr ? Vector3.zero : posicaoOriginalRig,
                 vr ? Quaternion.identity : rotacaoOriginalRig);
@@ -740,7 +741,7 @@ public class ModoJogoManager : MonoBehaviour
                         canvasGameplayRV = raiz;
                         var paineis = new List<GameObject>();
                         foreach (string nome in new[] { "ModalBoasVindas", "ModalNivelamento", "ModalRespostaNivelamento",
-                            "ModalInstrucoes", "ModalFinal", "ModalExercíciosPanel", "ModalErroSpeaking",
+                            "ModalInstrucoes", "ModalEscolhaCenario", "ModalFinal", "ModalExercíciosPanel", "ModalErroSpeaking",
                             "ModalAvisoCamposVazio", "ModalAvisoRevisao" })
                         {
                             var painel = raiz.transform.Find(nome);
@@ -832,7 +833,7 @@ public class ModoJogoManager : MonoBehaviour
         if (canvas == null || canvas.rootCanvas == null
             || canvas.rootCanvas.transform is not RectTransform raiz
             || !raiz.IsChildOf(cameraCompartilhada.transform)
-            || barra.parent is not RectTransform referenciaHud)
+            || barra.parent is not RectTransform)
             return;
 
         elementosHudRV = new[] { new ElementoHudRV(barra), new ElementoHudRV(missoes), new ElementoHudRV(icone) };
@@ -841,12 +842,13 @@ public class ModoJogoManager : MonoBehaviour
         quadroHudRV.SetParent(raiz, false);
         quadroHudRV.SetAsFirstSibling();
         quadroHudRV.anchorMin = quadroHudRV.anchorMax = Vector2.one * 0.5f;
-        quadroHudRV.sizeDelta = referenciaHud.rect.size;
+        quadroHudRV.sizeDelta = new Vector2(1250f, 850f);
         // Aproveita a distância de 1,5 m da interface e reduz o tamanho angular do HUD.
         quadroHudRV.localScale = Vector3.one * 0.72f;
         quadroHudRV.anchoredPosition3D = new Vector3(0f, 0f, 10f);
-        foreach (var elemento in elementosHudRV)
-            elemento.Montar(quadroHudRV);
+        elementosHudRV[0].Montar(quadroHudRV, new Vector2(-24f, -24f));
+        elementosHudRV[1].Montar(quadroHudRV, new Vector2(-24f, 18f));
+        elementosHudRV[2].Montar(quadroHudRV, new Vector2(52f, -52f));
     }
 
     private void RestaurarHudRV()
@@ -1026,7 +1028,9 @@ public class ModoJogoManager : MonoBehaviour
                 var altura = item.limites.transform.InverseTransformVector(item.painel.TransformVector(Vector3.up * rect.height));
                 item.limites.Size = new Vector3(largura.magnitude, altura.magnitude, item.limites.Size.z);
             }
-            if (!ativo) CancelarPonteirosDoPainel(item.painel, item.canvas.rootCanvas);
+            var raiz = item.canvas.rootCanvas;
+            if (!ativo) CancelarPonteirosDoPainel(item.painel, raiz);
+            if (ativo && item.ponto.Canvas != raiz) item.ponto.InjectCanvas(raiz);
             if (item.ponto.gameObject.activeSelf != ativo) item.ponto.gameObject.SetActive(ativo);
         }
         AtualizarMaosTecladoRV(painelTecladoRV != null && PermitePonteiro(painelTecladoRV));
@@ -1267,8 +1271,17 @@ public class ModoJogoManager : MonoBehaviour
                 PointableCanvasModule.RegisterPointableCanvas(ponteiro);
                 ponteirosRaiz.Add(raiz, ponteiro);
             }
-            if (paineis.ContainsKey(evento.Identifier)) return;
-            paineis.Add(evento.Identifier, painel);
+            if (paineis.TryGetValue(evento.Identifier, out var anterior))
+            {
+                if (anterior == painel) return;
+                var canvasAnterior = anterior != null ? anterior.GetComponent<Canvas>() : null;
+                if (canvasAnterior != null && ponteirosRaiz.TryGetValue(canvasAnterior.rootCanvas, out var vinculo))
+                    vinculo.ProcessPointerEvent(new PointerEvent(evento.Identifier, PointerEventType.Cancel, evento.Pose));
+                if (anterior == painelTecladoRV && pressionandoTecladoRV == evento.Identifier)
+                    pressionandoTecladoRV = null;
+                selecoesCamposRV.Remove(evento.Identifier);
+            }
+            paineis[evento.Identifier] = painel;
             ponteiro.ProcessPointerEvent(evento);
             return;
         }
@@ -1373,7 +1386,8 @@ public class ModoJogoManager : MonoBehaviour
         bool interfaceAlvo = RaioDireitoNaInterface();
         if (interfaceAlvo) quadroInteracaoUi = Time.frameCount;
         // The stock controller ray uses Any with TriggerButton.
-        if (seletorDireito.RequireButtonUsages == ControllerSelector.ControllerSelectorLogicOperator.Any)
+        if (seletorDireito.RequireButtonUsages == ControllerSelector.ControllerSelectorLogicOperator.Any
+            && !OVRInput.Get(OVRInput.RawButton.A, OVRInput.Controller.RTouch))
             seletorDireito.ControllerButtonUsage = interfaceAlvo
                 ? botoesDireito | ControllerButtonUsage.PrimaryButton : botoesDireito;
     }

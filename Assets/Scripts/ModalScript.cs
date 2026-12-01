@@ -1272,13 +1272,13 @@ public class ModalExercicio : MonoBehaviour
             return;
         }
 
-        if (tipo == TipoExercicio.Associacao || npc is RestaurantWaiterNPC)
+        if (ModoVR || tipo == TipoExercicio.Associacao || npc is RestaurantWaiterNPC)
         {
             if (tipo == TipoExercicio.Associacao)
                 GarantirPainelAssociacao();
             if (panel.transform is RectTransform rect)
-                apresentacaoModal = new ApresentacaoModal(rect, ModoVR ? npc.playerCamera : null,
-                    lateral: tipo != TipoExercicio.Associacao);
+                apresentacaoModal = new ApresentacaoModal(rect, ModoVR,
+                    lateral: !ModoVR && tipo != TipoExercicio.Associacao);
         }
 
         if (enunciado != null && ex != null)
@@ -1434,17 +1434,14 @@ public class ModalExercicio : MonoBehaviour
     {
         private readonly RectTransform rect;
         private readonly Transform pai;
-        private readonly int indice;
         private readonly Vector2 ancoraMin, ancoraMax, pivo, tamanho;
         private readonly Vector3 posicao, escala;
         private readonly Quaternion rotacao;
-        private readonly bool reposicionadoEmRV;
 
-        internal ApresentacaoModal(RectTransform rect, Transform camera, bool lateral)
+        internal ApresentacaoModal(RectTransform rect, bool vr, bool lateral)
         {
             this.rect = rect;
             pai = rect.parent;
-            indice = rect.GetSiblingIndex();
             ancoraMin = rect.anchorMin;
             ancoraMax = rect.anchorMax;
             pivo = rect.pivot;
@@ -1457,8 +1454,7 @@ public class ModalExercicio : MonoBehaviour
             rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.one * 0.5f;
             rect.sizeDelta = dimensoes;
             rect.anchoredPosition3D = new Vector3(0f, 0f, posicao.z);
-            if (camera == null || dimensoes.x <= 0f || dimensoes.y <= 0f
-                || !rect.TryGetComponent<Canvas>(out var canvas) || canvas.renderMode != RenderMode.WorldSpace)
+            if (!vr)
             {
                 if (lateral && pai is RectTransform area && area.rect.width > 0f && dimensoes.x > 0f)
                 {
@@ -1472,23 +1468,15 @@ public class ModalExercicio : MonoBehaviour
             }
 
             // Mantém a superfície do Canvas e seus alvos de interação juntos.
-            reposicionadoEmRV = true;
-            rect.SetParent(null, false);
-            const float distancia = 1.6f;
-            float escalaPainel = Mathf.Min((lateral ? 0.9f : 1.2f) / dimensoes.x, 1.05f / dimensoes.y);
-            rect.localScale = Vector3.one * escalaPainel;
-            rect.SetPositionAndRotation(camera.position + camera.forward * distancia
-                + camera.right * (lateral ? 0.46f : 0f), camera.rotation);
+            if (dimensoes.x > 0f && dimensoes.y > 0f)
+                rect.localScale = Vector3.one * Mathf.Min(690f / dimensoes.x, 570f / dimensoes.y);
+            rect.localRotation = Quaternion.identity;
+            rect.anchoredPosition3D = new Vector3(0f, 0f, -100f);
         }
 
         internal void Restaurar()
         {
             if (rect == null) return;
-            if (reposicionadoEmRV && pai != null)
-            {
-                rect.SetParent(pai, false);
-                rect.SetSiblingIndex(indice);
-            }
             rect.anchorMin = ancoraMin;
             rect.anchorMax = ancoraMax;
             rect.pivot = pivo;

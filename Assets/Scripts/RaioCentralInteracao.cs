@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
+using System.Collections.Generic;
 using UnityEngine.XR;
 using TMPro;
 
@@ -24,6 +25,8 @@ public class RaioCentralInteracao : MonoBehaviour
     private TMP_Text textoAvisoInteracao;
     private string textoAvisoOriginal;
     private bool avisoEatAtivo;
+    private bool avisoTalkAtivo;
+    private readonly Dictionary<InteracaoNPC, DestacarObjeto> destaquesNpcRV = new();
 
     private readonly System.Collections.Generic.List<GameObject> cestasRecolhidas =
         new System.Collections.Generic.List<GameObject>();
@@ -63,6 +66,48 @@ public class RaioCentralInteracao : MonoBehaviour
     }
 
     private bool ModoVR => XRSettings.isDeviceActive;
+
+    private void MostrarAvisoTalk(bool mostrar)
+    {
+        if (modalAvisoMouse == null || avisoTalkAtivo == mostrar) return;
+        if (mostrar && textoAvisoInteracao == null)
+            foreach (var texto in modalAvisoMouse.GetComponentsInChildren<TMP_Text>(true))
+                if (texto.text?.Trim() == "Take")
+                {
+                    textoAvisoInteracao = texto;
+                    textoAvisoOriginal = texto.text;
+                    break;
+                }
+
+        avisoTalkAtivo = mostrar;
+        if (textoAvisoInteracao != null)
+        {
+            const string primarioDireito = "<XRController>{RightHand}/primaryButton";
+            bool usaA = false;
+            if (vrInteractAction?.action != null)
+                foreach (var vinculo in vrInteractAction.action.bindings)
+                    if (string.Equals(vinculo.effectivePath, primarioDireito, System.StringComparison.OrdinalIgnoreCase))
+                        usaA = true;
+            textoAvisoInteracao.text = mostrar ? (usaA ? "Talk [A]" : "Talk") : textoAvisoOriginal;
+        }
+        modalAvisoMouse.SetActive(mostrar);
+    }
+
+    private DestacarObjeto DestaqueNpcRV(InteracaoNPC npc)
+    {
+        if (destaquesNpcRV.TryGetValue(npc, out var destaque)) return destaque;
+        destaque = npc.GetComponent<DestacarObjeto>();
+        if (destaque == null) destaque = npc.gameObject.AddComponent<DestacarObjeto>();
+        foreach (var malha in npc.GetComponentsInChildren<SkinnedMeshRenderer>())
+        {
+            if (!malha.TryGetComponent<Outline>(out var contorno))
+                contorno = malha.gameObject.AddComponent<Outline>();
+            contorno.OutlineColor = Color.yellow;
+        }
+        destaque.RecarregarContornos();
+        destaquesNpcRV[npc] = destaque;
+        return destaque;
+    }
 
     private void MostrarAvisoRefeicao(bool mostrar)
     {
@@ -258,11 +303,13 @@ public class RaioCentralInteracao : MonoBehaviour
 
             if (npc != null)
             {
-                if (!NpcDisponivel(npc))
+                if (!NpcDisponivel(npc) || (ModoVR && ModoJogoManager.Instance?.InterfaceConsomeInteracaoVR == true))
                 {
                     h = null;
                     npc = null;
                 }
+                else if (ModoVR)
+                    h = DestaqueNpcRV(npc);
             }
             else if (h != null && sessao.Permite("Market") && AlvoMarket(obj))
             {
@@ -286,10 +333,12 @@ public class RaioCentralInteracao : MonoBehaviour
             if (lastHighlighted != null)
                 lastHighlighted.SetHighlight(true);
 
-            if (lastNPC != null)
+            if (lastNPC != null && !ModoVR)
                 lastNPC.MostrarAviso(true);
 
-            if (modalAvisoMouse != null)
+            if (lastNPC != null && ModoVR)
+                MostrarAvisoTalk(true);
+            else if (modalAvisoMouse != null)
                 modalAvisoMouse.SetActive(podeInteragirObjeto);
         }
 
@@ -445,6 +494,7 @@ public class RaioCentralInteracao : MonoBehaviour
 
     private void ClearLast()
     {
+        MostrarAvisoTalk(false);
         if (conjuntoRestaurant != null) conjuntoRestaurant.DestacarConjunto(false);
         conjuntoRestaurant = null;
         if (lastHighlighted != null)

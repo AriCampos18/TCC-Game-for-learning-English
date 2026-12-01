@@ -175,6 +175,10 @@ public class ModalSelecaoCenario : MonoBehaviour
     private Vector2 ancoraMinContentVR, ancoraMaxContentVR, pivoContentVR;
     private Vector2 posicaoContentVR, tamanhoContentVR, tamanhoScrollVR;
     private bool layoutDesktop;
+    private bool layoutRV;
+    private Vector2 ancoraMinPainelRV, ancoraMaxPainelRV, pivoPainelRV, tamanhoPainelRV;
+    private Vector3 posicaoPainelRV, escalaPainelRV;
+    private Vector2 ancoraMinCardsRV, ancoraMaxCardsRV, pivoCardsRV, tamanhoCardsRV, posicaoCardsRV;
 
     [SerializeField] private bool usarRoteiroVersionadoPiloto;
 
@@ -212,8 +216,56 @@ public class ModalSelecaoCenario : MonoBehaviour
         CheckpointJogo.Instance?.Selecionando();
     }
 
+    internal void DefinirLayoutRV(bool ativo)
+    {
+        if (layoutRV == ativo || transform is not RectTransform painel) return;
+        if (rolagem == null) rolagem = GetComponentInChildren<ScrollRect>(true);
+        if (rolagem == null || rolagem.content == null) return;
+        var cards = rolagem.content;
+        if (ativo)
+        {
+            DefinirLayoutDesktop(false);
+            ancoraMinPainelRV = painel.anchorMin;
+            ancoraMaxPainelRV = painel.anchorMax;
+            pivoPainelRV = painel.pivot;
+            tamanhoPainelRV = painel.sizeDelta;
+            posicaoPainelRV = painel.anchoredPosition3D;
+            escalaPainelRV = painel.localScale;
+            painel.anchorMin = painel.anchorMax = painel.pivot = Vector2.one * 0.5f;
+            painel.sizeDelta = new Vector2(1080f, 560f);
+            painel.anchoredPosition3D = new Vector3(0f, 0f, posicaoPainelRV.z);
+            painel.localScale = escalaPainelRV * 0.74f;
+            ancoraMinCardsRV = cards.anchorMin;
+            ancoraMaxCardsRV = cards.anchorMax;
+            pivoCardsRV = cards.pivot;
+            tamanhoCardsRV = cards.sizeDelta;
+            posicaoCardsRV = cards.anchoredPosition;
+            cards.anchorMin = new Vector2(0f, 1f);
+            cards.anchorMax = Vector2.one;
+            cards.pivot = new Vector2(0.5f, 1f);
+            cards.sizeDelta = new Vector2(-44f, tamanhoCardsRV.y);
+            cards.anchoredPosition = new Vector2(0f, posicaoCardsRV.y);
+        }
+        else
+        {
+            painel.anchorMin = ancoraMinPainelRV;
+            painel.anchorMax = ancoraMaxPainelRV;
+            painel.pivot = pivoPainelRV;
+            painel.sizeDelta = tamanhoPainelRV;
+            painel.anchoredPosition3D = posicaoPainelRV;
+            painel.localScale = escalaPainelRV;
+            cards.anchorMin = ancoraMinCardsRV;
+            cards.anchorMax = ancoraMaxCardsRV;
+            cards.pivot = pivoCardsRV;
+            cards.sizeDelta = tamanhoCardsRV;
+            cards.anchoredPosition = posicaoCardsRV;
+        }
+        layoutRV = ativo;
+    }
+
     internal void DefinirLayoutDesktop(bool desktop)
     {
+        if (desktop) DefinirLayoutRV(false);
         rolagem ??= GetComponentInChildren<ScrollRect>(true);
         if (rolagem == null || rolagem.content == null || layoutDesktop == desktop)
             return;

@@ -28,8 +28,10 @@ public class BlocosUI : MonoBehaviour
             AtualizarFeedback(string.Empty, CoresFeedbackExercicio.Neutro);
 
             string[] palavrasEmbaralhadas = exercicio.blocosPalavras.ToArray();
-            PrepararLayout(enunciado, confirmar);
             gerador.CriarBlocosDasPalavras(palavrasEmbaralhadas);
+            Canvas.ForceUpdateCanvases();
+            PrepararLayout(enunciado, confirmar);
+            Canvas.ForceUpdateCanvases();
             ReiniciarRolagem(rolagemPalavras);
             ReiniciarRolagem(rolagemMontagem);
 

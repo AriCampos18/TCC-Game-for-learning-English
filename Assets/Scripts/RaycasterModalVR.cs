@@ -60,13 +60,20 @@ public sealed class RaycasterModalVR : GraphicRaycaster
                 if (!BotaoConfiguracoes.PermitePonteiro(alvo)) continue;
                 var canvasAlvo = alvo.GetComponentInParent<Canvas>();
                 if (canvasAlvo == null || canvasAlvo.rootCanvas != canvasLocal) continue;
-                if (manager.PainelDe(alvo) == painel)
+                var dono = manager.PainelDe(alvo);
+                if (dono != painel)
                 {
-                    var resultado = candidato;
-                    resultado.index = resultados.Count;
-                    resultados.Add(resultado);
-                    manager.RegistrarRaycastCampoRV(evento.pointerId, alvo, evento.position, CameraDeProjecao);
+                    // A foreign decoration has no pointer target on the Meta surface.
+                    // Keep real foreground controls as occluders.
+                    if (dono != null && (alvo.GetComponentInParent<Selectable>() != null
+                        || alvo.GetComponentInParent<ScrollRect>() != null))
+                        break;
+                    continue;
                 }
+                var resultado = candidato;
+                resultado.index = resultados.Count;
+                resultados.Add(resultado);
+                manager.RegistrarRaycastCampoRV(evento.pointerId, alvo, evento.position, CameraDeProjecao);
                 break;
             }
         }
