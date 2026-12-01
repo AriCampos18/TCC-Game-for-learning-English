@@ -115,7 +115,7 @@ public sealed partial class ModalGerenciarExercicios
     {
         if (origem?.Etapa.Tipo == TipoEtapaRoteiro.Fala)
             return DestinoFalaValido(origem, destino);
-        if (origem == null || destino == origem || !destino.Ancora || destino.Exercicio == null
+        if (origem == null || destino == origem || origem.Etapa.Npc != destino.Etapa.Npc || !destino.Ancora || destino.Exercicio == null
             || destino.Exercicio is ExercicioAssociacao)
             return false;
 

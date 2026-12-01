@@ -216,7 +216,11 @@ public sealed partial class ModalGerenciarExercicios
                     exercises = ContextoProximo(indice, r => r.Exercicio != null, r => r.Exercicio.enunciado),
                     milestones = ContextoProximo(indice, r => r.Etapa.Tipo == TipoEtapaRoteiro.Marco,
                         r => r.Etapa.Texto ?? NomeMarco(r.Etapa.Chave)),
-                    guidance = orientacaoOriginal ?? ""
+                    guidance = orientacaoOriginal ?? "",
+                    rewrite = editada == null ? "" : textoOriginal,
+                    social_only = editada != null && !editada.FalaNova,
+                    nearby = new { before = PassosParaIA(roteiro.Take(indice).TakeLast(5)),
+                        after = PassosParaIA(roteiro.Skip(indice + (editada == null ? 0 : 1)).Take(5)) }
                 };
                 var gerente = ExerciseManager.Instance ?? throw new InvalidOperationException();
                 var resposta = await gerente.SugerirFalaAdministrativaAsync(contexto, cancelamento);
@@ -228,7 +232,11 @@ public sealed partial class ModalGerenciarExercicios
                     || editada != null && !editada.FalaNova && !FalaSocial.IsMatch(sugestao))
                     Avisar("Sugestão indisponível", resposta?["error"]?["message"]?.ToString()
                         ?? "A sugestão não é compatível com a âncora selecionada.");
-                else entrada.text = sugestao;
+                else Avisar("Sugestao de fala", TextoSeguroIA(sugestao), () =>
+                {
+                    if (Vigente() && entrada.text == textoOriginal && orientacao?.text == orientacaoOriginal)
+                        entrada.text = sugestao;
+                });
             }
             catch (Exception ex) when (ex is System.Net.Http.HttpRequestException || ex is Newtonsoft.Json.JsonException
                 || ex is InvalidOperationException || ex is ArgumentException || ex is OperationCanceledException)

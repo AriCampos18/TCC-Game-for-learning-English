@@ -137,10 +137,6 @@ public sealed partial class ModalGerenciarExercicios
 
         if (tipo == 4 || tipo == 5)
         {
-            var gerar = Filho<Button>(painel, "GerarDistratores");
-            if (gerar != null) gerar.interactable = false;
-            var quantidade = Campo("InputQuantidadeDistratores");
-            if (quantidade != null) quantidade.interactable = false;
             frase = Campo("InputFraseEsperada");
             if (tipo == 4)
             {
@@ -197,6 +193,10 @@ public sealed partial class ModalGerenciarExercicios
         }
 
         salvar.interactable = completo;
+        if (completo && tipo is 1 or 3 or 4 or 5)
+            ConfigurarDistratores(painel, salvar, row, ancora, tipo, enunciado, frase, respostas, opcoesExtras,
+                opcoes, corretas, temporarios, remo);
+
         LigarTemporario(voltar, () =>
         {
             FecharSubmodal();

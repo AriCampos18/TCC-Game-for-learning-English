@@ -176,6 +176,8 @@ public class ModalSelecaoCenario : MonoBehaviour
     private Vector2 posicaoContentVR, tamanhoContentVR, tamanhoScrollVR;
     private bool layoutDesktop;
 
+    [SerializeField] private bool usarRoteiroVersionadoPiloto;
+
     private bool ModoVR => XRSettings.isDeviceActive;
 
     void Awake()
@@ -368,6 +370,9 @@ public class ModalSelecaoCenario : MonoBehaviour
         try
         {
             MostrarStatus("Preparing scenario…");
+            if (usarRoteiroVersionadoPiloto && CheckpointJogo.Instance != null)
+                await CheckpointJogo.Instance.PrepararRoteiroInicial(visita);
+            if (!sessao.Corresponde(visita)) return;
             await missoes.PrepararCatalogoAsync(cenario);
             if (this == null || selecaoInterrompida || !isActiveAndEnabled || !CheckpointJogo.PodeAvancar
                 || !sessao.Corresponde(visita))

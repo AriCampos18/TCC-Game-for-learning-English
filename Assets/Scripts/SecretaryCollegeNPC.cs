@@ -2032,7 +2032,6 @@ else if (nivelAtual == "A2-B1")
                 Fala(7);
                 Exercicio("classroom", 1, exerciciosAlternativas[1]);
                 Exercicio("classroom", 2, exerciciosWriting[2]);
-                Fala(8);
                 Exercicio("classroom", 3, exerciciosSpeaking[3]);
                 Exercicio("enrollment_vocabulary", 1, exerciciosAssociacao[0]);
                 break;

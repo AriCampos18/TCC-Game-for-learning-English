@@ -727,13 +727,11 @@
 
 //         MissionManager.ConcluirMissaoNPC("visitor_center_a2_conversa");
 
-//         IniciarMissao("visitor_center_a2_atracoes", "Explore the attractions in the brochure", "Conheça as atrações disponíveis no panfleto");
 
 //         await PlayAudioETexto(i++);
 
 //         await AbrirExercicio(ObterTipoExercicio(exerciciosSpeaking[1]), exerciciosSpeaking[1]);
 
-//         MissionManager.ConcluirMissaoNPC("visitor_center_a2_atracoes");
 
 //         await PlayAudioETexto(i++);
 
@@ -985,6 +983,9 @@ using System;
 
 public class VisitorCenterNPC: InteracaoNPC, IRoteiroNpcCheckpoint
 {
+    // Preserve the dialogue key used by older A2 checkpoints.
+    private const string FalaAtracoesA2Legada = "Here are some tourist attractions. The city garden is very popular.";
+
     string nivelAtual;
     string cumprimento;
     public ExercicioBase exAtual;
@@ -1342,7 +1343,7 @@ public class VisitorCenterNPC: InteracaoNPC, IRoteiroNpcCheckpoint
             {
                 cumprimento+". How can I help you?",
                 "Have you visited our city before?",
-                "Here are some tourist attractions. The city garden is very popular.",
+                "Here are some tourist attractions. The city park is very popular.",
                 "Would you like to know how to get there?",
                 "Turn right and go straight. Then, turn right. At the end of the block, turn left",
                 "No, it isn't far. It's about a ten-minute walk."
@@ -1391,7 +1392,7 @@ public class VisitorCenterNPC: InteracaoNPC, IRoteiroNpcCheckpoint
             exerciciosSpeaking.Add(
                 new ExercicioSpeaking()
                 {
-                    enunciado = "You are looking at the tourist attractions in the brochure. Say which place you want to visit.",
+                    enunciado = "The visitor center employee has told you about local attractions. Say which place you want to visit.",
                     opcoesFala = new List<string>()
                     {
                         "I need to check in at the hotel\n",
@@ -2124,7 +2125,8 @@ else if (nivelAtual == "A2-B1")
         var exerciciosWriting = descricao?.exerciciosWriting ?? this.exerciciosWriting;
 
         var roteiro = new RoteiroNpcCheckpoint(this, visita, () => new[] { RoteiroNpcCheckpoint.ChaveSaudacao(cumprimento) });
-        void Fala(int indice) => roteiro.Fala(dialogoAtual[indice], () => PlayAudioETexto(indice));
+        void Fala(int indice) => roteiro.Fala(dialogoAtual[indice], () => PlayAudioETexto(indice),
+            textoIdentidade: nivelAtual == "A2" && indice == 2 ? FalaAtracoesA2Legada : null);
         void Exercicio(string ponto, int ordem, ExercicioBase fallback) =>
             roteiro.Exercicio(ponto, ordem, () => AbrirExercicioDoPonto(ponto, ordem, fallback), modelo: fallback);
         void Evento(string chave, string tipo, string alvo) => roteiro.Acao(chave, () =>
@@ -2213,6 +2215,8 @@ else if (nivelAtual == "A2-B1")
                     Fala(5);
                 break;
         }
+        if (visita != 0 && SessaoCenario.Atual.Roteiro is RoteiroVersionado versao)
+            roteiro.VincularVersao(versao, ApresentarTexto, "exercise.visitor_center_npc.arrival_vocabulary.1");
         return roteiro;
     }
 
@@ -2224,6 +2228,8 @@ else if (nivelAtual == "A2-B1")
         ExerciseCatalogItem item = catalogoExercicios?.Find(pointKey, nivelAtual, ordem, tipo, speakingLivre);
         if (item != null)
             return AbrirExercicio(item.Tipo, item.Exercise);
+        if (SessaoCenario.Atual.Roteiro != null)
+            throw new System.IO.InvalidDataException("Exercicio ausente na versao fixada.");
 
         Debug.LogWarning($"VisitorCenterNPC: usando exercício local em {nivelAtual}/{pointKey}/{ordem}.");
         return AbrirExercicio(tipo, fallback);
@@ -2272,9 +2278,11 @@ else if (nivelAtual == "A2-B1")
         }
     }
 
-    private async Task PlayAudioETexto(int i)
+    private Task PlayAudioETexto(int i) => ApresentarTexto(dialogoAtual[i]);
+
+    private async Task ApresentarTexto(string texto)
     {
-        ultimaFraseDita = dialogoAtual[i];
+        ultimaFraseDita = texto;
         await ApresentarFalaDoRoteiro(backendManager, audioSource, idNpcParaVoz,
             nomeExibicaoLegenda, ultimaFraseDita, modalLegenda, textoPularDialogo);
     }

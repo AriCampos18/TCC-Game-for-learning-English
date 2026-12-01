@@ -154,13 +154,18 @@ public class MissionManager : MonoBehaviour
         CatalogoMissoes novoCatalogo = null;
         try
         {
-            string url = AuthenticationUIController.Instance?.BackendBaseUrl;
-            if (string.IsNullOrWhiteSpace(url))
-                throw new InvalidOperationException("URL do backend indisponível.");
-            string body = await catalogClient.GetStringAsync(url.TrimEnd('/')
-                + "/api/missions?cenario=" + Uri.EscapeDataString(cenario) + "&nivel=" + Uri.EscapeDataString(nivel));
-            var resposta = JsonConvert.DeserializeObject<CatalogoMissoes.Resposta>(body);
-            novoCatalogo = new CatalogoMissoes(resposta?.data, nivel, cenario);
+            if (sessao.Roteiro != null)
+                novoCatalogo = new CatalogoMissoes(sessao.Roteiro.Missoes.ToObject<List<CatalogoMissoes.Definicao>>(), nivel, cenario);
+            else
+            {
+                string url = AuthenticationUIController.Instance?.BackendBaseUrl;
+                if (string.IsNullOrWhiteSpace(url))
+                    throw new InvalidOperationException("URL do backend indisponível.");
+                string body = await catalogClient.GetStringAsync(url.TrimEnd('/')
+                    + "/api/missions?cenario=" + Uri.EscapeDataString(cenario) + "&nivel=" + Uri.EscapeDataString(nivel));
+                var resposta = JsonConvert.DeserializeObject<CatalogoMissoes.Resposta>(body);
+                novoCatalogo = new CatalogoMissoes(resposta?.data, nivel, cenario);
+            }
         }
         catch (Exception e) when (e is HttpRequestException || e is TaskCanceledException
             || e is JsonException || e is InvalidOperationException || e is UriFormatException)
@@ -173,6 +178,8 @@ public class MissionManager : MonoBehaviour
 
         if (novoCatalogo == null)
         {
+            if (sessao.Roteiro != null)
+                throw new System.IO.InvalidDataException("Missoes da versao fixada indisponiveis.");
             ConfigurarCenario(cenario);
             return;
         }

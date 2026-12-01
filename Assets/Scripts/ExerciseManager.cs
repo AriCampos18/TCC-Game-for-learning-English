@@ -145,6 +145,8 @@ public sealed class ExerciseManager : MonoBehaviour
             throw new OperationCanceledException("Consulta de exercícios fora da visita ativa.");
 
         cancellationToken.ThrowIfCancellationRequested();
+        if (sessao.Roteiro != null)
+            return sessao.Roteiro.Catalogo(npcKey, pointKey);
         ResolveAuthenticationController();
         string url = authenticationController != null ? authenticationController.BackendBaseUrl : null;
         var carregamento = LoadCatalogAsync(visita, url, SessaoCenario.Id(cenario), npcKey, pointKey, level);
@@ -264,7 +266,30 @@ public sealed class ExerciseManager : MonoBehaviour
         return JsonConvert.DeserializeObject<CatalogoMissoes.Resposta>(corpo);
     }
 
-    internal async Task<Newtonsoft.Json.Linq.JObject> SugerirFalaAdministrativaAsync(object contexto,
+    internal async Task<Newtonsoft.Json.Linq.JObject> RequisitarRascunho(int cenario, string nivel, HttpMethod metodo,
+        Newtonsoft.Json.Linq.JObject dados, CancellationToken token)
+    {
+        ResolveAuthenticationController();
+        var auth = authenticationController;
+        var sessao = auth != null ? auth.Session : null;
+        if (sessao?.IsAuthenticated != true || !sessao.IsAdmin)
+            throw new InvalidOperationException("Sessão administrativa indisponível.");
+        var conta = sessao.AuthenticatedUserId;
+        var url = new Uri(new Uri(auth.BackendBaseUrl.TrimEnd('/') + "/"), $"api/admin/scripts/{cenario}/{Uri.EscapeDataString(nivel)}/draft");
+        using var req = new HttpRequestMessage(metodo, url);
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", sessao.AccessToken);
+        if (dados != null) req.Content = new StringContent(dados.ToString(Formatting.None), System.Text.Encoding.UTF8, "application/json");
+        using var resposta = await httpClient.SendAsync(req, token);
+        string json = await resposta.Content.ReadAsStringAsync();
+        token.ThrowIfCancellationRequested();
+        return sessao.AuthenticatedUserId == conta && sessao.IsAuthenticated && sessao.IsAdmin
+            ? Newtonsoft.Json.Linq.JObject.Parse(json) : null;
+    }
+
+    internal Task<Newtonsoft.Json.Linq.JObject> SugerirFalaAdministrativaAsync(object contexto, CancellationToken token) =>
+        RequisitarAssistenciaPedagogica("api/admin/dialogue/suggest", contexto, token);
+
+    internal async Task<Newtonsoft.Json.Linq.JObject> RequisitarAssistenciaPedagogica(string rota, object contexto,
         CancellationToken token)
     {
         ResolveAuthenticationController();
@@ -273,7 +298,7 @@ public sealed class ExerciseManager : MonoBehaviour
         if (sessao?.IsAuthenticated != true || !sessao.IsAdmin)
             throw new InvalidOperationException("Sessão administrativa indisponível.");
         var conta = sessao.AuthenticatedUserId;
-        var url = new Uri(new Uri(auth.BackendBaseUrl.TrimEnd('/') + "/"), "api/admin/dialogue/suggest");
+        var url = new Uri(new Uri(auth.BackendBaseUrl.TrimEnd('/') + "/"), rota);
         using var req = new HttpRequestMessage(HttpMethod.Post, url);
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", sessao.AccessToken);
         req.Content = new StringContent(JsonConvert.SerializeObject(contexto), System.Text.Encoding.UTF8, "application/json");

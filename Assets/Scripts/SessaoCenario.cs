@@ -3,6 +3,7 @@ internal sealed class SessaoCenario
 {
     internal static readonly SessaoCenario Atual = new SessaoCenario();
 
+    internal RoteiroVersionado Roteiro { get; private set; }
     internal string Nome { get; private set; }
     internal string Nivel { get; private set; }
     internal int Versao { get; private set; }
@@ -50,9 +51,17 @@ internal sealed class SessaoCenario
             || (nivel != "A1" && nivel != "A1-A2" && nivel != "A2" && nivel != "A2-B1" && nivel != "B1"))
             return 0;
 
+        Roteiro = null;
         Nome = nome;
         Nivel = nivel;
         return ++Versao;
+    }
+
+    internal void FixarRoteiro(int visita, RoteiroVersionado roteiro)
+    {
+        if (!Corresponde(visita) || EmJogo || EmResultado || Roteiro != null)
+            throw new System.InvalidOperationException("A versao deve ser fixada antes de iniciar a visita.");
+        Roteiro = roteiro;
     }
 
     internal bool Corresponde(int versao) => Nome != null && Versao == versao;
@@ -81,6 +90,7 @@ internal sealed class SessaoCenario
     internal void Encerrar()
     {
         ++Versao;
+        Roteiro = null;
         Nome = null;
         Nivel = null;
         EmJogo = false;

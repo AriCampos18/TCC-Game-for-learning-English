@@ -136,6 +136,8 @@ internal sealed partial class CheckpointJogo : MonoBehaviour
         return (string)a?["step_key"] == RoteiroNpcCheckpoint.Passo && b is JObject
             && (string)b["step_key"] != RoteiroNpcCheckpoint.Passo
             && (string)a["visit_id"] == (string)b["visit_id"]
+            && (long?)a["script_version_id"] == (long?)b["script_version_id"]
+            && (string)a["script_digest"] == (string)b["script_digest"]
             && (int?)a["scenario_id"] == (int?)b["scenario_id"]
             && (string)a["level"] == (string)b["level"];
     }

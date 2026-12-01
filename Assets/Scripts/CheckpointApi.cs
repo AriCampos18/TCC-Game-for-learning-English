@@ -24,6 +24,12 @@ internal sealed class CheckpointApi
         this.http = http ?? HttpCompartilhado;
     }
 
+    internal Task<JObject> RoteiroInicial(int cenario, string nivel, CancellationToken ct) =>
+        Enviar($"api/scripts/{cenario}/{Uri.EscapeDataString(nivel)}", null, ct);
+
+    internal Task<JObject> RoteiroPorVersao(long versao, CancellationToken ct) =>
+        Enviar($"api/scripts/versions/{versao}", null, ct);
+
     internal Task<JObject> Estado(CancellationToken ct) =>
         Enviar("api/game/state?schema_version=1", null, ct);
 

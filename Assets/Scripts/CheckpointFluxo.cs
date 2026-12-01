@@ -28,13 +28,14 @@ internal sealed partial class RoteiroNpcCheckpoint
     internal Func<int, Task> AntesDaEtapa { private get; set; }
     private sealed class Etapa
     {
-        internal readonly string Chave, Fala, Ponto;
+        internal readonly string Chave, Ponto;
+        internal string Fala;
         internal string ChaveCheckpoint;
         internal readonly int Ordem;
         internal readonly InteracaoNPC Ator;
         internal ExercicioBase Modelo;
         internal string Anotacao;
-        internal readonly Func<Task> Executar;
+        internal Func<Task> Executar;
 
         internal Etapa(string chave, Func<Task> executar, string fala, string ponto, int ordem, InteracaoNPC ator)
         {
@@ -90,10 +91,10 @@ internal sealed partial class RoteiroNpcCheckpoint
         return BitConverter.ToString(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(valor))).Replace("-", "");
     }
 
-    internal void Fala(string texto, Func<Task> executar, InteracaoNPC ator = null, string anotacao = null)
+    internal void Fala(string texto, Func<Task> executar, InteracaoNPC ator = null, string anotacao = null, string textoIdentidade = null)
     {
         ator ??= npc;
-        string prefixo = "line." + Hash((ator?.CheckpointNpcKey ?? npcDescricao) + "|" + texto) + ".";
+        string prefixo = "line." + Hash((ator?.CheckpointNpcKey ?? npcDescricao) + "|" + (textoIdentidade ?? texto)) + ".";
         string chave = prefixo + (etapas.Count(e => e.Chave.StartsWith(prefixo, StringComparison.Ordinal)) + 1);
         string prefixoCheckpoint = "line." + (ator?.CheckpointNpcKey ?? npcDescricao) + ".";
         int indiceFala = etapas.Count(e => e.Fala != null
@@ -114,21 +115,51 @@ internal sealed partial class RoteiroNpcCheckpoint
     internal void Acao(string chave, Func<Task> executar) =>
         etapas.Add(new Etapa("action." + chave, executar, null, null, 0, npc));
 
+    private long? versaoManifesto;
+
+    internal void VincularVersao(RoteiroVersionado versao, Func<string, Task> falar, params string[] externos)
+    {
+        versaoManifesto = versao.Id;
+        var passos = versao.EtapasDoNpc(npc.CheckpointNpcKey);
+        if (passos.Length != etapas.Count + externos.Length)
+            throw new InvalidDataException("Topologia do manifesto diverge do adaptador.");
+        for (int i = 0; i < etapas.Count; i++)
+        {
+            var passo = passos[i];
+            var etapa = etapas[i];
+            string tipo = etapa.Fala != null ? "line" : etapa.Ponto != null ? "exercise" : "action";
+            if ((string)passo["source_key"] != etapa.Chave || (string)passo["kind"] != tipo)
+                throw new InvalidDataException("Ordem ou handler protegido diverge: " + etapa.Chave);
+            etapa.ChaveCheckpoint = (string)passo["id"];
+            if (tipo == "line")
+            {
+                string texto = (string)passo["text"];
+                if (string.IsNullOrWhiteSpace(texto))
+                    throw new InvalidDataException("Fala ausente no manifesto.");
+                etapa.Fala = texto;
+                etapa.Executar = () => falar(texto);
+            }
+        }
+        if (!passos.Skip(etapas.Count).Select(p => (string)p["source_key"]).SequenceEqual(externos))
+            throw new InvalidDataException("Etapas externas divergem do manifesto.");
+    }
+
     internal string Identidade => AssinaturaLegada;
 
     private string AssinaturaLegada => "script." + Hash(string.Join("|", etapas.Select(e => e.Chave)));
-    private string Assinatura => "script.v2." + Hash(string.Join("|", etapas.Select(e => e.ChaveCheckpoint)));
+    private string Assinatura => (versaoManifesto.HasValue ? $"script.version.{versaoManifesto}." : "script.v2.")
+        + Hash(string.Join("|", etapas.Select(e => e.ChaveCheckpoint)));
 
     internal bool CorrespondeAssinatura(JObject estado)
     {
         string assinatura = (string)(estado["safe_steps"] as JArray)?.First;
-        return assinatura == Assinatura || assinatura == AssinaturaLegada;
+        return assinatura == Assinatura || (!versaoManifesto.HasValue && assinatura == AssinaturaLegada);
     }
 
     internal (int Indice, string[] Situacao) Validar(JObject estado)
     {
         var dados = (estado["safe_steps"] as JArray)?.Values<string>().ToArray();
-        bool legado = dados?.Length >= 2 && dados[0] == AssinaturaLegada;
+        bool legado = !versaoManifesto.HasValue && dados?.Length >= 2 && dados[0] == AssinaturaLegada;
         bool shelfA1Historico = dados?.Length == 4 && dados[1] == Fim
             && dados[2] == "route.2" && dados[3] == "stops.2"
             && (string)estado["npc_key"] == "shelf_npc" && (string)estado["level"] == "A1"
@@ -389,6 +420,20 @@ internal sealed partial class CheckpointJogo
         VisitaId = null;
         visitaConcluida = null;
         Capturar("scenario_selection", null);
+    }
+
+    internal async Task PrepararRoteiroInicial(int visita)
+    {
+        var sessao = SessaoCenario.Atual;
+        if (!sessao.Corresponde(visita) || sessao.Nome != "Visitor Center" || sessao.Nivel != "A1")
+            return;
+        JObject resposta;
+        try { resposta = await api.RoteiroInicial(SessaoCenario.Id(sessao.Nome), sessao.Nivel, vida.Token); }
+        catch (CheckpointApiException erro) when (erro.Status == 404) { return; }
+        ValidarConta();
+        if (!sessao.Corresponde(visita)) return;
+        if (resposta["runtime"] is JObject dados)
+            sessao.FixarRoteiro(visita, new RoteiroVersionado(dados, sessao.Nome, sessao.Nivel));
     }
 
     internal void Entrada(string cenario)
@@ -768,12 +813,21 @@ internal sealed partial class CheckpointJogo
         Capturar("progression_result", visitaConcluida);
     }
 
-    private JObject NovaVisita(string cenario, string nivel, string passo) => new JObject {
+    private JObject NovaVisita(string cenario, string nivel, string passo)
+    {
+        var visita = new JObject {
         ["visit_id"] = VisitaId, ["scenario_id"] = SessaoCenario.Id(cenario), ["level"] = nivel,
         ["flow_version"] = 1, ["step_key"] = passo, ["missions"] = new JArray(), ["exercises"] = new JArray(),
         ["milestones"] = new JArray(),
         ["review"] = new JObject { ["phase"] = "pending", ["queue"] = new JArray(), ["completed"] = new JArray() }
-    };
+        };
+        if (SessaoCenario.Atual.Roteiro is RoteiroVersionado versao)
+        {
+            visita["script_version_id"] = versao.Id;
+            visita["script_digest"] = versao.Digest;
+        }
+        return visita;
+    }
 
     private void Capturar(string fase, JObject visita, JObject pose = null)
     {
@@ -921,6 +975,15 @@ internal sealed partial class CheckpointJogo
             VisitaId = (string)visita["visit_id"];
             string cenario = cenarioSalvo;
             versao = contexto.Preparar(cenario, (string)visita["level"]);
+            if ((long?)visita["script_version_id"] is long roteiroSalvo)
+            {
+                string assinatura = (string)visita["script_digest"];
+                if (string.IsNullOrEmpty(assinatura))
+                    throw new InvalidDataException("Identidade do roteiro salvo incompleta.");
+                var pacote = await api.RoteiroPorVersao(roteiroSalvo, vida.Token);
+                ValidarConta();
+                contexto.FixarRoteiro(versao, new RoteiroVersionado(pacote, cenario, contexto.Nivel, roteiroSalvo, assinatura));
+            }
             if (fase == "scenario_intro" || entradaAtiva || interno)
             {
                 DiagnosticarEtapa("load mission catalog");

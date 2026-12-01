@@ -1,6 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
+using Newtonsoft.Json.Linq;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -11,6 +15,8 @@ public sealed partial class ModalGerenciarExercicios
     [SerializeField] private Button botaoSalvar;
     private readonly Dictionary<GameObject, (Linha linha, int cenario, string nivel)> linhasGeradas = new();
     private readonly Dictionary<(int, string), List<Linha>> rascunhos = new();
+    private readonly Dictionary<(int, string), (long Base, long Revision)> revisoesRascunho = new();
+    private readonly HashSet<(int, string)> localAlterado = new();
     private List<Linha> roteiro;
     private (int cenario, string nivel) filtro;
     private GameObject submodal, aviso;
@@ -29,6 +35,8 @@ public sealed partial class ModalGerenciarExercicios
     {
         internal DescricaoEtapaRoteiro Etapa;
         internal string Chave;
+        internal string IdBase;
+        internal bool Protegida, SomenteMover;
         internal ExercicioBase Exercicio;
         internal ExercicioBase Original;
         internal bool Ancora, Mudou, Excluida, FalaNova, FalaMovida;
@@ -39,7 +47,7 @@ public sealed partial class ModalGerenciarExercicios
         internal DescricaoEtapaRoteiro Posicao => Destino ?? Etapa;
     }
 
-    private bool RascunhoPendente => rascunhos.Count > 0;
+    private bool RascunhoPendente => localAlterado.Count > 0;
 
     [ContextMenu("Vincular prefabs e controles existentes")]
     private void ResolverVinculos()
@@ -76,15 +84,21 @@ public sealed partial class ModalGerenciarExercicios
         linhasGeradas.Clear();
     }
 
-    private void ExibirRoteiro(int cenario, string nivel, LinhaDoTempoExercicios linha, Dictionary<string, ExerciseLoadResult> catalogos)
+    private void ExibirRoteiro(int cenario, string nivel, LinhaDoTempoExercicios linha, Dictionary<string, ExerciseLoadResult> catalogos, JObject remoto)
     {
         filtro = (cenario, nivel);
-        if (!rascunhos.TryGetValue(filtro, out roteiro))
+        if (!localAlterado.Contains(filtro) || !rascunhos.TryGetValue(filtro, out roteiro))
         {
             roteiro = new List<Linha>();
-            foreach (var etapa in linha.Etapas)
+            var manifesto = ManifestoBase(cenario, nivel, linha);
+            var baseLocal = (JArray)manifesto["steps"];
+            bool confere = remoto != null && JToken.DeepEquals(baseLocal, remoto["manifest"]?["steps"]);
+            for (int i = 0; i < linha.Etapas.Count; i++)
             {
-                var row = new Linha { Etapa = etapa, Chave = etapa.Chave };
+                var etapa = linha.Etapas[i];
+                var row = new Linha { Etapa = etapa, Chave = etapa.Chave,
+                    IdBase = (string)baseLocal[i]["id"], Protegida = (bool)baseLocal[i]["protected"],
+                    SomenteMover = (bool)baseLocal[i]["move_only"] };
                 if (etapa.Tipo == TipoEtapaRoteiro.Exercicio)
                 {
                     var catalogo = catalogos[etapa.Npc];
@@ -100,6 +114,17 @@ public sealed partial class ModalGerenciarExercicios
                 }
                 roteiro.Add(row);
             }
+            if (confere)
+            {
+                revisoesRascunho[filtro] = ((long)remoto["base_version_id"], (long)remoto["revision"]);
+                rascunhos.Remove(filtro);
+                if (remoto["steps"] is JArray salvo)
+                {
+                    AplicarRascunhoSalvo(salvo);
+                    rascunhos[filtro] = roteiro;
+                }
+            }
+            else revisoesRascunho.Remove(filtro);
         }
         Renderizar();
     }
@@ -158,9 +183,9 @@ public sealed partial class ModalGerenciarExercicios
                     + (row == movendo ? " · em movimentação" : row.Destino != null ? " · movido no rascunho" : ""));
                 Texto(item, "TipoEx", ex == null ? "" : NomeTipo(ex));
                 Texto(item, "Enunciado", (ex?.enunciado ?? "") + (row.aviso == null ? "" : "\n" + row.aviso));
-                VincularAcao(item, "Editar", ex != null, () => AbrirFormulario(row, null, Tipo(ex)));
-                VincularAcao(item, "Excluir", ex != null, () => Excluir(row));
-                VincularAcao(item, "Mover", ex != null, () => Mover(row));
+                VincularAcao(item, "Editar", ex != null && !row.Protegida && !row.SomenteMover, () => AbrirFormulario(row, null, Tipo(ex)));
+                VincularAcao(item, "Excluir", ex != null && !row.Protegida && !row.SomenteMover, () => Excluir(row));
+                VincularAcao(item, "Mover", ex != null && !row.Protegida, () => Mover(row));
             }
             else
                 Texto(Instanciar(itemMarco, row), "DescricaoInteracao", etapa.Texto ?? NomeMarco(etapa.Chave));
@@ -179,23 +204,22 @@ public sealed partial class ModalGerenciarExercicios
 
     private void RegistrarMudanca()
     {
-        if (roteiro.Any(row => row.Mudou || row.Destino != null || row.Excluida || row.FalaNova || row.FalaMovida))
-            rascunhos[filtro] = roteiro;
-        else
-            rascunhos.Remove(filtro);
+        rascunhos[filtro] = roteiro;
+        localAlterado.Add(filtro);
         Renderizar();
     }
 
     private void Excluir(Linha row)
     {
-        if (row.Original != null)
+        if (row.Protegida && row.Original != null)
         {
             Avisar("Exercício publicado", "A desativação exige validar dependências do roteiro e publicar uma nova versão.");
             return;
         }
         Avisar("Excluir do rascunho?", row.Exercicio.enunciado, () =>
         {
-            roteiro.Remove(row);
+            if (row.IdBase == null) roteiro.Remove(row);
+            else row.Excluida = true;
             RegistrarMudanca();
         });
     }
@@ -210,8 +234,217 @@ public sealed partial class ModalGerenciarExercicios
         string resumoFalas = $"Falas: {falas.Count(r => r.FalaNova)} novas, {falas.Count(r => !r.Excluida && !r.FalaNova && r.Mudou)} editadas, "
             + $"{falas.Count(r => !r.Excluida && r.FalaMovida)} movidas e {falas.Count(r => r.Excluida)} excluídas.";
         Avisar("Resumo do rascunho", $"{novos} novos, {editados} editados e {movidos} movidos em {rascunhos.Count} filtros. "
-            + resumoFalas + " O rascunho fica nesta cena. A publicação versionada ainda não está disponível.", () =>
-            { status.text = "Rascunho confirmado nesta cena · não publicado."; });
+            + resumoFalas + " Salvar as alteracoes de rascunho?", () => _ = SalvarRascunhos());
+    }
+
+    internal static JObject ManifestoBase(int cenario, string nivel, LinhaDoTempoExercicios linha)
+    {
+        var etapas = linha.Etapas;
+        var rows = new JArray();
+        var ocorrencias = new Dictionary<string, int>();
+        bool Estatica(DescricaoEtapaRoteiro e) => e.Tipo == TipoEtapaRoteiro.Fala
+            && !string.IsNullOrWhiteSpace(e.Texto) && !TextoTecnico.IsMatch(e.Texto)
+            && RoteiroNpcCheckpoint.ChaveSaudacao(e.Texto) == null;
+        for (int i = 0; i < etapas.Count; i++)
+        {
+            var etapa = etapas[i];
+            var anterior = i > 0 ? etapas[i - 1] : null;
+            var seguinte = i + 1 < etapas.Count ? etapas[i + 1] : null;
+            bool antesFala = anterior != null && Estatica(etapa) && Estatica(anterior) && anterior.Npc == etapa.Npc;
+            bool falaEditavel = antesFala && FalaSocial.IsMatch(etapa.Texto) && seguinte != null
+                && Estatica(seguinte) && seguinte.Npc == etapa.Npc
+                && etapas.Count(e => e.Tipo == TipoEtapaRoteiro.Fala && e.Npc == etapa.Npc && e.Texto == etapa.Texto) == 1;
+            bool somenteMover = cenario == 6 && nivel == "A2-B1" && etapa.Npc == MissoesVisitorCenter.NpcKey
+                && etapa.Ponto == "directions_confirmation" && etapa.Ordem is 1 or 2
+                && etapa.Tipo == TipoEtapaRoteiro.Exercicio;
+            string kind = etapa.Tipo switch
+            {
+                TipoEtapaRoteiro.Fala => "line", TipoEtapaRoteiro.Exercicio => "exercise",
+                TipoEtapaRoteiro.Marco when etapa.Chave == null => "boundary",
+                TipoEtapaRoteiro.Marco when !etapa.Chave.EndsWith(".annotation", StringComparison.Ordinal) => "action",
+                _ => "note"
+            };
+            string origem = etapa.Chave ?? $"{kind}.{etapa.Texto}";
+            ocorrencias.TryGetValue(origem, out int ocorrencia);
+            ocorrencias[origem] = ocorrencia + 1;
+            var ancora = new JArray();
+            if (antesFala) ancora.Add("line");
+            if (etapa.AncoraDeInsercao) ancora.Add("exercise");
+            rows.Add(new JObject
+            {
+                ["id"] = "base." + RoteiroNpcCheckpoint.Hash($"{cenario}/{nivel}/{origem}/{ocorrencia}").ToLowerInvariant(),
+                ["source_key"] = etapa.Chave, ["kind"] = kind, ["npc"] = etapa.Npc,
+                ["executable"] = kind is "action" or "line" or "exercise",
+                ["text"] = etapa.Texto, ["point"] = etapa.Ponto, ["order"] = etapa.Ordem,
+                ["model"] = etapa.ModeloEsperado?.Name, ["protected"] = !falaEditavel && !somenteMover,
+                ["move_only"] = somenteMover,
+                ["insert_before"] = ancora
+            });
+        }
+        return new JObject { ["format"] = 1, ["scenario_id"] = cenario, ["level"] = nivel, ["steps"] = rows };
+    }
+
+#if UNITY_EDITOR
+    [UnityEditor.MenuItem("TCC/Roteiros/Exportar linha de base administrativa")]
+    private static void ExportarLinhaDeBaseAdministrativa()
+    {
+        if (Application.isPlaying || !UnityEngine.SceneManagement.SceneManager.GetSceneByName("demo_city_night").isLoaded)
+            throw new InvalidOperationException("Abra demo_city_night no Editor, fora do Play Mode.");
+        var manifesto = new JArray();
+        var falhas = new List<Exception>();
+        for (int cenario = 1; cenario <= 8; cenario++)
+        foreach (string nivel in LinhaDoTempoExercicios.Niveis)
+        {
+            string nome = CheckpointJogo.NomeCenario(cenario);
+            try
+            {
+                var linha = LinhaDoTempoExercicios.Criar(nome, nivel);
+                if (linha.Incompleta || !linha.Etapas.Any(e => e.Tipo == TipoEtapaRoteiro.Exercicio))
+                    throw new InvalidOperationException("Recorte incompleto: " + string.Join(" | ",
+                        linha.Etapas.Where(e => e.Tipo == TipoEtapaRoteiro.Lacuna).Select(e => e.Texto)));
+                var recorte = ManifestoBase(cenario, nivel, linha);
+                var etapas = (JArray)recorte["steps"];
+                var ids = new HashSet<string>();
+                foreach (var etapa in etapas)
+                {
+                    string id = (string)etapa["id"];
+                    string npc = (string)etapa["npc"];
+                    string chave = (string)etapa["source_key"];
+                    if (!ids.Add(id))
+                        throw new InvalidOperationException($"NPC {npc}, etapa {chave}: ID duplicado.");
+                    if ((string)etapa["kind"] == "exercise" && (string.IsNullOrEmpty(npc)
+                        || string.IsNullOrEmpty((string)etapa["point"]) || (int)etapa["order"] <= 0))
+                        throw new InvalidOperationException($"NPC {npc}, etapa {chave}: referencia de exercicio incompleta.");
+                }
+                manifesto.Add(recorte);
+            }
+            catch (Exception erro)
+            {
+                falhas.Add(new InvalidOperationException($"Linha de base {nome}/{nivel}.", erro));
+            }
+        }
+        if (falhas.Count > 0)
+        {
+            foreach (var falha in falhas) Debug.LogException(falha);
+            throw new InvalidOperationException($"Exportacao cancelada: {falhas.Count} de 40 recortes invalidos.");
+        }
+
+        string caminho = UnityEditor.EditorUtility.SaveFilePanel("Exportar linha de base", "", "scenario-script-baseline", "json");
+        if (!string.IsNullOrEmpty(caminho))
+        {
+            System.IO.File.WriteAllText(caminho, manifesto.ToString(Newtonsoft.Json.Formatting.Indented));
+            Debug.Log($"Linha de base: {manifesto.Count} recortes exportados.");
+        }
+    }
+#endif
+
+    private static JArray SerializarRascunho(IEnumerable<Linha> linhas) => new JArray(
+        linhas.Where(row => !row.Excluida).Select(row =>
+        {
+            string kind = row.Etapa.Tipo switch
+            {
+                TipoEtapaRoteiro.Fala => "line", TipoEtapaRoteiro.Exercicio => "exercise",
+                TipoEtapaRoteiro.Marco when row.Etapa.Chave == null => "boundary",
+                TipoEtapaRoteiro.Marco when !row.Etapa.Chave.EndsWith(".annotation", StringComparison.Ordinal) => "action",
+                _ => "note"
+            };
+            var json = new JObject { ["id"] = row.IdBase ?? row.Chave, ["kind"] = kind, ["npc"] = row.Etapa.Npc };
+            if (kind == "line" && (row.FalaNova || row.Mudou)) json["content"] = row.FalaAtual;
+            if (kind == "exercise" && (row.IdBase == null || row.Mudou))
+            {
+                var dados = JObject.FromObject(row.Exercicio);
+                foreach (string campo in new[] { "idExercise", "idTipoBanco", "nomeTipoBanco", "nivelBanco",
+                    "pointKey", "ordemBanco", "respostaJogador" }) dados.Remove(campo);
+                foreach (var nulo in dados.Properties().Where(p => p.Value.Type == JTokenType.Null).ToArray()) nulo.Remove();
+                json["model"] = row.Exercicio.GetType().Name;
+                json["content"] = dados;
+            }
+            return json;
+        }));
+
+    private void AplicarRascunhoSalvo(JArray salvo)
+    {
+        var basePorId = roteiro.ToDictionary(row => row.IdBase);
+        var linhas = new List<Linha>();
+        foreach (JObject etapa in salvo)
+        {
+            string id = (string)etapa["id"];
+            string npc = (string)etapa["npc"];
+            var row = basePorId.TryGetValue(id, out var original) ? original : new Linha { Chave = id };
+            if ((string)etapa["kind"] == "line")
+            {
+                if (original == null)
+                {
+                    row.FalaNova = true;
+                    row.Etapa = new DescricaoEtapaRoteiro(TipoEtapaRoteiro.Fala, id, npc, (string)etapa["content"]);
+                }
+                else if (etapa["content"] != null) { row.TextoFala = (string)etapa["content"]; row.Mudou = true; }
+            }
+            else if (etapa["content"] is JObject dados)
+            {
+                var tipo = (string)etapa["model"] switch
+                {
+                    nameof(ExercicioAlternativas) => typeof(ExercicioAlternativas),
+                    nameof(ExercicioSpeaking) => typeof(ExercicioSpeaking),
+                    nameof(ExercicioWriting) => typeof(ExercicioWriting),
+                    nameof(ExercicioBlocos) => typeof(ExercicioBlocos),
+                    nameof(ExercicioCompletarFrase) => typeof(ExercicioCompletarFrase),
+                    nameof(ExercicioAssociacao) => typeof(ExercicioAssociacao),
+                    _ => throw new InvalidOperationException("Modelo de rascunho desconhecido.")
+                };
+                row.Exercicio = (ExercicioBase)dados.ToObject(tipo);
+                row.Mudou = true;
+                if (original == null)
+                {
+                    var ancora = salvo.Skip(linhas.Count + 1).Select(e => (string)e["id"])
+                        .First(basePorId.ContainsKey);
+                    row.Etapa = basePorId[ancora].Etapa;
+                }
+                row.Exercicio.idExercise = row.Original?.idExercise ?? 0;
+                row.Exercicio.nivelBanco = filtro.nivel;
+                row.Exercicio.pointKey = row.Etapa.Ponto;
+                row.Exercicio.ordemBanco = row.Etapa.Ordem;
+            }
+            linhas.Add(row);
+        }
+        foreach (var row in roteiro.Where(row => !linhas.Contains(row)))
+        {
+            row.Excluida = true;
+            linhas.Add(row);
+        }
+        roteiro = linhas;
+    }
+
+    private async Task SalvarRascunhos()
+    {
+        if (!MesmaConta || botaoSalvar == null || !botaoSalvar.interactable) return;
+        var administrador = conta;
+        botaoSalvar.interactable = false;
+        try
+        {
+            foreach (var chave in localAlterado.ToArray())
+            {
+                if (!revisoesRascunho.TryGetValue(chave, out var revisao))
+                    throw new InvalidOperationException("Linha de base ausente ou diferente do roteiro local.");
+                var dados = new JObject { ["base_version_id"] = revisao.Base, ["revision"] = revisao.Revision,
+                    ["steps"] = SerializarRascunho(rascunhos[chave]) };
+                var resposta = await ExerciseManager.Instance.RequisitarRascunho(chave.Item1, chave.Item2,
+                    HttpMethod.Put, dados, CancellationToken.None);
+                if (!MesmaConta || conta != administrador || !isActiveAndEnabled) return;
+                if (resposta?["data"]?["revision"] is not JValue rev)
+                    throw new InvalidOperationException((string)resposta?["error"]?["message"] ?? "Falha ao salvar rascunho.");
+                revisoesRascunho[chave] = (revisao.Base, (long)rev);
+                if (JToken.DeepEquals(dados["steps"], SerializarRascunho(rascunhos[chave])))
+                    localAlterado.Remove(chave);
+            }
+            status.text = "Rascunhos salvos no servidor.";
+        }
+        catch (Exception e) when (e is HttpRequestException || e is InvalidOperationException
+            || e is Newtonsoft.Json.JsonException || e is OperationCanceledException)
+        {
+            if (this != null && MesmaConta && conta == administrador && isActiveAndEnabled) status.text = e.Message;
+        }
+        finally { if (botaoSalvar != null) botaoSalvar.interactable = true; }
     }
 
     private bool AbrirSubmodal(GameObject painel)

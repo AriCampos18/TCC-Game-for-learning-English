@@ -38,10 +38,17 @@ public sealed partial class ModalGerenciarExercicios : MonoBehaviour
         }
         configuracoes = origem;
         sessao = AuthenticationUIController.Instance.Session;
-        if (conta != sessao.AuthenticatedUserId) rascunhos.Clear();
+        if (conta != sessao.AuthenticatedUserId) LimparRascunhosDaConta();
         conta = sessao.AuthenticatedUserId;
         gameObject.SetActive(true);
         return true;
+    }
+
+    private void LimparRascunhosDaConta()
+    {
+        rascunhos.Clear();
+        revisoesRascunho.Clear();
+        localAlterado.Clear();
     }
 
     private void OnEnable()
@@ -64,14 +71,18 @@ public sealed partial class ModalGerenciarExercicios : MonoBehaviour
         seletorCenario.onValueChanged.AddListener(SelecionarCenario);
         seletorNivel.onValueChanged.AddListener(SelecionarNivel);
         botaoVoltar.onClick.AddListener(Voltar);
-        if (botaoSalvar != null) botaoSalvar.onClick.AddListener(ResumirRascunho);
+        if (botaoSalvar != null)
+        {
+            botaoSalvar.onClick.AddListener(ResumirRascunho);
+            PrepararBotaoAnalise();
+        }
     }
 
     private void Update()
     {
         if (!MesmaConta)
         {
-            rascunhos.Clear();
+            LimparRascunhosDaConta();
             SairDoEditor();
         }
     }
@@ -84,6 +95,7 @@ public sealed partial class ModalGerenciarExercicios : MonoBehaviour
         if (seletorNivel != null) seletorNivel.onValueChanged.RemoveListener(SelecionarNivel);
         if (botaoVoltar != null) botaoVoltar.onClick.RemoveListener(Voltar);
         if (botaoSalvar != null) botaoSalvar.onClick.RemoveListener(ResumirRascunho);
+        if (botaoAnalisarRascunho != null) botaoAnalisarRascunho.onClick.RemoveListener(AnalisarRascunho);
         LimparLinhas();
         FecharSubmodal();
     }
@@ -132,6 +144,7 @@ public sealed partial class ModalGerenciarExercicios : MonoBehaviour
 
     private void CancelarConsulta()
     {
+        analiseAtual?.Cancel();
         if (consulta == null)
             return;
         consulta.Cancel();
@@ -168,19 +181,24 @@ public sealed partial class ModalGerenciarExercicios : MonoBehaviour
             }
             if (!Vigente())
                 return;
-            ExibirRoteiro(cenario, nivel, linha, catalogos);
+            var resposta = gerente == null ? null : await gerente.RequisitarRascunho(cenario, nivel,
+                System.Net.Http.HttpMethod.Get, null, token);
+            if (!Vigente()) return;
+            ExibirRoteiro(cenario, nivel, linha, catalogos, resposta?["data"] as Newtonsoft.Json.Linq.JObject);
             if (rolagem != null)
             {
                 Canvas.ForceUpdateCanvases();
                 rolagem.verticalNormalizedPosition = 1f;
             }
-            if (!RascunhoPendente) status.text = catalogos.Values.All(c => c.Success)
+            if (!revisoesRascunho.ContainsKey((cenario, nivel)))
+                status.text = "Rascunho remoto indisponivel ou linha de base diferente. Alteracoes locais nao podem ser enviadas.";
+            else if (!RascunhoPendente) status.text = catalogos.Values.All(c => c.Success)
                 ? "Linha do tempo · alterações em rascunho"
                 : "Catálogo incompleto · confira os avisos na linha do tempo.";
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception e) when (e is InvalidOperationException || e is ArgumentException
-            || e is System.Net.Http.HttpRequestException || e is OperationCanceledException)
+            || e is System.Net.Http.HttpRequestException || e is Newtonsoft.Json.JsonException || e is OperationCanceledException)
         {
             if (Vigente())
                 status.text = "Não foi possível carregar a linha do tempo. Selecione novamente o nível.";

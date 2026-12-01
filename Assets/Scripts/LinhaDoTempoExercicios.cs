@@ -66,6 +66,7 @@ internal sealed class LinhaDoTempoExercicios
 {
     internal static readonly string[] Niveis = { "A1", "A1-A2", "A2", "A2-B1", "B1" };
     internal readonly List<DescricaoEtapaRoteiro> Etapas = new();
+    internal bool Incompleta { get; private set; }
 
     internal static LinhaDoTempoExercicios Criar(string cenario, string nivel) => Montar(cenario, nivel, null);
 
@@ -91,10 +92,24 @@ internal sealed class LinhaDoTempoExercicios
             return itens.Length == 1 ? itens[0] : null;
         }
 
+        RoteiroNpcCheckpoint Descrever(string npc, string bloco, Func<RoteiroNpcCheckpoint> montar)
+        {
+            try
+            {
+                return montar();
+            }
+            catch (Exception erro) when (erro is ArgumentOutOfRangeException or IndexOutOfRangeException
+                or InvalidOperationException or NullReferenceException)
+            {
+                throw new InvalidOperationException(
+                    $"Roteiro {cenario}/{nivel}, NPC {npc}, bloco {bloco}: falha na montagem da etapa.", erro);
+            }
+        }
+
         void Bloco<T>(string titulo, Func<T, RoteiroNpcCheckpoint> descrever) where T : InteracaoNPC
         {
             linha.Adicionar(TipoEtapaRoteiro.Secao, titulo);
-            var executaveis = npcs.OfType<T>().Select(descrever).ToArray();
+            var executaveis = npcs.OfType<T>().Select(npc => Descrever(npc.CheckpointNpcKey, titulo, () => descrever(npc))).ToArray();
             if (plano != null)
             {
                 foreach (var roteiro in executaveis)
@@ -108,6 +123,7 @@ internal sealed class LinhaDoTempoExercicios
             var roteiros = executaveis.Select(r => r.DescreverEtapas().ToArray()).ToArray();
             if (roteiros.Length == 0)
             {
+                linha.Incompleta = true;
                 linha.Adicionar(TipoEtapaRoteiro.Lacuna, "O NPC de " + titulo + " não está disponível nas cenas carregadas.");
                 return;
             }
@@ -115,6 +131,7 @@ internal sealed class LinhaDoTempoExercicios
             var assinaturas = etapas.Select(IdentidadeEtapa);
             if (roteiros.Skip(1).Any(r => !assinaturas.SequenceEqual(r.Select(IdentidadeEtapa))))
             {
+                linha.Incompleta = true;
                 linha.Adicionar(TipoEtapaRoteiro.Lacuna, "Há roteiros diferentes para " + titulo + ". A ordem não foi inferida.");
                 return;
             }
@@ -172,7 +189,7 @@ internal sealed class LinhaDoTempoExercicios
                 break;
             case "Hotel":
                 linha.Adicionar(TipoEtapaRoteiro.Secao, "Recepção do hotel");
-                Roteiro(RecepcionistHotelNPC.DescreverRoteiro(nivel));
+                Roteiro(Descrever(MissoesHotel.Recepcao, "Recepcao", () => RecepcionistHotelNPC.DescreverRoteiro(nivel)));
                 if (MissoesHotel.UsaCartao(nivel))
                 {
                     Marco("Recolher o cartão do quarto após o atendimento.");
@@ -184,9 +201,13 @@ internal sealed class LinhaDoTempoExercicios
                 var pai = Unico<fatherNPC>();
                 var irmao = Unico<brotherNPC>();
                 if (mae == null || pai == null || irmao == null)
+                {
+                    linha.Incompleta = true;
                     Nota("O roteiro da família exige uma instância inequívoca de cada NPC.");
+                }
                 else
-                    Roteiro(FamiliaManager.DescreverRoteiro(nivel, mae, pai, irmao));
+                    Roteiro(Descrever("mother_npc/father_npc/brother_npc", "Familia",
+                        () => FamiliaManager.DescreverRoteiro(nivel, mae, pai, irmao)));
                 if (nivel != "B1")
                 {
                     Marco("Atravessar a saída após a despedida.");

@@ -142,7 +142,8 @@ public class GerenciadorProgressao : MonoBehaviour
         {
             string cenario = CheckpointJogo.NomeCenario((int)visita["scenario_id"]);
             string nivelVisita = (string)visita["level"];
-            planoVisita = LinhaDoTempoExercicios.PlanejarExercicios(cenario, nivelVisita);
+            planoVisita = SessaoCenario.Atual.Roteiro?.Plano.ToHashSet()
+                ?? LinhaDoTempoExercicios.PlanejarExercicios(cenario, nivelVisita);
             planoVisita.UnionWith(resultados.Select(r => EtapaDaChave((JObject)r["key"])));
             if (totalAvaliavel == 0 && (visitaCenario != 0 || resultados.Count > 0))
             {
@@ -238,7 +239,8 @@ public class GerenciadorProgressao : MonoBehaviour
         visitaCenario = SessaoCenario.Atual.Versao;
         cenarioFinalizado = false;
         nivelAtual = SessaoCenario.Atual.Nivel;
-        planoVisita = LinhaDoTempoExercicios.PlanejarExercicios(SessaoCenario.Atual.Nome, nivelAtual);
+        planoVisita = SessaoCenario.Atual.Roteiro?.Plano.ToHashSet()
+            ?? LinhaDoTempoExercicios.PlanejarExercicios(SessaoCenario.Atual.Nome, nivelAtual);
         totalAvaliavel = planoVisita.Count;
         AtualizarBarra();
     }
