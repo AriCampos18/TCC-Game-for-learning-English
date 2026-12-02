@@ -55,7 +55,7 @@ public sealed class RoteiroDinamicoTests
         BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, new object[] { manifesto });
 
     private static Task Executar(object roteiro, List<string> eventos, Dictionary<string, Func<Task>> acoes,
-        CancellationToken token = default)
+        CancellationToken token = default, string cursor = null, Func<string, Task> confirmar = null)
     {
         Task Falar(string id, string texto)
         {
@@ -77,7 +77,7 @@ public sealed class RoteiroDinamicoTests
         }
         return (Task)Executor.GetMethod("ExecutarEmTeste", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(
             roteiro, new object[] { (Func<string, string, Task>)Falar,
-                (Func<string, TipoExercicio, ExercicioBase, Task>)Exercitar, acoes, token });
+                (Func<string, TipoExercicio, ExercicioBase, Task>)Exercitar, acoes, token, cursor, confirmar });
     }
 
     private static Dictionary<string, Func<Task>> Handlers(List<string> eventos)
@@ -129,6 +129,16 @@ public sealed class RoteiroDinamicoTests
         espera.SetResult(true);
         await execucao;
         Assert.That(eventos[eventos.Count - 1], Is.EqualTo("visitor.review"));
+    }
+
+    [Test]
+    public void RetomadaPreservaCursorEParaSeOCheckpointNaoConfirmar()
+    {
+        var eventos = new List<string>();
+        var roteiro = Compilar(Manifesto());
+        Assert.ThrowsAsync<IOException>(() => Executar(roteiro, eventos, Handlers(eventos),
+            cursor: "visitor.park.dwell", confirmar: _ => throw new IOException("offline")));
+        Assert.That(eventos, Is.EqualTo(new[] { "visitor.park.dwell" }));
     }
 
     [TestCase(4)]
@@ -348,6 +358,44 @@ public sealed class RoteiroDinamicoTests
         Assert.That(Ler<int>(avaliacao, "Planejados"), Is.EqualTo(3));
         Assert.That(Ler<int>(avaliacao, "Recuperados"), Is.EqualTo(1));
         Assert.That(Ler<bool>(avaliacao, "RevisaoConcluida"), Is.True);
+    }
+
+    [Test]
+    public void RecuperaTentativasResultadosEAcertosDaRevisao()
+    {
+        var roteiro = Compilar(Manifesto());
+        var restaurar = typeof(ExercicioBase).Assembly.GetType("AvaliacaoRoteiroDinamico")
+            .GetMethod("RestaurarEmTeste", BindingFlags.Static | BindingFlags.NonPublic);
+        JObject Tentativa(string id, int numero, bool certo, string fase = "normal") => new JObject
+        {
+            ["step_id"] = id, ["phase"] = fase, ["attempt_number"] = numero, ["correct"] = certo,
+            ["attempt_id"] = Guid.NewGuid().ToString()
+        };
+        var salvo = new JObject
+        {
+            ["attempts"] = new JArray(Tentativa("task.first", 1, false), Tentativa("task.first", 2, false),
+                Tentativa("task.first", 3, false), Tentativa("task.second", 1, true),
+                Tentativa("task.first", 1, true, "review")),
+            ["snapshot"] = new JObject
+            {
+                ["planned"] = 3, ["correct"] = 3,
+                ["results"] = new JObject { ["task.first"] = "failed", ["task.second"] = "correct",
+                    ["visitor.arrival_association"] = "correct" },
+                ["review"] = new JArray("task.first"), ["review_done"] = new JArray("task.first"),
+                ["recovered"] = new JArray("task.first"),
+                ["matched_pairs"] = new JObject
+                {
+                    ["normal:visitor.arrival_association"] = new JObject { ["parque"] = "park" }
+                }
+            }
+        };
+        var retomada = restaurar.Invoke(null, new[] { roteiro, salvo });
+        Assert.That(Ler<int>(retomada, "Recuperados"), Is.EqualTo(1));
+        Assert.That(Ler<float>(retomada, "PercentualVisita"), Is.EqualTo(100f));
+        Assert.That(Fila(retomada), Is.Empty);
+        salvo["snapshot"]["correct"] = 2;
+        var erro = Assert.Throws<TargetInvocationException>(() => restaurar.Invoke(null, new[] { roteiro, salvo }));
+        Assert.That(erro.InnerException, Is.TypeOf<InvalidDataException>());
     }
 
     private static void Rejeitar(JObject manifesto)

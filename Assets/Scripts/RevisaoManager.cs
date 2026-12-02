@@ -624,29 +624,33 @@ public class RevisaoManager : MonoBehaviour
 
 #if UNITY_EDITOR
     internal async Task ApresentarRevisaoDinamicaEmTeste(VisitorCenterNPC npc, ModalExercicio modal,
-        GameObject legenda, AvaliacaoRoteiroDinamico avaliacao, System.Action atualizarBarra, CancellationToken token)
+        GameObject legenda, AvaliacaoRoteiroDinamico avaliacao, System.Action atualizarBarra, CancellationToken token,
+        CheckpointDinamicoEditor checkpoint = null)
     {
         if (CheckpointJogo.Instance != null || !SessaoCenario.Atual.Permite("Visitor Center", visitaAtual))
             throw new System.InvalidOperationException("Revisao dinamica fora da visita isolada.");
         var fila = avaliacao.FilaRevisao().ToArray();
         if (fila.Length == 0) return;
 
-        var aviso = ObterModalAvisoRevisao(null);
-        if (aviso == null) throw new System.InvalidOperationException("Aviso de revisao indisponivel.");
-        try
+        if ((bool?)checkpoint?.Estado?["snapshot"]?["review_started"] != true)
         {
-            aviso.SetActive(true);
-            if (!aviso.activeInHierarchy)
-                throw new System.InvalidOperationException("O aviso de revisao esta sob um objeto inativo.");
-            while (aviso != null && aviso.activeSelf && SessaoCenario.Atual.Permite("Visitor Center", visitaAtual))
+            var aviso = ObterModalAvisoRevisao(null);
+            if (aviso == null) throw new System.InvalidOperationException("Aviso de revisao indisponivel.");
+            try
             {
-                token.ThrowIfCancellationRequested();
-                await Task.Yield();
+                aviso.SetActive(true);
+                if (!aviso.activeInHierarchy)
+                    throw new System.InvalidOperationException("O aviso de revisao esta sob um objeto inativo.");
+                while (aviso != null && aviso.activeSelf && SessaoCenario.Atual.Permite("Visitor Center", visitaAtual))
+                {
+                    token.ThrowIfCancellationRequested();
+                    await Task.Yield();
+                }
             }
-        }
-        finally
-        {
-            if (aviso != null) aviso.SetActive(false);
+            finally { if (aviso != null) aviso.SetActive(false); }
+            if (checkpoint != null)
+                await checkpoint.Registrar(new Newtonsoft.Json.Linq.JObject
+                    { ["kind"] = "review_start", ["step_id"] = "visitor.review" }, token);
         }
 
         foreach (var item in fila)
@@ -664,7 +668,8 @@ public class RevisaoManager : MonoBehaviour
                     if (!avaliacao.RegistrarResultadoApresentado(item.StepId, correto, true, item.Contexto)) return;
                     registrado = true;
                     atualizarBarra();
-                }, cancelamento: token);
+                }, cancelamento: token, configurar: checkpoint == null ? null :
+                    painel => painel.ConfigurarCheckpointDinamico(checkpoint, item.StepId, "review", token));
             if (!abriu || !registrado)
                 throw new System.InvalidOperationException("A revisao terminou sem resultado.");
         }
@@ -681,7 +686,8 @@ public class RevisaoManager : MonoBehaviour
         bool faseAssociacao = false,
         string contextoVisual = null,
         System.Action<bool?> resultadoEmTeste = null,
-        CancellationToken cancelamento = default)
+        CancellationToken cancelamento = default,
+        System.Action<ModalExercicio> configurar = null)
     {
         string itemDiagnostico = npcApresentador is RestaurantWaiterNPC && SessaoCenario.Atual.Nivel == "A2"
             && exercicio?.pointKey == "bill_request" && exercicio.ordemBanco == 1
@@ -708,6 +714,7 @@ public class RevisaoManager : MonoBehaviour
             CheckpointJogo.Instance?.DiagnosticarEtapa($"review modal: open {itemDiagnostico}");
             modalExercicio.Abrir(tipo, exercicio, npcApresentador, revisao, faseAssociacao, contextoVisual,
                 resultadoEmTeste);
+            configurar?.Invoke(modalExercicio);
             abertura = modalExercicio.VersaoAbertura;
             if (modalExercicio.panel == null || !modalExercicio.panel.activeInHierarchy || modalExercicio.exercicioFinalizado)
                 throw new System.InvalidOperationException($"O painel de revisao nao ficou ativo para {itemDiagnostico}.");

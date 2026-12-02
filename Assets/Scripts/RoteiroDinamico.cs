@@ -164,14 +164,20 @@ internal sealed class RoteiroDinamico
     // This executor has no gameplay entry point until scoring, review and checkpoints support this format.
     internal async Task ExecutarEmTeste(Func<string, string, Task> falar,
         Func<string, TipoExercicio, ExercicioBase, Task> exercicio,
-        IReadOnlyDictionary<string, Func<Task>> acoes, CancellationToken cancelamento = default)
+        IReadOnlyDictionary<string, Func<Task>> acoes, CancellationToken cancelamento = default,
+        string cursor = null, Func<string, Task> depoisDaEtapa = null)
     {
         if (falar == null || exercicio == null || acoes == null
             || etapas.Where(e => e.Tipo == "action").Any(e => !acoes.TryGetValue(e.Id, out var acao) || acao == null))
             throw new InvalidOperationException("Apresentadores ou handlers protegidos ausentes.");
 
+        if (cursor != null && !etapas.Any(etapa => etapa.Id == cursor))
+            throw new InvalidDataException("O cursor nao pertence ao manifesto fixado.");
+        bool iniciar = cursor == null;
         foreach (var etapa in etapas)
         {
+            iniciar |= etapa.Id == cursor;
+            if (!iniciar) continue;
             cancelamento.ThrowIfCancellationRequested();
             switch (etapa.Tipo)
             {
@@ -187,6 +193,7 @@ internal sealed class RoteiroDinamico
                     break;
             }
             cancelamento.ThrowIfCancellationRequested();
+            if (depoisDaEtapa != null) await depoisDaEtapa(etapa.Id);
         }
     }
 }

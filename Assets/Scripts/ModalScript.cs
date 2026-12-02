@@ -686,6 +686,113 @@ using System.Threading.Tasks;
 
 public class ModalExercicio : MonoBehaviour
 {
+#if UNITY_EDITOR
+    private CheckpointDinamicoEditor checkpointDinamico;
+    private System.Threading.CancellationToken cancelamentoDinamico;
+    private string passoDinamico, faseDinamica;
+
+    internal void ConfigurarCheckpointDinamico(CheckpointDinamicoEditor checkpoint, string passo,
+        string fase, System.Threading.CancellationToken cancelamento)
+    {
+        checkpointDinamico = checkpoint;
+        passoDinamico = passo;
+        faseDinamica = fase;
+        cancelamentoDinamico = cancelamento;
+        if (tipoAtual == TipoExercicio.Associacao)
+        {
+            var pares = (checkpoint.Estado?["snapshot"]?["matched_pairs"] as Newtonsoft.Json.Linq.JObject)?[fase + ":" + passo]
+                as Newtonsoft.Json.Linq.JObject;
+            associacaoUI.ConfigurarCheckpointDinamico(
+                (portugues, ingles) => checkpoint.Tentar(passo, fase, new Newtonsoft.Json.Linq.JObject
+                    { [portugues] = ingles }, cancelamento), pares, checkpoint.TentativasRestantes(passo, fase));
+        }
+    }
+
+    private async System.Threading.Tasks.Task ConfirmarDinamico(int versao)
+    {
+        var checkpoint = checkpointDinamico;
+        Newtonsoft.Json.Linq.JToken resposta = null;
+        if (tipoAtual == TipoExercicio.Alternativas && alternativasUI.Respondeu())
+            resposta = new Newtonsoft.Json.Linq.JValue(alternativasUI.ObterRespostaSelecionada());
+        else if (tipoAtual == TipoExercicio.Speaking && speakingUI.ObterAudioWav() is byte[] audio)
+            resposta = new Newtonsoft.Json.Linq.JObject { ["wav_base64"] = System.Convert.ToBase64String(audio) };
+        else if (tipoAtual == TipoExercicio.Blocos)
+        {
+            var palavras = blocosUI.ObterPalavrasEscolhidas();
+            if (palavras.Count != 0) resposta = new Newtonsoft.Json.Linq.JArray(palavras);
+        }
+        else if (tipoAtual == TipoExercicio.CompletarFrase && completarFraseUI.Respondeu())
+            resposta = new Newtonsoft.Json.Linq.JArray(completarFraseUI.ObterRespostasSelecionadas());
+        else if (tipoAtual == TipoExercicio.Writing && writingUI.SalvarResposta())
+            resposta = new Newtonsoft.Json.Linq.JValue(((ExercicioWriting)exercicioAtual).respostaJogador);
+        if (resposta == null) return;
+
+        confirmarResposta.interactable = false;
+        try
+        {
+            bool correto = await checkpoint.Tentar(passoDinamico, faseDinamica, resposta, cancelamentoDinamico);
+            if (!ExercicioVigente(versao)) return;
+            int restantes = checkpoint.TentativasRestantes(passoDinamico, faseDinamica);
+            MostrarFeedbackDinamico(correto ? "Good job!" : $"Incorrect answer. Attempts remaining: {restantes}.", correto);
+            if (correto || restantes == 0)
+            {
+                if (tipoAtual == TipoExercicio.Alternativas) alternativasUI.BloquearAlternativas();
+                else if (tipoAtual == TipoExercicio.Speaking) speakingUI.BloquearSpeaking();
+                else if (tipoAtual == TipoExercicio.Writing) writingUI.BloquearResposta();
+                else if (tipoAtual == TipoExercicio.CompletarFrase) completarFraseUI.BloquearOpcoes();
+                else blocosUI.BloquearBlocos();
+                RegistrarResultadoExercicio(correto);
+                MudarBotaoParaOK();
+            }
+        }
+        catch (System.Exception erro)
+        {
+            if (ExercicioVigente(versao))
+                MostrarFeedbackDinamico("Could not confirm the answer. Retry the same answer.", false);
+            CheckpointJogo.DiagnosticarFalha("dynamic exercise save", erro, this);
+        }
+        finally
+        {
+            if (ExercicioVigente(versao)) confirmarResposta.interactable = true;
+        }
+    }
+
+    private void MostrarFeedbackDinamico(string mensagem, bool correto)
+    {
+        if (tipoAtual == TipoExercicio.Alternativas) alternativasUI.MostrarFeedback(mensagem, correto);
+        else if (tipoAtual == TipoExercicio.Speaking) speakingUI.MostrarFeedbackSpeakingLivre(mensagem, correto);
+        else if (tipoAtual == TipoExercicio.Writing) writingUI.MostrarFeedback(mensagem, correto);
+        else if (tipoAtual == TipoExercicio.CompletarFrase)
+            completarFraseUI.MostrarFeedback(mensagem, CoresFeedbackExercicio.Para(correto));
+        else if (blocosUI.textoFeedback != null)
+        {
+            blocosUI.textoFeedback.text = mensagem;
+            blocosUI.textoFeedback.color = CoresFeedbackExercicio.Para(correto);
+        }
+    }
+
+    private async System.Threading.Tasks.Task PularSpeakingDinamico(int versao)
+    {
+        try
+        {
+            confirmarResposta.interactable = false;
+            await checkpointDinamico.Registrar(new Newtonsoft.Json.Linq.JObject
+                { ["kind"] = "skip", ["step_id"] = passoDinamico }, cancelamentoDinamico);
+            if (!ExercicioVigente(versao)) return;
+            resultadoRoteiroEmTeste?.Invoke(null);
+            Fechar();
+        }
+        catch (System.Exception erro)
+        {
+            if (ExercicioVigente(versao))
+            {
+                confirmarResposta.interactable = true;
+                MostrarFeedbackDinamico("Could not save. Try skipping again.", false);
+            }
+            CheckpointJogo.DiagnosticarFalha("dynamic speaking skip", erro, this);
+        }
+    }
+#endif
     // Detecta o uso de um headset XR (incluindo Quest Link).
     private bool ModoVR => XRSettings.isDeviceActive;
 
@@ -792,6 +899,10 @@ public class ModalExercicio : MonoBehaviour
             aguardandoOkFinal = false;
             Fechar();
         }
+#if UNITY_EDITOR
+        else if (checkpointDinamico != null)
+            await ConfirmarDinamico(versao);
+#endif
         else
         {
             bool acertouExercicio = false;
@@ -1546,6 +1657,9 @@ public class ModalExercicio : MonoBehaviour
         versaoExercicio++;
         exercicioFinalizado = true;
         resultadoRoteiroEmTeste = null;
+#if UNITY_EDITOR
+        checkpointDinamico = null;
+#endif
         RestaurarApresentacaoModal();
         if (panel != null)
             panel.SetActive(false);
@@ -1568,6 +1682,15 @@ public class ModalExercicio : MonoBehaviour
 
     public void FinalizarExercicio()
     {
+#if UNITY_EDITOR
+        if (checkpointDinamico != null)
+        {
+            if (tipoAtual == TipoExercicio.Speaking && !modoRevisao && confirmarResposta.interactable
+                && !aguardandoOkFinal && ExercicioVigente(versaoExercicio))
+                _ = PularSpeakingDinamico(versaoExercicio);
+            return;
+        }
+#endif
         if (tipoAtual == TipoExercicio.Speaking && !modoRevisao && !exercicioFinalizado && ExercicioVigente(versaoExercicio))
         {
             if (resultadoRoteiroEmTeste != null)

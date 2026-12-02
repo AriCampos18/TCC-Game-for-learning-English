@@ -83,6 +83,14 @@ internal sealed class CheckpointApi
             ["checkpoint"] = pendente.Estado.DeepClone()
         }, ct);
 
+#if UNITY_EDITOR
+    internal Task<JObject> LerDinamicoEmTeste(string visita, CancellationToken ct) =>
+        Enviar($"api/game/editor-dynamic/{visita}", null, ct);
+
+    internal Task<JObject> SalvarDinamicoEmTeste(string visita, JObject envio, CancellationToken ct) =>
+        Enviar($"api/game/editor-dynamic/{visita}", envio, ct, aplicarPrazo: false);
+#endif
+
     private async Task<JObject> Enviar(string rota, JObject corpo, CancellationToken ct, bool aplicarPrazo = true)
     {
         using (var prazo = CancellationTokenSource.CreateLinkedTokenSource(ct))

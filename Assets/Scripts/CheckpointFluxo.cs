@@ -633,7 +633,7 @@ internal sealed partial class CheckpointJogo
             (passo is VisitorAguardandoParque or AirportAguardandoPortao or HomeAguardandoSaida
                 or CollegeAguardandoSecretaria or CollegeAguardandoDocumento));
 
-    private static JObject PoseLivre(ModalSelecaoCenario selecao, string cenario, Action<string> diagnostico = null)
+    internal static JObject PoseLivre(ModalSelecaoCenario selecao, string cenario, Action<string> diagnostico = null)
     {
         if (selecao == null)
         {
@@ -1446,7 +1446,7 @@ internal sealed partial class CheckpointJogo
         return mensagem => Debug.Log($"[Checkpoint/Visitor pose] {etapa}; revision={revisao}; {marco}; {mensagem}", this);
     }
 
-    private static void AplicarPoseDaRetomada(ModalSelecaoCenario selecao, JObject pose, string cenario, bool revisao,
+    internal static void AplicarPoseDaRetomada(ModalSelecaoCenario selecao, JObject pose, string cenario, bool revisao,
         Action<string> diagnostico)
     {
         static bool LerNumero(JToken token, float limite, out float valor)

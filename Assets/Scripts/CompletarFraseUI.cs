@@ -291,6 +291,8 @@ public class CompletarFraseUI : MonoBehaviour
                respostasSelecionadas.All(r => !string.IsNullOrWhiteSpace(r));
     }
 
+    internal string[] ObterRespostasSelecionadas() => respostasSelecionadas.ToArray();
+
     public bool EstaCorreto()
     {
         if (!Respondeu() || respostasCorretas.Count != respostasSelecionadas.Count)

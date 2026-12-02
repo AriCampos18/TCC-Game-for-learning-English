@@ -1,6 +1,8 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.IO;
+using Newtonsoft.Json.Linq;
 
 // State for a single isolated format-2 visit. A new visit gets a new instance.
 internal sealed class AvaliacaoRoteiroDinamico
@@ -25,6 +27,64 @@ internal sealed class AvaliacaoRoteiroDinamico
     {
         this.roteiro = roteiro;
         estados = roteiro.PlanoAvaliavel.ToDictionary(id => id, _ => new Estado(), StringComparer.Ordinal);
+    }
+
+    internal static AvaliacaoRoteiroDinamico RestaurarEmTeste(RoteiroDinamico roteiro, JObject recuperado)
+    {
+        if (recuperado?["snapshot"] is not JObject snapshot || recuperado["attempts"] is not JArray tentativas
+            || snapshot["results"] is not JObject resultados || snapshot["review"] is not JArray fila
+            || snapshot["review_done"] is not JArray revisados || snapshot["recovered"] is not JArray recuperados)
+            throw new InvalidDataException("O checkpoint dinamico esta incompleto.");
+
+        var avaliacao = new AvaliacaoRoteiroDinamico(roteiro);
+        bool AssociacaoCompleta(string id, string fase)
+        {
+            return roteiro.ObterExercicio(id).Modelo is ExercicioAssociacao associacao
+                && snapshot["matched_pairs"]?[fase + ":" + id] is JObject pares
+                && pares.Count == associacao.associacaoCorreta.Count
+                && associacao.associacaoCorreta.All(par => (string)pares[par.palavraPortugues] == par.palavraIngles);
+        }
+
+        foreach (var id in roteiro.PlanoAvaliavel)
+        {
+            foreach (var t in tentativas.Where(t => (string)t["step_id"] == id && (string)t["phase"] == "normal")
+                         .OrderBy(t => (int)t["attempt_number"]))
+            {
+                if (!avaliacao.RegistrarTentativa(id, (Guid)t["attempt_id"], (bool)t["correct"],
+                        (string)(snapshot["review_context"] as JObject)?[id]))
+                    throw new InvalidDataException("Tentativa normal incompativel com o roteiro.");
+            }
+            if ((string)resultados[id] == "skipped" && !avaliacao.PularSpeaking(id))
+                throw new InvalidDataException("Exercicio pulado incompativel com o roteiro.");
+            if ((string)resultados[id] == "correct" && AssociacaoCompleta(id, "normal"))
+                avaliacao.RegistrarResultadoApresentado(id, true, false, null);
+        }
+        foreach (var id in fila.Values<string>())
+        {
+            foreach (var t in tentativas.Where(t => (string)t["step_id"] == id && (string)t["phase"] == "review")
+                         .OrderBy(t => (int)t["attempt_number"]))
+            {
+                if (!avaliacao.RegistrarTentativaRevisao(id, (Guid)t["attempt_id"], (bool)t["correct"]))
+                    throw new InvalidDataException("Tentativa de revisao incompativel com o roteiro.");
+            }
+            if (recuperados.Values<string>().Contains(id) && AssociacaoCompleta(id, "review"))
+                avaliacao.RegistrarResultadoApresentado(id, true, true, null);
+        }
+
+        string Salvo(Resultado resultado) => resultado switch
+        {
+            Resultado.Correto => "correct", Resultado.Incorreto => "failed", Resultado.Pulado => "skipped", _ => null
+        };
+        if ((int?)snapshot["planned"] != avaliacao.Planejados
+            || (int?)snapshot["correct"] != avaliacao.Corretos + avaliacao.Recuperados
+            || resultados.Count != avaliacao.Respondidos + avaliacao.Pulados
+            || avaliacao.estados.Any(pair => (string)resultados[pair.Key] != Salvo(pair.Value.Resultado))
+            || !fila.Values<string>().SequenceEqual(avaliacao.ordemRevisao)
+            || !revisados.Values<string>().SequenceEqual(avaliacao.ordemRevisao.Where(id => avaliacao.estados[id].RevisaoEncerrada))
+            || !recuperados.Values<string>().SequenceEqual(avaliacao.ordemRevisao.Where(id => avaliacao.estados[id].Recuperado))
+            || tentativas.Count != avaliacao.tentativasRegistradas.Count)
+            throw new InvalidDataException("Os resultados recuperados divergem das tentativas.");
+        return avaliacao;
     }
 
     internal int Planejados => estados.Count;

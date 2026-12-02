@@ -96,6 +96,13 @@ public class ModalConfiguracoes : MonoBehaviour
         var checkpoint = CheckpointJogo.Instance;
         if (botaoSave != null) botaoSave.interactable = checkpoint?.PodeSalvarManual == true;
         if (botaoLogout != null) botaoLogout.interactable = checkpoint != null;
+#if UNITY_EDITOR
+        if (checkpoint == null && CheckpointDinamicoEditor.Ativo != null)
+        {
+            if (botaoSave != null) botaoSave.interactable = true;
+            if (botaoLogout != null) botaoLogout.interactable = true;
+        }
+#endif
         if (botaoGerenciarExs != null) {
             bool admin = ModalGerenciarExercicios.TemAcesso;
             if (botaoGerenciarExs.gameObject.activeSelf != admin)
@@ -190,12 +197,20 @@ public class ModalConfiguracoes : MonoBehaviour
     {
         if (CheckpointJogo.Instance != null)
             _ = CheckpointJogo.Instance.Logout();
+#if UNITY_EDITOR
+        else if (CheckpointDinamicoEditor.Ativo is { } dinamico)
+            _ = dinamico.SalvarOuSair(true);
+#endif
     }
 
     public void Save()
     {
         if (CheckpointJogo.Instance != null)
             _ = CheckpointJogo.Instance.SalvarManual();
+#if UNITY_EDITOR
+        else if (CheckpointDinamicoEditor.Ativo is { } dinamico)
+            _ = dinamico.SalvarOuSair(false);
+#endif
     }
 
     public void SairJogo()

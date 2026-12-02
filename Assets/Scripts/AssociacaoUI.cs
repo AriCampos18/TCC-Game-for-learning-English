@@ -25,6 +25,28 @@ public class AssociacaoUI : MonoBehaviour
     private int indiceInglesSelecionado = -1;
     private int tentativasRestantes;
     private bool processandoPar;
+#if UNITY_EDITOR
+    private Func<string, string, System.Threading.Tasks.Task<bool>> persistirParEmTeste;
+    private int aberturaEmTeste;
+
+    internal void ConfigurarCheckpointDinamico(Func<string, string, System.Threading.Tasks.Task<bool>> persistir,
+        Newtonsoft.Json.Linq.JObject pares, int restantes)
+    {
+        persistirParEmTeste = persistir;
+        tentativasRestantes = restantes;
+        if (pares == null) return;
+        foreach (var par in pares.Properties())
+        {
+            int pt = exercicio.opcoesPort.IndexOf(par.Name);
+            int en = exercicio.opcoesIngles.IndexOf((string)par.Value);
+            if (pt < 0 || en < 0) throw new InvalidOperationException("Par restaurado fora do manifesto.");
+            portuguesConcluido[pt] = true;
+            inglesConcluido[en] = true;
+            MarcarParConcluido(botoesPortugues[pt]);
+            MarcarParConcluido(botoesIngles[en]);
+        }
+    }
+#endif
     private RectTransform areaAssociacao, areaColunas;
     private ScrollRect rolagem;
     private TextMeshProUGUI feedbackAssociacao;
@@ -43,6 +65,10 @@ public class AssociacaoUI : MonoBehaviour
         RectTransform enunciado = null, RectTransform continuar = null)
     {
         LimparBotoes();
+#if UNITY_EDITOR
+        persistirParEmTeste = null;
+        aberturaEmTeste++;
+#endif
         exercicio = novoExercicio;
         TodasAssociacoesConcluidas = false;
         TentativasEsgotadas = false;
@@ -396,6 +422,13 @@ public class AssociacaoUI : MonoBehaviour
 
         string palavraPortugues = exercicio.opcoesPort[indicePortuguesSelecionado];
         string palavraIngles = exercicio.opcoesIngles[indiceInglesSelecionado];
+#if UNITY_EDITOR
+        if (persistirParEmTeste != null)
+        {
+            _ = PersistirParEmTeste(palavraPortugues, palavraIngles, aberturaEmTeste);
+            return;
+        }
+#endif
         bool correto = false;
         foreach (ParAssociacao par in exercicio.associacaoCorreta)
         {
@@ -406,6 +439,39 @@ public class AssociacaoUI : MonoBehaviour
             }
         }
 
+        AplicarResultadoPar(correto);
+    }
+
+#if UNITY_EDITOR
+    private async System.Threading.Tasks.Task PersistirParEmTeste(string portugues, string ingles, int abertura)
+    {
+        processandoPar = true;
+        bool correto;
+        try
+        {
+            correto = await persistirParEmTeste(portugues, ingles);
+        }
+        catch (Exception erro)
+        {
+            if (this != null && abertura == aberturaEmTeste && isActiveAndEnabled)
+            {
+                processandoPar = false;
+                RestaurarBotao(botoesPortugues[indicePortuguesSelecionado], coresPortugues[indicePortuguesSelecionado]);
+                RestaurarBotao(botoesIngles[indiceInglesSelecionado], coresIngles[indiceInglesSelecionado]);
+                indicePortuguesSelecionado = indiceInglesSelecionado = -1;
+                ExibirFeedback("Could not confirm the pair. Select the same pair to retry.", false);
+                CheckpointJogo.DiagnosticarFalha("dynamic association save", erro, this);
+            }
+            return;
+        }
+        if (this == null || abertura != aberturaEmTeste || !isActiveAndEnabled) return;
+        processandoPar = false;
+        AplicarResultadoPar(correto);
+    }
+#endif
+
+    private void AplicarResultadoPar(bool correto)
+    {
         if (correto)
         {
             portuguesConcluido[indicePortuguesSelecionado] = true;

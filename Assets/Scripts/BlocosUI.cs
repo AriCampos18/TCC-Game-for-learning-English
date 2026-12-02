@@ -103,7 +103,7 @@ public class BlocosUI : MonoBehaviour
         return false;
     }
 
-    private List<string> ObterPalavrasEscolhidas()
+    internal List<string> ObterPalavrasEscolhidas()
     {
         List<string> palavras = new List<string>();
 

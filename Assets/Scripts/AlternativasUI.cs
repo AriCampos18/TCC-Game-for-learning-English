@@ -104,6 +104,9 @@ public class AlternativasUI : MonoBehaviour
         return respostaSelecionada != -1;
     }
 
+    internal string ObterRespostaSelecionada() =>
+        Respondeu() ? exercicio.alternativas[respostaSelecionada] : null;
+
     public bool EstaCorreto()
     {
         return respostaSelecionada == exercicio.alternativaCorreta;

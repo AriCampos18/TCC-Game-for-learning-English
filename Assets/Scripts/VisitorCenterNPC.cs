@@ -2250,7 +2250,8 @@ else if (nivelAtual == "A2-B1")
         ApresentarExercicioVisitor(tipo, ex);
 
     private async Task ApresentarExercicioVisitor(TipoExercicio tipo, ExercicioBase ex,
-        System.Action<bool?> resultadoEmTeste = null, System.Threading.CancellationToken cancelamento = default)
+        System.Action<bool?> resultadoEmTeste = null, System.Threading.CancellationToken cancelamento = default,
+        System.Action<ModalExercicio> configurar = null)
     {
         //Debug.Log("Abrindo exercício: " + tipo);
 
@@ -2267,6 +2268,7 @@ else if (nivelAtual == "A2-B1")
 
         modalExercicio.Abrir(tipo, ex, this, faseAssociacao: tipo == TipoExercicio.Associacao,
             resultadoEmTeste: resultadoEmTeste);
+        configurar?.Invoke(modalExercicio);
 
         if (legenda != null) 
         {
