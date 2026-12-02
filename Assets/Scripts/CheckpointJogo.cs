@@ -200,6 +200,11 @@ internal sealed partial class CheckpointJogo : MonoBehaviour
 
             if (inicial) DiagnosticarEtapa("reconcile remote and local checkpoints");
             var anterior = dispositivo?.Atual;
+            DiagnosticoPoseVisitor("leitura remota", remoto, revisao)?.Invoke($"pose={ResumoPose(remoto?["pose"])}");
+            DiagnosticoPoseVisitor("leitura local", anterior, dispositivo?.Revisao)?.Invoke($"pose={ResumoPose(anterior?["pose"])}");
+            var pendenteLocal = dispositivo?.Pendente;
+            DiagnosticoPoseVisitor("leitura local pendente", pendenteLocal?.Estado, pendenteLocal?.Base)
+                ?.Invoke($"pose={ResumoPose(pendenteLocal.Estado["pose"])}");
             long? revisaoLocal = dispositivo?.Revisao;
             if (dispositivo != null && !CheckpointSincronizacao.Reconciliar(dispositivo, vinculo, revisao, geracao, remoto))
             {
@@ -225,7 +230,9 @@ internal sealed partial class CheckpointJogo : MonoBehaviour
             if (inicial)
                 Debug.Log($"Checkpoint diagnóstico: revisão local {revisaoLocal}, remota {revisao}, "
                     + $"seleção {(ReferenceEquals(dispositivo.Atual, remoto) ? "remota" : "local pendente")}, "
-                    + $"fase {dispositivo.Atual?["phase"]}, marco {dispositivo.Atual?["visit"]?["step_key"]}.", this);
+                    + $"fase {dispositivo.Atual?["phase"]}, marco {(dispositivo.Atual?["visit"] as JObject)?["step_key"]}.", this);
+            DiagnosticoPoseVisitor("checkpoint selecionado", dispositivo.Atual, dispositivo.Revisao)
+                ?.Invoke($"pose={ResumoPose(dispositivo.Atual["pose"])}; remoto={ReferenceEquals(dispositivo.Atual, remoto)}");
             vinculoConferido = true;
             claimId = Guid.NewGuid().ToString();
             claimBase = revisao;
@@ -280,6 +287,8 @@ internal sealed partial class CheckpointJogo : MonoBehaviour
                 if ((string)resposta["save_id"] != envio.Id)
                     throw new InvalidDataException("Recibo de checkpoint de outro envio.");
                 CheckpointSincronizacao.Confirmar(dispositivo, envio, (long)resposta["revision"]);
+                DiagnosticoPoseVisitor("persistido no servidor", envio.Estado, (long)resposta["revision"])
+                    ?.Invoke($"pose={ResumoPose(envio.Estado["pose"])}");
                 Debug.Log($"[Checkpoint] server confirmed: revision={(long)resposta["revision"]}; {ResumirMarco(envio.Estado)}", this);
                 await GravarLocal();
                 if (!descarregado)
@@ -334,7 +343,10 @@ internal sealed partial class CheckpointJogo : MonoBehaviour
         string conteudo = JsonConvert.SerializeObject(dispositivo);
         long revisao = dispositivo.Revisao;
         string marco = ResumirMarco(dispositivo.Atual);
+        var logPose = DiagnosticoPoseVisitor("grava??o local", dispositivo.Atual, revisao);
+        string resumoPose = logPose == null ? null : ResumoPose(dispositivo.Atual["pose"]);
         bool gravado = await Task.Run(() => arquivo.Gravar(conteudo, numero));
+        logPose?.Invoke($"gravado={gravado}; sequ?ncia={numero}; pose={resumoPose}");
         string resultado = gravado ? "stored" : "skipped: newer local write";
         Debug.Log($"[Checkpoint] local {resultado}: revision={revisao}, sequence={numero}; {marco}", this);
     }
@@ -401,7 +413,7 @@ internal sealed partial class CheckpointJogo : MonoBehaviour
     {
         if (retomadaProtegida) return Task.CompletedTask;
         AtualizarCheckpointMissoes();
-        AtualizarPoseLivreCheckpoint();
+        AtualizarPoseLivreCheckpoint("salvamento manual");
         if (dispositivo?.Atual == null)
             Status = "Ainda não há ponto seguro para salvar";
         return !preparado || semPosse || dispositivo?.Atual == null ? Task.CompletedTask : Persistir();
@@ -459,7 +471,7 @@ internal sealed partial class CheckpointJogo : MonoBehaviour
         if (encerrando)
             return false;
         AtualizarCheckpointMissoes();
-        AtualizarPoseLivreCheckpoint();
+        AtualizarPoseLivreCheckpoint("encerramento");
         encerrando = true;
         if (retomadaProtegida || dispositivo?.Atual == null)
             return true;

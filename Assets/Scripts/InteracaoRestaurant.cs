@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using UnityEngine;
 
-public sealed class InteracaoRestaurant : MonoBehaviour
+public sealed partial class InteracaoRestaurant : MonoBehaviour
 {
     internal enum Etapa { Levantar, Retornar, Comer }
     internal enum EstadoRefeicao { Oculta, Servida, Restante, Embalada }
@@ -46,6 +46,181 @@ public sealed class InteracaoRestaurant : MonoBehaviour
     private CanvasGroup grupoFadeGerado;
     private static InteracaoRestaurant transicao;
     internal static bool EmTransicaoRefeicao => transicao != null;
+
+    private static InteracaoRestaurant mesaDiagnosticada;
+    private float proximaAmostra;
+    private int amostrasRestantes;
+    private int chamadasRegistradas;
+    private bool falhaDiagnosticoRegistrada;
+    private string etapaDiagnostico;
+    private bool executouOlhar;
+    private Vector2 entradaOlhar;
+    private int visitaDiagnosticada;
+    private int quadroOlhar = -1;
+    private Vector3 cameraAposOlhar;
+    private Quaternion rotacaoAposOlhar;
+    private float deslocamentoEntreUpdates;
+    private float anguloEntreUpdates;
+
+    internal void DiagnosticarEtapaRefeicao(string acao)
+    {
+        if (!SessaoCenario.Atual.Permite("Restaurant") || SessaoCenario.Atual.Nivel is not ("A2" or "A1-A2"))
+            return;
+        if (mesaDiagnosticada != this || visitaDiagnosticada != SessaoCenario.Atual.Versao)
+        {
+            chamadasRegistradas = 0;
+            falhaDiagnosticoRegistrada = false;
+            quadroOlhar = -1;
+            deslocamentoEntreUpdates = 0f;
+            anguloEntreUpdates = 0f;
+        }
+        mesaDiagnosticada = this;
+        visitaDiagnosticada = SessaoCenario.Atual.Versao;
+        etapaDiagnostico = acao;
+        proximaAmostra = 0f;
+        amostrasRestantes = 4;
+        RegistrarEstadoRefeicao(acao);
+    }
+
+    internal static bool DiagnosticoCameraAtivo => mesaDiagnosticada != null
+        && SessaoCenario.Atual.Permite("Restaurant", mesaDiagnosticada.visitaDiagnosticada);
+
+    internal static void DiagnosticarChamadaCamera(string chamada, UnityEngine.Object origem = null)
+    {
+        var mesa = mesaDiagnosticada;
+        if (!DiagnosticoCameraAtivo)
+            return;
+        try
+        {
+            if (!mesa.isActiveAndEnabled || mesa.chamadasRegistradas >= 36)
+                return;
+            mesa.chamadasRegistradas++;
+            var chamador = new System.Diagnostics.StackFrame(2).GetMethod();
+            string nomeOrigem = origem != null ? origem.name : "ausente";
+            mesa.RegistrarEstadoRefeicao($"{chamada}; origem={nomeOrigem}; chamador={chamador?.DeclaringType?.Name}.{chamador?.Name}");
+        }
+        catch (Exception erro) { mesa.RegistrarFalhaDiagnostico(erro); }
+    }
+
+    internal static void DiagnosticarOlhar(FirstPlayerController controle, bool executou, Vector2 entrada,
+        float sensibilidade = 0f)
+    {
+        var mesa = mesaDiagnosticada;
+        if (!DiagnosticoCameraAtivo || controle == null)
+            return;
+        try
+        {
+            if (controle.transform != mesa.jogador || controle.playerCamera == null
+                || (mesa.quadroOlhar == Time.frameCount && !executou))
+                return;
+
+            if (!executou && !UnityEngine.XR.XRSettings.isDeviceActive)
+                entrada = new Vector2(Input.GetAxis("Mouse X"), Input.GetAxis("Mouse Y")) * sensibilidade;
+
+            var camera = controle.playerCamera;
+            if (mesa.quadroOlhar >= 0 && mesa.quadroOlhar != Time.frameCount)
+            {
+                mesa.deslocamentoEntreUpdates = Vector3.Distance(camera.position, mesa.cameraAposOlhar);
+                mesa.anguloEntreUpdates = Quaternion.Angle(camera.rotation, mesa.rotacaoAposOlhar);
+            }
+            mesa.quadroOlhar = Time.frameCount;
+            mesa.executouOlhar = executou;
+            mesa.entradaOlhar = entrada;
+            mesa.cameraAposOlhar = camera.position;
+            mesa.rotacaoAposOlhar = camera.rotation;
+        }
+        catch (Exception erro) { mesa.RegistrarFalhaDiagnostico(erro); }
+    }
+
+    private void LateUpdate()
+    {
+        if (mesaDiagnosticada != this || !DiagnosticoCameraAtivo)
+            return;
+        if (Time.unscaledTime < proximaAmostra)
+            return;
+        if (amostrasRestantes > 0)
+            amostrasRestantes--;
+        else if (Pendente != this || etapa != Etapa.Comer)
+            return;
+        proximaAmostra = Time.unscaledTime + (amostrasRestantes > 0 ? 0.75f : 5f);
+        RegistrarEstadoRefeicao($"amostra LateUpdate; fase={etapaDiagnostico}");
+    }
+
+    private void RegistrarFalhaDiagnostico(Exception erro)
+    {
+        if (falhaDiagnosticoRegistrada) return;
+        falhaDiagnosticoRegistrada = true;
+        try { Debug.LogWarning($"[Restaurant/Eat] amostra descartada: {erro.GetType().Name}: {erro.Message}", this); }
+        catch (Exception) { /* Diagnostics must stay isolated even when a log handler fails. */ }
+    }
+
+    private void RegistrarEstadoRefeicao(string acao)
+    {
+        try { ColetarEstadoRefeicao(acao); }
+        catch (Exception erro) { RegistrarFalhaDiagnostico(erro); }
+    }
+
+    private void ColetarEstadoRefeicao(string acao)
+    {
+        string Nome(UnityEngine.Object objeto) => objeto != null ? objeto.name : "ausente";
+        string Pose(Transform alvo) => alvo == null ? "ausente"
+            : $"{alvo.name}:p={alvo.position.ToString("F4")},r={alvo.eulerAngles.ToString("F2")}";
+        FirstPlayerController controle = jogador != null ? jogador.GetComponent<FirstPlayerController>() : null;
+        Transform camera = controle != null ? controle.playerCamera : null;
+        Camera principal = Camera.main;
+        Transform cameraRender = principal != null ? principal.transform : null;
+        Transform comida = refeicao != null ? refeicao.transform : null;
+        string localCamera = camera == null ? "ausente" :
+            $"pai={Nome(camera.parent)},local={camera.localPosition.ToString("F4")}/{camera.localEulerAngles.ToString("F2")},"
+            + $"assento={(assento == null ? "ausente" : assento.InverseTransformPoint(camera.position).ToString("F4"))}";
+        string modelos = comida == null ? "ausente" :
+            $"{Pose(comida)},pai={Nome(comida.parent)},ativo={refeicao.activeInHierarchy},"
+            + $"escala={comida.localScale.ToString("F4")}/{comida.lossyScale.ToString("F4")},"
+            + $"distCamera={(camera == null ? -1f : Vector3.Distance(camera.position, comida.position)):F4}";
+        int ativos = 0;
+        float distanciaColisor = float.PositiveInfinity;
+        foreach (var colisor in alvosRefeicao)
+        {
+            if (colisor == null || !colisor.enabled || !colisor.gameObject.activeInHierarchy) continue;
+            ativos++;
+            if (cameraRender != null)
+                distanciaColisor = Mathf.Min(distanciaColisor,
+                    Vector3.Distance(cameraRender.position, colisor.bounds.ClosestPoint(cameraRender.position)));
+        }
+        string delta = camera == null || quadroOlhar != Time.frameCount ? "sem Update neste quadro"
+            : $"deltaDepoisDoUpdate={Vector3.Distance(camera.position, cameraAposOlhar):F4}m/"
+              + $"{Quaternion.Angle(camera.rotation, rotacaoAposOlhar):F3}graus";
+        var modo = ModoJogoManager.Instance;
+        Debug.Log($"[Restaurant/Eat] nivel={SessaoCenario.Atual.Nivel}; visita={SessaoCenario.Atual.Versao}; quadro={Time.frameCount}; {acao}; "
+            + $"jogador={Pose(jogador)}; assento={Pose(assento)}; cameraControlada={Pose(camera)}; Camera.main={Pose(cameraRender)}; {localCamera}; "
+            + $"refeicao={modelos}; sentado={sentado}; controllerAtivo={(controle != null ? (bool?)controle.isActiveAndEnabled : null)}; deslocamento={(controle != null ? (bool?)controle.ControleAtivo : null)}; "
+            + $"olharSemMover={(controle != null ? (bool?)controle.OlharSemMoverDiagnostico : null)}; uiMode={(modo != null ? (bool?)modo.uiMode : null)}; login={(modo != null ? (bool?)modo.EnquadramentoLoginAtivo : null)}; "
+            + $"RV={UnityEngine.XR.XRSettings.isDeviceActive}; cursor={Cursor.lockState}/{Cursor.visible}; foco={Application.isFocused}; "
+            + $"dialogo={GameProgress.EstaEmDialogo}; fade={EmTransicaoRefeicao}; suspensaoConfig={BotaoConfiguracoes.DialogoSuspenso}; "
+            + $"Eat={Pendente == this && etapa == Etapa.Comer}; confirmado={confirmado}; colisores={ativos}/{alvosRefeicao.Count}; "
+            + $"distBoundsColisorAteCameraPrincipal={distanciaColisor:F4}; "
+            + $"prato={(prato != null ? prato.enabled.ToString() : "ausente")}; UpdateQuadro={quadroOlhar}; olharExecutado={executouOlhar}; "
+            + $"inputOlhar={entradaOlhar.ToString("F4")}; {delta}; "
+            + $"deltaEntreUpdates={deslocamentoEntreUpdates:F4}m/{anguloEntreUpdates:F3}graus", this);
+    }
+
+    private void RegistrarComponentesCamera()
+    {
+        try
+        {
+            var controle = jogador != null ? jogador.GetComponent<FirstPlayerController>() : null;
+            var camera = controle != null ? controle.playerCamera : null;
+            if (camera == null) return;
+
+            var componentes = new List<string>();
+            foreach (var componente in camera.GetComponentsInParent<Behaviour>(true))
+                if (componente != null)
+                    componentes.Add($"{componente.gameObject.name}/{componente.GetType().Name}={componente.isActiveAndEnabled}");
+            Debug.Log($"[Restaurant/Eat] nivel={SessaoCenario.Atual.Nivel}; componentes da camera e dos pais: "
+                + string.Join(", ", componentes), this);
+        }
+        catch (Exception erro) { RegistrarFalhaDiagnostico(erro); }
+    }
 
     private void Awake()
     {
@@ -192,6 +367,8 @@ public sealed class InteracaoRestaurant : MonoBehaviour
             Debug.LogWarning("Restaurant: adicione TakeawayBox como filho de RestaurantMeal na refeição vinculada à mesa.", this);
         }
         refeicao.SetActive(servida || restante || (embalada && caixaViagem != null));
+        if (mesaDiagnosticada == this && servida)
+            DiagnosticarEtapaRefeicao("ApresentarRefeicao.Servida concluido");
     }
 
     private static void Ativar(Transform item, bool ativo)
@@ -255,6 +432,7 @@ public sealed class InteracaoRestaurant : MonoBehaviour
     {
         if (jogador == null || !jogador.TryGetComponent<FirstPlayerController>(out var controle)) return;
         controle.PermitirOlharSemMover(sentado && livre);
+        DiagnosticarChamadaCamera($"DefinirOlharSentado({livre})");
         if (sentado && livre && !UnityEngine.XR.XRSettings.isDeviceActive)
         {
             var modo = ModoJogoManager.Instance;
@@ -283,6 +461,11 @@ public sealed class InteracaoRestaurant : MonoBehaviour
         quadroLiberado = Time.frameCount;
         visitaEtapa = SessaoCenario.Atual.Versao;
         Pendente = this;
+        if (proxima == Etapa.Comer && mesaDiagnosticada == this)
+        {
+            DiagnosticarEtapaRefeicao("Eat aguardando input");
+            RegistrarComponentesCamera();
+        }
         try
         {
             while (!confirmado)
@@ -294,6 +477,14 @@ public sealed class InteracaoRestaurant : MonoBehaviour
         }
         finally
         {
+#if UNITY_EDITOR
+            if (proxima == Etapa.Comer) EncerrarDiagnosticoRenderEat();
+#endif
+            if (proxima == Etapa.Comer && mesaDiagnosticada == this)
+            {
+                RegistrarEstadoRefeicao("Eat encerrado");
+                mesaDiagnosticada = null;
+            }
             if (Pendente == this)
                 Pendente = null;
             alvo = null;
@@ -344,7 +535,15 @@ public sealed class InteracaoRestaurant : MonoBehaviour
             confirmado = true;
     }
 
-    private void OnDisable() => RestaurarVistaDesktopDoAssento();
+    private void OnDisable()
+    {
+#if UNITY_EDITOR
+        EncerrarDiagnosticoRenderEat();
+#endif
+        if (mesaDiagnosticada == this)
+            mesaDiagnosticada = null;
+        RestaurarVistaDesktopDoAssento();
+    }
 
     private void CentralizarVistaDesktopNoAssento()
     {
@@ -358,6 +557,7 @@ public sealed class InteracaoRestaurant : MonoBehaviour
         // Keep the authored seat elevation and the desktop eye height. Center the eyes
         // over the anchor so yaw cannot sweep the camera forward into the table.
         cameraDoAssento.localPosition = Vector3.up * posicaoCameraAntesDoAssento.y;
+        DiagnosticarChamadaCamera("CentralizarVistaDesktopNoAssento");
     }
 
     private void RestaurarVistaDesktopDoAssento()
@@ -366,10 +566,14 @@ public sealed class InteracaoRestaurant : MonoBehaviour
             !UnityEngine.XR.XRSettings.isDeviceActive)
             cameraDoAssento.localPosition = posicaoCameraAntesDoAssento;
         cameraDoAssento = null;
+        DiagnosticarChamadaCamera("RestaurarVistaDesktopDoAssento");
     }
 
     internal void Encerrar()
     {
+#if UNITY_EDITOR
+        EncerrarDiagnosticoRenderEat();
+#endif
         RestaurarVistaDesktopDoAssento();
         sentado = false;
         DefinirOlharSentado(false);
@@ -478,6 +682,7 @@ public sealed class InteracaoRestaurant : MonoBehaviour
 
     private void MoverJogador(Transform destino, bool orientar = false)
     {
+        DiagnosticarChamadaCamera($"MoverJogador orientar={orientar}", destino);
         if (jogador == null || destino == null)
             throw new InvalidOperationException("Configure o jogador, o assento e a posição em pé no Restaurant.");
 

@@ -26,7 +26,7 @@ public class RaioCentralInteracao : MonoBehaviour
     private string textoAvisoOriginal;
     private bool avisoEatAtivo;
     private bool avisoTalkAtivo;
-    private readonly Dictionary<InteracaoNPC, DestacarObjeto> destaquesNpcRV = new();
+    private readonly Dictionary<InteracaoNPC, DestacarObjeto> destaquesNpc = new();
 
     private readonly System.Collections.Generic.List<GameObject> cestasRecolhidas =
         new System.Collections.Generic.List<GameObject>();
@@ -93,9 +93,9 @@ public class RaioCentralInteracao : MonoBehaviour
         modalAvisoMouse.SetActive(mostrar);
     }
 
-    private DestacarObjeto DestaqueNpcRV(InteracaoNPC npc)
+    private DestacarObjeto PrepararDestaqueNpc(InteracaoNPC npc)
     {
-        if (destaquesNpcRV.TryGetValue(npc, out var destaque)) return destaque;
+        if (destaquesNpc.TryGetValue(npc, out var destaque)) return destaque;
         destaque = npc.GetComponent<DestacarObjeto>();
         if (destaque == null) destaque = npc.gameObject.AddComponent<DestacarObjeto>();
         foreach (var malha in npc.GetComponentsInChildren<SkinnedMeshRenderer>())
@@ -105,7 +105,7 @@ public class RaioCentralInteracao : MonoBehaviour
             contorno.OutlineColor = Color.yellow;
         }
         destaque.RecarregarContornos();
-        destaquesNpcRV[npc] = destaque;
+        destaquesNpc[npc] = destaque;
         return destaque;
     }
 
@@ -308,8 +308,8 @@ public class RaioCentralInteracao : MonoBehaviour
                     h = null;
                     npc = null;
                 }
-                else if (ModoVR)
-                    h = DestaqueNpcRV(npc);
+                else if (ModoVR || npc is VisitorCenterNPC)
+                    h = PrepararDestaqueNpc(npc);
             }
             else if (h != null && sessao.Permite("Market") && AlvoMarket(obj))
             {

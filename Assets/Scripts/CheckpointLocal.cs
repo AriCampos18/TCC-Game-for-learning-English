@@ -50,6 +50,29 @@ internal sealed class CheckpointLocal
         caminho = Path.Combine(raiz, "checkpoints-v1", Hash(ambiente), $"{conta}.json");
     }
 
+#if UNITY_EDITOR
+    internal void LimparContaDeTeste()
+    {
+        lock (Acesso)
+        {
+            string pasta = Path.GetDirectoryName(caminho);
+            if (!Directory.Exists(pasta)) return;
+            using var trava = new FileStream(caminho + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            File.Delete(caminho);
+            File.Delete(caminho + ".bak");
+            string nome = Path.GetFileName(caminho);
+            foreach (string arquivo in Directory.EnumerateFiles(pasta, nome + ".*"))
+            {
+                string sufixo = Path.GetFileName(arquivo).Substring(nome.Length);
+                if (sufixo.StartsWith(".conflict-", StringComparison.Ordinal)
+                    || sufixo.EndsWith(".tmp", StringComparison.Ordinal))
+                    File.Delete(arquivo);
+            }
+            UltimasGravacoes[caminho] = ProximaSequencia();
+        }
+    }
+#endif
+
     internal CheckpointDispositivo Ler() => Ler(caminho) ?? Ler(caminho + ".bak");
 
     private CheckpointDispositivo Ler(string arquivo)

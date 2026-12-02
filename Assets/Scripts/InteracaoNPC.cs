@@ -292,6 +292,7 @@ public class InteracaoNPC : MonoBehaviour
                 if (avisoAvanco != null)
                     avisoAvanco.gameObject.SetActive(true);
                 DefinirCursorDesktop(true);
+                InteracaoRestaurant.DiagnosticarChamadaCamera("AguardarAvancoDialogo", this);
                 await Task.Yield();
                 ValidarVisita(visita);
                 await (avancar == null ? AguardarAvancoDialogo() : avancar());
@@ -518,6 +519,7 @@ public class InteracaoNPC : MonoBehaviour
         if (ModoVR || movimentoPlayer == null || movimentoPlayer.playerCamera == null)
             return;
 
+        InteracaoRestaurant.DiagnosticarChamadaCamera("FocarNPCNoDesktop", this);
         Vector3 alvo = ObterPontoDeFoco();
 
         Vector3 direcao = alvo - movimentoPlayer.transform.position;
@@ -593,6 +595,7 @@ public class InteracaoNPC : MonoBehaviour
         if (tipo == TipoExercicio.Associacao || movimentoPlayer == null || playerCamera == null)
             return;
 
+        InteracaoRestaurant.DiagnosticarChamadaCamera($"EntrarModoExercicio tipo={tipo}", this);
         Transform cam = playerCamera;
 
         npcPosicaoOriginal = transform.position;
@@ -656,6 +659,7 @@ public class InteracaoNPC : MonoBehaviour
         if (tipo == TipoExercicio.Associacao || movimentoPlayer == null)
             return;
 
+        InteracaoRestaurant.DiagnosticarChamadaCamera($"SairModoExercicio tipo={tipo}", this);
         Transform cam = playerCamera;
 
         Vector3 npcInicio = transform.position;

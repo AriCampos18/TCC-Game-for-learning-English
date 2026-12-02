@@ -1043,8 +1043,10 @@ public class RestaurantWaiterNPC : InteracaoNPC, IRoteiroNpcCheckpoint
     private const string GarcomNoBalcao = "waiter.counter";
     private const string GarcomNaMesa = "waiter.table";
     private const string PedidoPronto = "waiter.meal_ready";
+    private const string EmbalagemPronta = "waiter.takeaway_ready";
     private const string GarcomAguardandoConsumo = "waiter.meal_counter";
     private const float DuracaoPreparoPedido = 5f;
+    private const float DuracaoPreparoEmbalagem = 4f;
     private int ultimaVisita;
     private int VisitaAtual => MissionManager.Instance?.VisitaRestaurant ?? 0;
 
@@ -1524,7 +1526,7 @@ public class RestaurantWaiterNPC : InteracaoNPC, IRoteiroNpcCheckpoint
                 "Here is your hamburger and orange juice",
                 "Is everything okay with your meal?",
                 "Of course. I'll bring it right away.",
-                "Sure. Your bill is $43. WWould you like to pay by card or cash?",
+                "Sure. Your bill is $43. Would you like to pay by card or cash?",
                 "Thank you. I hope you enjoyed your meal. Come back soon!"
             };
 
@@ -2317,6 +2319,10 @@ else if (nivelAtual == "A2-B1")
         }
 
         var mesa = mesaAtual;
+#if UNITY_EDITOR
+        mesa.IniciarDiagnosticoRenderEat();
+#endif
+        mesa.DiagnosticarEtapaRefeicao("Comer: antes de exibir a refeicao");
         mesa.ApresentarRefeicao(InteracaoRestaurant.EstadoRefeicao.Servida);
         using var cancelamento = new System.Threading.CancellationTokenSource();
         bool consumoIniciado = false;
@@ -2385,7 +2391,7 @@ else if (nivelAtual == "A2-B1")
         var cursor = roteiro.Validar(visita);
         if (cursor.Situacao.Length < 3 || cursor.Situacao.Length > 4
             || (cursor.Situacao.Length == 4 && paradaSalva != GarcomNoBalcao && paradaSalva != GarcomNaMesa
-                && paradaSalva != PedidoPronto && paradaSalva != GarcomAguardandoConsumo)
+                && paradaSalva != PedidoPronto && paradaSalva != EmbalagemPronta && paradaSalva != GarcomAguardandoConsumo)
             || (cursor.Situacao[2] != "table.seated" && cursor.Situacao[2] != "table.standing"))
             throw new System.IO.InvalidDataException("Estado da mesa inválido.");
         string etapa = (string)visita["safe_steps"][1];
@@ -2413,6 +2419,8 @@ else if (nivelAtual == "A2-B1")
             TravarControlePlayer();
             try
             {
+                if (etapa == "action.table.meal" || (nivelAtual == "A2" && etapa == "line.restaurant_waiter_npc.5"))
+                    mesa.DiagnosticarEtapaRefeicao($"checkpoint: etapa={etapa}, indice={cursor.Indice}, parada={paradaSalva}");
                 mesa.RetomarPosicao(cursor.Situacao[2] == "table.seated");
                 cameraLivreNaMesa = true;
                 await roteiro.Executar(cursor.Indice);
@@ -2507,7 +2515,8 @@ else if (nivelAtual == "A2-B1")
             return marcoParada == null ? new[] { saudacao, mesa, posicao }
                 : new[] { saudacao, mesa, posicao, marcoParada };
         });
-        void Fala(int indice) => roteiro.Fala(dialogoAtual[indice], () => PlayAudioETexto(indice));
+        void Fala(int indice, string textoIdentidade = null) =>
+            roteiro.Fala(dialogoAtual[indice], () => PlayAudioETexto(indice), textoIdentidade: textoIdentidade);
         void Exercicio(string ponto, int ordem, ExercicioBase fallback) =>
             roteiro.Exercicio(ponto, ordem, () => AbrirExercicioDoPonto(ponto, ordem, fallback), modelo: fallback);
         int saidaCliente = -1, retornoCliente = -1;
@@ -2581,7 +2590,8 @@ else if (nivelAtual == "A2-B1")
                 Exercicio("takeaway", 1, exerciciosCompletarFrase[0]);
                 Embalagem(6);
                 Exercicio("bill_request", 1, exerciciosCompletarFrase[1]);
-                Fala(7);
+                // Keep the legacy checkpoint cursor for the corrected line.
+                Fala(7, textoIdentidade: "Sure. Your bill is $43. WWould you like to pay by card or cash?");
                 Exercicio("payment", 1, exerciciosAlternativas[1]);
                 Fala(8);
                 Exercicio("restaurant_vocabulary", 1, exerciciosAssociacao[0]);
@@ -2670,13 +2680,18 @@ else if (nivelAtual == "A2-B1")
 
             bool duranteCliente = saidaCliente >= 0 && indice > saidaCliente && indice <= retornoCliente;
             bool preparandoPedido = indice == viagemEntrega;
+            if (preparandoPedido || indice == entrega)
+                mesaAtual?.DiagnosticarEtapaRefeicao(
+                    $"AntesDaEtapa indice={indice}, viagemEntrega={viagemEntrega}, Eat={entrega}, retomando={retomando}, parada={marcoParada}");
             bool depoisDoCliente = retornoCliente >= 0 && preparandoPedido;
-            bool vaiAoBalcao = preparandoPedido || indice == viagemEmbalagem;
-            bool vaiAMesa = indice == 0 || indice == viagemEntrega || indice == viagemEmbalagem;
+            bool preparandoEmbalagem = indice == viagemEmbalagem;
+            bool vaiAoBalcao = preparandoPedido || preparandoEmbalagem;
+            bool vaiAMesa = indice == 0 || vaiAoBalcao;
+            string marcoPronto = preparandoPedido ? PedidoPronto : EmbalagemPronta;
             if (retomando)
             {
                 if (!vaiAMesa && indice != entrega) marcoParada = null;
-                bool noBalcao = marcoParada == GarcomNoBalcao || marcoParada == PedidoPronto
+                bool noBalcao = marcoParada == GarcomNoBalcao || marcoParada == PedidoPronto || marcoParada == EmbalagemPronta
                     || marcoParada == GarcomAguardandoConsumo || (marcoParada != GarcomNaMesa
                     && (indice == 0 || duranteCliente || depoisDoCliente));
                 RestaurarParada(noBalcao ? pontoBalcao : pontoMesa);
@@ -2693,21 +2708,22 @@ else if (nivelAtual == "A2-B1")
                 if (vaiAMesa && marcoParada != GarcomNaMesa && marcoParada != GarcomAguardandoConsumo)
                 {
                     LiberarOlharNaMesa(mostrarMira: false);
-                    if (vaiAoBalcao && marcoParada != GarcomNoBalcao && marcoParada != PedidoPronto)
+                    if (vaiAoBalcao && marcoParada != GarcomNoBalcao && marcoParada != marcoPronto)
                     {
                         await IrAte(pontoBalcao, visita);
                         marcoParada = GarcomNoBalcao;
                         roteiro.AtualizarCursor();
                     }
-                    if (preparandoPedido && marcoParada != PedidoPronto)
+                    if (vaiAoBalcao && marcoParada != marcoPronto)
                     {
-                        float fimPreparo = Time.time + DuracaoPreparoPedido;
+                        float duracaoPreparo = preparandoPedido ? DuracaoPreparoPedido : DuracaoPreparoEmbalagem;
+                        float fimPreparo = Time.time + duracaoPreparo;
                         while (Time.time < fimPreparo)
                         {
                             await Awaitable.NextFrameAsync();
                             ValidarVisita(visita);
                         }
-                        marcoParada = PedidoPronto;
+                        marcoParada = marcoPronto;
                         roteiro.AtualizarCursor();
                     }
                     await IrAte(pontoMesa, visita);
@@ -2718,11 +2734,15 @@ else if (nivelAtual == "A2-B1")
                     OrientarNaParada(pontoMesa);
 
                 if (indice == entrega) LiberarOlharNaMesa();
+                // A2 announces delivery after the trip. Keep the seated view free;
+                // Comer reveals the meal and enables its interaction together.
+                else if (preparandoPedido)
+                {
+                    mesaAtual?.DiagnosticarEtapaRefeicao("fala de entrega: ramo sem reenquadramento");
+                    LiberarOlharNaMesa(mostrarMira: false);
+                }
                 else EnquadrarAtendimento();
             }
-
-            if (indice == viagemEntrega && indice != entrega && mesaAtual != null && !RefeicaoConcluida())
-                mesaAtual.ApresentarRefeicao(InteracaoRestaurant.EstadoRefeicao.Servida);
             if (indice == viagemEmbalagem && mesaAtual != null)
                 mesaAtual.ApresentarRefeicao(InteracaoRestaurant.EstadoRefeicao.Embalada);
         };

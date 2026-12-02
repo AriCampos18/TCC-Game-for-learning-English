@@ -183,6 +183,7 @@ public class FirstPlayerController : MonoBehaviour
     private bool controleAtivo = true;
     internal bool ControleAtivo => controleAtivo;
     private bool olharSemMover;
+    internal bool OlharSemMoverDiagnostico => olharSemMover;
 
     internal void PermitirOlharSemMover(bool permitir)
     {
@@ -204,6 +205,7 @@ public class FirstPlayerController : MonoBehaviour
         bool modoInterface = modoJogo != null && modoJogo.uiMode;
         bool enquadramentoLogin = modoJogo != null && modoJogo.EnquadramentoLoginAtivo;
         bool transicaoRefeicao = InteracaoRestaurant.EmTransicaoRefeicao;
+        InteracaoRestaurant.DiagnosticarOlhar(this, false, Vector2.zero, mouseSensitivity);
         if (transicaoRefeicao || !controleAtivo || modoInterface || enquadramentoLogin)
         {
             PararMovimentoVisual();
@@ -254,6 +256,7 @@ public class FirstPlayerController : MonoBehaviour
 
         if (playerCamera != null)
             playerCamera.localRotation = Quaternion.Euler(cameraRotationX, 0f, 0f);
+        InteracaoRestaurant.DiagnosticarOlhar(this, true, new Vector2(mouseX, mouseY));
     }
 
     private void AtualizarModoVR()
@@ -333,6 +336,7 @@ public class FirstPlayerController : MonoBehaviour
             ModoJogoManager.Instance.uiMode = false;
 
         AtualizarCursor();
+        InteracaoRestaurant.DiagnosticarChamadaCamera("AtivarControle");
         Debug.Log("Controle ativado.");
     }
 
@@ -341,6 +345,7 @@ public class FirstPlayerController : MonoBehaviour
         controleAtivo = false;
         PararMovimentoVisual();
         AtualizarCursor();
+        InteracaoRestaurant.DiagnosticarChamadaCamera("DesativarControle");
     }
 
     private void AtualizarCursor()

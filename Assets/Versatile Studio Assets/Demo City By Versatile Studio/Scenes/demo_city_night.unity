@@ -8641,7 +8641,7 @@ RectTransform:
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
   m_AnchoredPosition: {x: -99.99955, y: 24.999996}
-  m_SizeDelta: {x: 0, y: 0}
+  m_SizeDelta: {x: 230, y: 46.35}
   m_Pivot: {x: 0, y: 1}
 --- !u!114 &59497593
 MonoBehaviour:
@@ -11503,6 +11503,7 @@ MonoBehaviour:
   spacingX: 8
   spacingY: 6
   centralizarLinhas: 1
+  preservarLarguraDosItens: 0
   limitarAlturaAoRetangulo: 1
 --- !u!1 &79577645 stripped
 GameObject:
@@ -21209,6 +21210,7 @@ MonoBehaviour:
   pontoClothingStore: {fileID: 373202307}
   modalFinalManager: {fileID: 1228883876}
   modalSelecaoCenario: {fileID: 140530638}
+  usarRoteiroVersionadoPiloto: 1
 --- !u!114 &140530643
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -25768,10 +25770,10 @@ RectTransform:
   m_Children: []
   m_Father: {fileID: 59497592}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0, y: 0}
-  m_AnchorMax: {x: 0, y: 0}
-  m_AnchoredPosition: {x: 0, y: 0}
-  m_SizeDelta: {x: 0, y: 0}
+  m_AnchorMin: {x: 0, y: 1}
+  m_AnchorMax: {x: 0, y: 1}
+  m_AnchoredPosition: {x: 115, y: -23.175}
+  m_SizeDelta: {x: 200, y: 22.35}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &167846029
 MonoBehaviour:
@@ -71392,6 +71394,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::VRVirtualKeyboard
   keyboardPanel: {fileID: 449130055}
   allowedFields: []
+  distanciaRV: 0.4
+  deslocamentoVerticalRV: -0.1
+  inclinacaoRV: 42
 --- !u!114 &449130058
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -103398,6 +103403,7 @@ MonoBehaviour:
   spacingX: 8
   spacingY: 6
   centralizarLinhas: 1
+  preservarLarguraDosItens: 0
   limitarAlturaAoRetangulo: 1
 --- !u!1001 &654357143
 PrefabInstance:
@@ -128284,6 +128290,7 @@ MonoBehaviour:
   spacingX: 8
   spacingY: 6
   centralizarLinhas: 1
+  preservarLarguraDosItens: 0
   limitarAlturaAoRetangulo: 1
 --- !u!114 &813379835
 MonoBehaviour:
@@ -133176,7 +133183,6 @@ MonoBehaviour:
   modalExercicio: {fileID: 2147146687}
   modalLegenda: {fileID: 761161819}
   textoPularDialogo: {fileID: 1407729888}
-  idNpcParaVoz: airportInfo
   pontoChegadaPortao12: {fileID: 0}
   pontoChegadaPortao18: {fileID: 0}
   pontoChegadaPortao24: {fileID: 0}
@@ -254126,6 +254132,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: c10b8e44060c4f5986cf74f318cb41ce, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ModalGerenciarExercicios
+  botaoAnalisarRascunho: {fileID: 0}
   itemFala: {fileID: 8577647475848589784, guid: a5ff5ed7c9ac78546aafc9d38c677bf3, type: 3}
   itemExercicio: {fileID: 1820807281526462406, guid: 7e4c459d102f8f54b983278b734a9c27, type: 3}
   itemMarco: {fileID: 6021182763644271470, guid: 4cd6d8d6f22a8ec428270121c2bbb0eb, type: 3}
@@ -257991,7 +257998,6 @@ MonoBehaviour:
   modalExercicio: {fileID: 2147146687}
   modalLegenda: {fileID: 761161819}
   textoPularDialogo: {fileID: 1407729888}
-  idNpcParaVoz: waiter
 --- !u!65 &1648394044
 BoxCollider:
   m_ObjectHideFlags: 0
@@ -301345,6 +301351,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: c10b8e44060c4f5986cf74f318cb41ce, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ModalGerenciarExercicios
+  botaoAnalisarRascunho: {fileID: 0}
   itemFala: {fileID: 8577647475848589784, guid: a5ff5ed7c9ac78546aafc9d38c677bf3, type: 3}
   itemExercicio: {fileID: 1820807281526462406, guid: 7e4c459d102f8f54b983278b734a9c27, type: 3}
   itemMarco: {fileID: 6021182763644271470, guid: 4cd6d8d6f22a8ec428270121c2bbb0eb, type: 3}
@@ -322477,7 +322484,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 2774220344278030320, guid: 7c37a525e1501fe4ca7d89bf6bfa5838, type: 3}
       propertyPath: m_LocalPosition.y
-      value: 47.492
+      value: 47.522
       objectReference: {fileID: 0}
     - target: {fileID: 2774220344278030320, guid: 7c37a525e1501fe4ca7d89bf6bfa5838, type: 3}
       propertyPath: m_LocalPosition.z
@@ -322565,7 +322572,6 @@ MonoBehaviour:
   modalLegenda: {fileID: 761161819}
   textoPularDialogo: {fileID: 1407729888}
   garcom: {fileID: 1648394043}
-  idNpcParaVoz: recepcionistHotel
 --- !u!114 &2061044963
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -464510,9 +464516,9 @@ RectTransform:
   m_Children: []
   m_Father: {fileID: 2034429000066312080}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0, y: 0}
-  m_AnchorMax: {x: 0, y: 0}
-  m_AnchoredPosition: {x: 0, y: 0}
+  m_AnchorMin: {x: 0, y: 1}
+  m_AnchorMax: {x: 0, y: 1}
+  m_AnchoredPosition: {x: 300, y: -40}
   m_SizeDelta: {x: 200, y: 50}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!1 &3669738565013661736
@@ -557568,9 +557574,9 @@ RectTransform:
   m_Children: []
   m_Father: {fileID: 2034429000066312080}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0, y: 0}
-  m_AnchorMax: {x: 0, y: 0}
-  m_AnchoredPosition: {x: 0, y: 0}
+  m_AnchorMin: {x: 0, y: 1}
+  m_AnchorMax: {x: 0, y: 1}
+  m_AnchoredPosition: {x: 100, y: -40}
   m_SizeDelta: {x: 200, y: 50}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!33 &6446732743176518396
@@ -639188,6 +639194,7 @@ MonoBehaviour:
   spacingX: 8
   spacingY: 6
   centralizarLinhas: 1
+  preservarLarguraDosItens: 0
   limitarAlturaAoRetangulo: 1
 --- !u!23 &8881102286294237940
 MeshRenderer:

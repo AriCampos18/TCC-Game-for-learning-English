@@ -481,15 +481,29 @@ internal sealed partial class CheckpointJogo
     internal async Task PrepararRoteiroInicial(int visita)
     {
         var sessao = SessaoCenario.Atual;
-        if (!sessao.Corresponde(visita) || sessao.Nome != "Visitor Center" || sessao.Nivel != "A1")
+        if (!sessao.Corresponde(visita))
             return;
+        if (sessao.Nome != "Visitor Center" || sessao.Nivel != "A1")
+        {
+            Debug.Log($"[Checkpoint] {sessao.Nome}/{sessao.Nivel}: roteiro legado, cen?rio ou n?vel fora do piloto.", this);
+            return;
+        }
         JObject resposta;
         try { resposta = await api.RoteiroInicial(SessaoCenario.Id(sessao.Nome), sessao.Nivel, vida.Token); }
-        catch (CheckpointApiException erro) when (erro.Status == 404) { return; }
+        catch (CheckpointApiException erro) when (erro.Status == 404)
+        {
+            Debug.Log("[Checkpoint] Visitor Center/A1: roteiro legado, nenhuma vers?o publicada retornada (404).", this);
+            return;
+        }
         ValidarConta();
         if (!sessao.Corresponde(visita)) return;
         if (resposta["runtime"] is JObject dados)
+        {
             sessao.FixarRoteiro(visita, new RoteiroVersionado(dados, sessao.Nome, sessao.Nivel));
+            Debug.Log($"[Checkpoint] Visitor Center/A1: script_version_id={sessao.Roteiro?.Id} vinculado ? nova visita.", this);
+        }
+        else
+            Debug.LogWarning("[Checkpoint] Visitor Center/A1: roteiro legado, resposta sem se??o runtime.", this);
     }
 
     internal void Entrada(string cenario)
@@ -619,11 +633,16 @@ internal sealed partial class CheckpointJogo
             (passo is VisitorAguardandoParque or AirportAguardandoPortao or HomeAguardandoSaida
                 or CollegeAguardandoSecretaria or CollegeAguardandoDocumento));
 
-    private static JObject PoseLivre(ModalSelecaoCenario selecao, string cenario)
+    private static JObject PoseLivre(ModalSelecaoCenario selecao, string cenario, Action<string> diagnostico = null)
     {
-        if (selecao == null || !selecao.CapturarPoseSegura(out var p, out float yaw, out float pitch))
+        if (selecao == null)
+        {
+            diagnostico?.Invoke("sele??o de cen?rio indispon?vel");
             return null;
-        if (!PoseDentroDoCenario(selecao, cenario, p)) return null;
+        }
+        if (!selecao.CapturarPoseSegura(out var p, out float yaw, out float pitch, diagnostico))
+            return null;
+        if (!PoseDentroDoCenario(selecao, cenario, p, diagnostico)) return null;
         return new JObject
         {
             ["anchor_key"] = PerfilRevisao(cenario).Prefixo + ".free",
@@ -632,23 +651,63 @@ internal sealed partial class CheckpointJogo
         };
     }
 
-    private static bool PoseDentroDoCenario(ModalSelecaoCenario selecao, string cenario, Vector3 posicao)
+    private static bool PoseDentroDoCenario(ModalSelecaoCenario selecao, string cenario, Vector3 posicao,
+        Action<string> diagnostico)
     {
+        const float raioEntrada = 250f;
+        const float margemTrajetoParque = 125f;
         var entrada = selecao.ObterPontoDestino(cenario);
-        return entrada != null && (posicao - entrada.position).sqrMagnitude <= 250f * 250f;
+        if (entrada == null)
+        {
+            diagnostico?.Invoke("entrada do cen?rio indispon?vel");
+            return false;
+        }
+
+        Vector3 desdeEntrada = posicao - entrada.position;
+        if (desdeEntrada.sqrMagnitude <= raioEntrada * raioEntrada) return true;
+
+        // A caminhada at? o parque atravessa a cidade. A margem acomoda desvios pelas ruas.
+        if (cenario == MissoesVisitorCenter.Cenario
+            && FindAnyObjectByType<VisitorCenterNPC>() is { pontoChegadaCityPark: var parque } && parque != null)
+        {
+            Vector3 trajeto = parque.position - entrada.position;
+            float comprimentoQuadrado = trajeto.sqrMagnitude;
+            if (comprimentoQuadrado > 0f)
+            {
+                float proporcao = Mathf.Clamp01(Vector3.Dot(desdeEntrada, trajeto) / comprimentoQuadrado);
+                float desvioQuadrado = (desdeEntrada - trajeto * proporcao).sqrMagnitude;
+                if (desvioQuadrado <= margemTrajetoParque * margemTrajetoParque) return true;
+                diagnostico?.Invoke($"fora da ?rea da entrada ({desdeEntrada.magnitude:F1} m) e do trajeto at? o parque ({Mathf.Sqrt(desvioQuadrado):F1} m)");
+                return false;
+            }
+        }
+
+        diagnostico?.Invoke($"dist?ncia da entrada acima de {raioEntrada:F0} m ({desdeEntrada.magnitude:F1} m)"
+            + (cenario == MissoesVisitorCenter.Cenario ? "; refer?ncia do trajeto indispon?vel" : ""));
+        return false;
     }
 
-    private void AtualizarPoseLivreCheckpoint()
+    private void AtualizarPoseLivreCheckpoint(string origem)
     {
-        if (!PodeSalvarManual || pendenteRejeitado || !SessaoCenario.Atual.EmJogo) return;
-        var atual = dispositivo.Atual;
+        var atual = dispositivo?.Atual;
+        var log = DiagnosticoPoseVisitor(origem, atual, dispositivo?.Revisao);
+        if (!PodeSalvarManual || pendenteRejeitado || !SessaoCenario.Atual.EmJogo)
+        {
+            log?.Invoke($"recaptura bloqueada: pode salvar={PodeSalvarManual}; pendente rejeitado={pendenteRejeitado}; em jogo={SessaoCenario.Atual.EmJogo}");
+            return;
+        }
         var visita = atual["visit"];
         string cenario = SessaoCenario.Atual.Nome;
         if ((string)visita?["visit_id"] != VisitaId || NomeCenario((int?)visita?["scenario_id"] ?? 0) != cenario
             || !AceitaPoseLivre((string)atual["phase"], (string)visita?["step_key"]))
+        {
+            log?.Invoke("recaptura descartada: visita, cen?rio ou marco atual divergente");
             return;
+        }
         var selecao = FindAnyObjectByType<ModalSelecaoCenario>(FindObjectsInactive.Include);
-        var pose = PoseLivre(selecao, cenario);
+        log?.Invoke($"pose anterior={ResumoPose(atual["pose"])}; vers?o vinculada={SessaoCenario.Atual.Roteiro?.Id}");
+        var pose = PoseLivre(selecao, cenario, log);
+        log?.Invoke($"pose escolhida={ResumoPose(pose ?? atual["pose"])}; captura aceita={pose != null}");
         if (pose == null || JToken.DeepEquals(atual["pose"], pose)) return;
 
         var atualizado = (JObject)atual.DeepClone();
@@ -858,7 +917,9 @@ internal sealed partial class CheckpointJogo
             bool mesmoMarco = (string)anterior?["visit"]?["visit_id"] == VisitaId
                 && (string)anterior?["visit"]?["step_key"] == passo
                 && (string)poseAnterior?["anchor_key"] == perfil.Prefixo + ".free";
-            pose = PoseLivre(selecao, cenario) ?? (mesmoMarco ? poseAnterior : pose);
+            var log = DiagnosticoPoseVisitor("captura de marco", fase, visita, dispositivo?.Revisao);
+            pose = PoseLivre(selecao, cenario, log) ?? (mesmoMarco ? poseAnterior : pose);
+            log?.Invoke($"pose escolhida={ResumoPose(pose)}; vers?o vinculada={contexto.Roteiro?.Id}");
         }
         Capturar(fase, visita, pose);
     }
@@ -866,11 +927,15 @@ internal sealed partial class CheckpointJogo
     private bool retomandoRevisao;
     private TaskCompletionSource<bool> aberturaRevisao;
     private int visitaAberturaRevisao;
+    private Action diagnosticoAberturaRevisao;
 
     internal void ConfirmarAberturaRevisao(int visita)
     {
         if (visita == visitaAberturaRevisao)
+        {
+            diagnosticoAberturaRevisao?.Invoke();
             aberturaRevisao?.TrySetResult(true);
+        }
     }
 
     internal async Task ContinuarMarcoDepoisDoLogin()
@@ -928,6 +993,7 @@ internal sealed partial class CheckpointJogo
         finally
         {
             aberturaRevisao = null;
+            diagnosticoAberturaRevisao = null;
         }
     }
 
@@ -1241,8 +1307,15 @@ internal sealed partial class CheckpointJogo
                     {
                         if (!SessaoCenario.Atual.Permite(cenario, versao))
                             return;
+                        var log = DiagnosticoPoseVisitor("retomada", estado, dispositivo?.Revisao);
+                        log?.Invoke($"antes da aplica??o: {selecao.ResumirPoseJogador()}; vers?o vinculada={contexto.Roteiro?.Id}");
                         if (permitePoseLivre)
-                            AplicarPoseDaRetomada(selecao, poseLivre ? poseSalva : null, cenario, retomandoRevisao);
+                            AplicarPoseDaRetomada(selecao, poseLivre ? poseSalva : null, cenario, retomandoRevisao, log);
+                        string depoisDaPose = log == null ? null : selecao.ResumirPoseJogador();
+                        log?.Invoke($"ap?s aplica??o: {depoisDaPose}");
+                        if (log != null && retomandoRevisao)
+                            diagnosticoAberturaRevisao = () =>
+                                RegistrarPoseAposFluxo(selecao, depoisDaPose, "abrir exerc?cio de revis?o", log);
                         if (retomarRoteiro != null)
                         {
                             visitaFalaRetomada = visita["line_key"] != null ? versao : 0;
@@ -1270,13 +1343,20 @@ internal sealed partial class CheckpointJogo
                         else if (caminhoAirport && apresentador is checkinNPC checkin)
                             checkin.RetomarCaminhoCheckpoint(versao, ultimaMissaoAirport);
                         else if (caminhoCityPark && apresentador is VisitorCenterNPC visitante)
+                        {
                             await visitante.RetomarCaminhoCheckpoint(versao, vida.Token);
+                            RegistrarPoseAposFluxo(selecao, depoisDaPose, "reativar trajeto", log);
+                        }
                         else if (apresentador is RecepcionistHotelNPC hotel)
                             await hotel.RetomarMarcoCheckpoint(passo, versao);
                         else if (apresentador is CashierNPC caixa)
                             await caixa.RetomarRevisaoCheckpoint();
                         else
-                            await revisao.ExecutarRevisaoEExibirModalFinal(apresentador);
+                        {
+                            var execucao = revisao.ExecutarRevisaoEExibirModalFinal(apresentador);
+                            RegistrarPoseAposFluxo(selecao, depoisDaPose, "iniciar revis?o", log);
+                            await execucao;
+                        }
                     };
                     if (final.modalMissoes != null)
                         final.modalMissoes.SetActive(true);
@@ -1296,7 +1376,20 @@ internal sealed partial class CheckpointJogo
         gerenciador.RestaurarCheckpoint(progresso, visita?["exercises"] as JArray ?? new JArray(),
             fase == "progression_result" || visita == null, visita);
         if (visita == null)
+        {
             gerenciador.AbrirSelecaoCenario();
+#if UNITY_EDITOR
+            if (estado["test_start_scenario_id"]?.Type == JTokenType.Integer
+                && NomeCenario((int)estado["test_start_scenario_id"]) is string cenarioDeTeste)
+            {
+                continuarMarco = () =>
+                {
+                    ModoJogoManager.Instance?.DefinirModoUI(true);
+                    return selecao.PrepararCenarioSelecionado(cenarioDeTeste);
+                };
+            }
+#endif
+        }
         else if (entradaAtiva)
             Debug.Log($"Checkpoint diagnóstico: retomada de entrada ativa em {cenarioSalvo}/{nivel}.", this);
         else if (fase == "scenario_intro")
@@ -1326,7 +1419,35 @@ internal sealed partial class CheckpointJogo
         }
     }
 
-    private static void AplicarPoseDaRetomada(ModalSelecaoCenario selecao, JObject pose, string cenario, bool revisao)
+    private static void RegistrarPoseAposFluxo(ModalSelecaoCenario selecao, string anterior, string etapa, Action<string> log)
+    {
+        if (log == null) return;
+        string atual = selecao.ResumirPoseJogador();
+        log($"ap?s {etapa}: {atual}; pose mudou desde a aplica??o={anterior != atual}");
+    }
+
+    private static string ResumoPose(JToken pose) =>
+        pose is JObject objeto ? new JObject {
+            ["anchor_key"] = objeto["anchor_key"]?.DeepClone(),
+            ["position"] = objeto["position"]?.DeepClone(),
+            ["yaw_deg"] = objeto["yaw_deg"]?.DeepClone(),
+            ["camera_pitch_deg"] = objeto["camera_pitch_deg"]?.DeepClone()
+        }.ToString(Newtonsoft.Json.Formatting.None) : "ausente";
+
+    private Action<string> DiagnosticoPoseVisitor(string etapa, JObject estado, long? revisao) =>
+        DiagnosticoPoseVisitor(etapa, (string)estado?["phase"], estado?["visit"] as JObject, revisao);
+
+    private Action<string> DiagnosticoPoseVisitor(string etapa, string fase, JObject visita, long? revisao)
+    {
+        if ((int?)visita?["scenario_id"] != SessaoCenario.Id("Visitor Center")
+            || (string)visita?["step_key"] is not (VisitorAguardandoParque or "visitor_center.review"))
+            return null;
+        string marco = ResumirVisita(fase, visita);
+        return mensagem => Debug.Log($"[Checkpoint/Visitor pose] {etapa}; revision={revisao}; {marco}; {mensagem}", this);
+    }
+
+    private static void AplicarPoseDaRetomada(ModalSelecaoCenario selecao, JObject pose, string cenario, bool revisao,
+        Action<string> diagnostico)
     {
         static bool LerNumero(JToken token, float limite, out float valor)
         {
@@ -1338,18 +1459,31 @@ internal sealed partial class CheckpointJogo
         if (pose?["position"] is JObject p
             && LerNumero(p["x"], 100000f, out float x) && LerNumero(p["y"], 100000f, out float y)
             && LerNumero(p["z"], 100000f, out float z) && LerNumero(pose["yaw_deg"], 360f, out float yaw)
-            && LerNumero(pose["camera_pitch_deg"], 90f, out float pitch)
-            && PoseDentroDoCenario(selecao, cenario, new Vector3(x, y, z))
-            && selecao.RestaurarPoseSegura(new Vector3(x, y, z), yaw, pitch))
-            return;
+            && LerNumero(pose["camera_pitch_deg"], 90f, out float pitch))
+        {
+            var posicao = new Vector3(x, y, z);
+            if (PoseDentroDoCenario(selecao, cenario, posicao, diagnostico)
+                && selecao.RestaurarPoseSegura(posicao, yaw, pitch, diagnostico))
+            {
+                diagnostico?.Invoke("pose livre aplicada");
+                return;
+            }
+        }
+        else
+            diagnostico?.Invoke(pose == null ? "sem ?ncora livre no checkpoint" : "coordenadas ou ?ngulos inv?lidos");
 
         if (revisao && cenario == "Visitor Center")
         {
             var visitante = FindAnyObjectByType<VisitorCenterNPC>();
             var parque = visitante != null ? visitante.pontoChegadaCityPark : null;
-            if (parque != null && selecao.RestaurarPertoDaReferencia(parque))
+            if (parque != null && selecao.RestaurarPertoDaReferencia(parque, diagnostico))
+            {
+                diagnostico?.Invoke("refer?ncia segura do parque aplicada");
                 return;
+            }
+            diagnostico?.Invoke(parque == null ? "refer?ncia do parque indispon?vel" : "nenhum ponto seguro junto ao parque");
         }
+        diagnostico?.Invoke("mantida a posi??o de entrada do cen?rio");
         if (pose != null)
             Debug.LogWarning("Checkpoint: posição livre indisponível ou obstruída. Usando referência segura do cenário.");
     }

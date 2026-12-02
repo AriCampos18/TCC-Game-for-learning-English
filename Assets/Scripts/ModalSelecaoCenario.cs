@@ -355,7 +355,9 @@ public class ModalSelecaoCenario : MonoBehaviour
         }
     }
 
-    public async void SelecionarCenario(string cenario)
+    public async void SelecionarCenario(string cenario) => await PrepararCenarioSelecionado(cenario);
+
+    internal async Task PrepararCenarioSelecionado(string cenario)
     {
         if (preparando || !isActiveAndEnabled || !CheckpointJogo.PodeAvancar)
             return;
@@ -424,6 +426,9 @@ public class ModalSelecaoCenario : MonoBehaviour
             MostrarStatus("Preparing scenario…");
             if (usarRoteiroVersionadoPiloto && CheckpointJogo.Instance != null)
                 await CheckpointJogo.Instance.PrepararRoteiroInicial(visita);
+            else if (cenario == "Visitor Center" && sessao.Nivel == "A1")
+                Debug.Log($"[Checkpoint] Visitor Center/A1: roteiro legado, " +
+                    (usarRoteiroVersionadoPiloto ? "gerenciador de checkpoint indispon?vel." : "piloto desativado."), this);
             if (!sessao.Corresponde(visita)) return;
             await missoes.PrepararCatalogoAsync(cenario);
             if (this == null || selecaoInterrompida || !isActiveAndEnabled || !CheckpointJogo.PodeAvancar
@@ -519,21 +524,29 @@ public class ModalSelecaoCenario : MonoBehaviour
         return false;
     }
 
-    internal bool CapturarPoseSegura(out Vector3 posicao, out float yaw, out float pitch)
+    private float PitchDaCamera() =>
+        !ModoVR && player.TryGetComponent<FirstPlayerController>(out var controle) && controle.playerCamera != null
+            ? Mathf.Clamp(Mathf.DeltaAngle(0f, controle.playerCamera.localEulerAngles.x), -89f, 89f) : 0f;
+
+    internal string ResumirPoseJogador() => player == null ? "jogador indispon?vel"
+        : FormattableString.Invariant($"position={player.position.ToString("F4")}; yaw={player.eulerAngles.y:F4}; pitch={PitchDaCamera():F4}");
+
+    internal bool CapturarPoseSegura(out Vector3 posicao, out float yaw, out float pitch,
+        Action<string> diagnostico = null)
     {
         posicao = Vector3.zero;
         yaw = pitch = 0f;
+        diagnostico?.Invoke($"pose lida: {ResumirPoseJogador()}");
         if (player == null) return false;
         yaw = player.eulerAngles.y;
-        if (!AjustarPoseAoPiso(player.position, yaw, out posicao)) return false;
-        if (!ModoVR && player.TryGetComponent<FirstPlayerController>(out var controle) && controle.playerCamera != null)
-            pitch = Mathf.Clamp(Mathf.DeltaAngle(0f, controle.playerCamera.localEulerAngles.x), -89f, 89f);
+        if (!AjustarPoseAoPiso(player.position, yaw, out posicao, diagnostico)) return false;
+        pitch = PitchDaCamera();
         return true;
     }
 
-    internal bool RestaurarPoseSegura(Vector3 posicao, float yaw, float pitch)
+    internal bool RestaurarPoseSegura(Vector3 posicao, float yaw, float pitch, Action<string> diagnostico = null)
     {
-        if (!AjustarPoseAoPiso(posicao, yaw, out var destino)) return false;
+        if (!AjustarPoseAoPiso(posicao, yaw, out var destino, diagnostico)) return false;
         TransportarJogador(destino);
         player.rotation = Quaternion.Euler(0f, yaw, 0f);
         if (!ModoVR && player.TryGetComponent<FirstPlayerController>(out var controle) && controle.playerCamera != null)
@@ -544,19 +557,25 @@ public class ModalSelecaoCenario : MonoBehaviour
         return true;
     }
 
-    internal bool RestaurarPertoDaReferencia(Transform referencia)
+    internal bool RestaurarPertoDaReferencia(Transform referencia, Action<string> diagnostico = null)
     {
         float yaw = referencia.eulerAngles.y;
-        if (RestaurarPoseSegura(referencia.position, yaw, 0f)) return true;
+        if (RestaurarPoseSegura(referencia.position, yaw, 0f, diagnostico)) return true;
         foreach (var deslocamento in new[] { Vector3.forward, Vector3.back, Vector3.left, Vector3.right })
-            if (RestaurarPoseSegura(referencia.position + deslocamento, yaw, 0f)) return true;
+            if (RestaurarPoseSegura(referencia.position + deslocamento, yaw, 0f, diagnostico)) return true;
         return false;
     }
 
-    private bool AjustarPoseAoPiso(Vector3 posicao, float yaw, out Vector3 ajustada)
+    private bool AjustarPoseAoPiso(Vector3 posicao, float yaw, out Vector3 ajustada, Action<string> diagnostico)
     {
         ajustada = posicao;
-        if (player == null || !player.TryGetComponent<CharacterController>(out var controle)) return false;
+        bool Rejeitar(string motivo)
+        {
+            diagnostico?.Invoke($"pose rejeitada: {motivo}; posi??o={posicao.ToString("F4")}");
+            return false;
+        }
+        if (player == null || !player.TryGetComponent<CharacterController>(out var controle))
+            return Rejeitar("jogador ou CharacterController indispon?vel");
         Vector3 escala = player.lossyScale;
         float raio = controle.radius * Mathf.Max(Mathf.Abs(escala.x), Mathf.Abs(escala.z));
         float altura = Mathf.Max(2f * raio, controle.height * Mathf.Abs(escala.y));
@@ -568,16 +587,19 @@ public class ModalSelecaoCenario : MonoBehaviour
         foreach (var piso in pisos)
         {
             if (piso.transform.IsChildOf(player)) continue;
-            if (piso.normal.y < 0.65f) return false;
+            if (piso.normal.y < 0.65f)
+                return Rejeitar($"piso inclinado: {piso.collider.name}, normal.y={piso.normal.y:F3}");
             var baseSegura = piso.point + Vector3.up * 0.04f;
             var obstaculos = Physics.OverlapCapsule(baseSegura + Vector3.up * raio,
                 baseSegura + Vector3.up * (altura - raio), raio,
                 Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
-            if (Array.Exists(obstaculos, c => !c.transform.IsChildOf(player))) return false;
+            var bloqueio = Array.Find(obstaculos, c => !c.transform.IsChildOf(player));
+            if (bloqueio != null)
+                return Rejeitar($"c?psula obstru?da por {bloqueio.name}; piso={piso.collider.name}");
             ajustada = posicao + Vector3.up * (baseSegura.y - sola.y);
             return true;
         }
-        return false;
+        return Rejeitar($"sem piso na faixa do raycast; sola estimada={sola.ToString("F4")}");
     }
 
     internal async Task PrepararEntradaCheckpoint(string cenario, int visita, CancellationToken ct)

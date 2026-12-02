@@ -460,7 +460,7 @@ public class RestaurantClient : InteracaoNPC, IRoteiroNpcCheckpoint
     }
 
     protected override Quaternion RotacaoDoModeloNaDirecao(Vector3 direcao) =>
-        base.RotacaoDoModeloNaDirecao(direcao) * orientacaoDoModelo;
+        base.RotacaoDoModeloNaDirecao(-direcao) * orientacaoDoModelo;
 
     private void OnDestroy()
     {
@@ -816,6 +816,13 @@ public class RestaurantClient : InteracaoNPC, IRoteiroNpcCheckpoint
         {
             ValidarVisita(versao);
             retorno.Posicionar();
+            if (movimentoPlayer != null)
+            {
+                Vector3 direcao = movimentoPlayer.transform.position - transform.position;
+                direcao.y = 0f;
+                if (direcao.sqrMagnitude > 0.0001f)
+                    transform.rotation = RotacaoDoModeloNaDirecao(direcao);
+            }
             TravarControlePlayer();
             await ExecutarConversa(cursor.Indice, cursor.Situacao, retorno.Continuar);
         };

@@ -1039,7 +1039,6 @@ public class VisitorCenterNPC: InteracaoNPC, IRoteiroNpcCheckpoint
     protected override void Start()
     {
         base.Start();
-        AssentarPesNoPiso();
         if (marcadorCityPark != null)
             marcadorCityPark.SetActive(false);
         nivelAtual = DadosJogador.nivelUsuario;
@@ -2222,47 +2221,6 @@ else if (nivelAtual == "A2-B1")
         if (visita != 0 && SessaoCenario.Atual.Roteiro is RoteiroVersionado versao)
             roteiro.VincularVersao(versao, ApresentarTexto, "exercise.visitor_center_npc.arrival_vocabulary.1");
         return roteiro;
-    }
-
-    private void AssentarPesNoPiso()
-    {
-        var renderizadores = GetComponentsInChildren<SkinnedMeshRenderer>();
-        if (renderizadores.Length == 0) return;
-        var malha = new Mesh();
-        var vertices = new List<Vector3>();
-        float sola = float.PositiveInfinity;
-        Vector3 pes = transform.position;
-        foreach (var renderizador in renderizadores)
-        {
-            if (!renderizador.enabled || renderizador.sharedMesh == null) continue;
-            renderizador.BakeMesh(malha);
-            malha.GetVertices(vertices);
-            foreach (var vertice in vertices)
-            {
-                Vector3 ponto = renderizador.transform.TransformPoint(vertice);
-                if (ponto.y >= sola) continue;
-                sola = ponto.y;
-                pes = ponto;
-            }
-        }
-        Destroy(malha);
-        if (float.IsInfinity(sola)) return;
-
-        RaycastHit[] contatos = Physics.RaycastAll(pes + Vector3.up * 0.10f, Vector3.down, 0.90f,
-            Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
-        float distancia = float.PositiveInfinity;
-        float piso = sola;
-        foreach (var contato in contatos)
-        {
-            if (contato.distance >= distancia || contato.normal.y < 0.8f
-                || contato.collider.transform.IsChildOf(transform)
-                || contato.collider.GetComponentInParent<InteracaoNPC>() != null) continue;
-            distancia = contato.distance;
-            piso = contato.point.y;
-        }
-
-        if (!float.IsInfinity(distancia) && Mathf.Abs(piso - sola) > 0.005f)
-            transform.position += Vector3.up * (piso - sola);
     }
 
     private Task AbrirExercicioDoPonto(string pointKey, int ordem, ExercicioBase fallback)

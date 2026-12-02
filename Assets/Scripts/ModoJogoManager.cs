@@ -645,6 +645,7 @@ public class ModoJogoManager : MonoBehaviour
         rotacaoAntesDoLogin = vr ? objeto.rotation : objeto.localRotation;
         poseLoginAplicada = true;
         poseLoginVR = vr;
+        InteracaoRestaurant.DiagnosticarChamadaCamera("Aplicar pose de login");
 
         if (!vr)
         {
@@ -666,6 +667,7 @@ public class ModoJogoManager : MonoBehaviour
             return;
 
         poseLoginAplicada = false;
+        InteracaoRestaurant.DiagnosticarChamadaCamera("Restaurar pose anterior ao login");
         if (poseLoginVR && jogador != null)
             PosicionarOrigemJogador(posicaoAntesDoLogin, rotacaoAntesDoLogin);
         else if (!poseLoginVR && cameraCompartilhada != null)
@@ -704,6 +706,7 @@ public class ModoJogoManager : MonoBehaviour
             return;
 
         apresentacaoXRAtiva = vr;
+        InteracaoRestaurant.DiagnosticarChamadaCamera($"AtualizarInterfaceXR({vr})");
         if (selecaoCenario != null) selecaoCenario.DefinirLayoutRV(vr);
         if (rigMeta != null)
             rigMeta.SetLocalPositionAndRotation(vr ? Vector3.zero : posicaoOriginalRig,
@@ -1436,5 +1439,6 @@ public class ModoJogoManager : MonoBehaviour
 
             Cursor.visible = uiMode;
         }
+        InteracaoRestaurant.DiagnosticarChamadaCamera($"DefinirModoUI({ativar})");
     }
 }
