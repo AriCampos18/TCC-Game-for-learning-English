@@ -293,6 +293,7 @@ internal sealed partial class RoteiroNpcCheckpoint
                 if (AntesDaEtapa != null)
                     await AntesDaEtapa(indice);
                 var etapa = etapas[indice];
+                CheckpointJogo.Instance?.PosicionarPrimeiraFalaRetomada(visita, etapa.Fala != null ? etapa.Ator : null);
                 if (etapa.Ponto != null)
                     CheckpointJogo.IdentificarFallback(etapa.Modelo, etapa.Ponto, etapa.Ordem, SessaoCenario.Atual.Nivel);
                 if (!recuperarVisitorA1 || etapa.Ponto == null
@@ -389,6 +390,18 @@ internal sealed partial class CheckpointJogo
     };
 
     private System.Func<Task> continuarMarco;
+    private int visitaFalaRetomada;
+
+    internal void PosicionarPrimeiraFalaRetomada(int visita, InteracaoNPC ator)
+    {
+        if (visitaFalaRetomada != visita) return;
+        visitaFalaRetomada = 0;
+        // O roteiro do Restaurant já restaura a cadeira ou o ponto em pé da mesa.
+        if (ator == null || ator.Cenario == "Restaurant") return;
+        var selecao = FindAnyObjectByType<ModalSelecaoCenario>(FindObjectsInactive.Include);
+        if (selecao != null && selecao.PosicionarJuntoAoNpcCheckpoint(ator))
+            ator.FocarFalaRetomada();
+    }
     internal bool RetomadaInterna => continuarMarco != null;
     internal bool TemMarcoInterno => (string)dispositivo?.Atual?["phase"] == "scenario_active"
         || (string)dispositivo?.Atual?["phase"] == "review";
@@ -1165,7 +1178,11 @@ internal sealed partial class CheckpointJogo
                         if (!SessaoCenario.Atual.Permite(cenario, versao))
                             return;
                         if (retomarRoteiro != null)
-                            await apresentador.ExecutarRoteiroRetomado(versao, retomarRoteiro);
+                        {
+                            visitaFalaRetomada = visita["line_key"] != null ? versao : 0;
+                            try { await apresentador.ExecutarRoteiroRetomado(versao, retomarRoteiro); }
+                            finally { if (visitaFalaRetomada == versao) visitaFalaRetomada = 0; }
+                        }
                         else if (caminhoHome)
                         {
                             var familia = FindAnyObjectByType<FamiliaManager>();

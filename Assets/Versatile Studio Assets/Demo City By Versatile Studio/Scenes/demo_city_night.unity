@@ -11480,7 +11480,7 @@ RectTransform:
   m_AnchorMin: {x: 0, y: 1}
   m_AnchorMax: {x: 0, y: 1}
   m_AnchoredPosition: {x: 411.64, y: -115.27901}
-  m_SizeDelta: {x: 100, y: 100}
+  m_SizeDelta: {x: 800, y: 140}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &78544145
 MonoBehaviour:
@@ -11491,23 +11491,19 @@ MonoBehaviour:
   m_GameObject: {fileID: 78544143}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 30649d3a9faa99c48a7b1166b86bf2a0, type: 3}
+  m_Script: {fileID: 11500000, guid: 93897fde2f3a4144f9ccaf5b16f93f49, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.HorizontalLayoutGroup
+  m_EditorClassIdentifier: Assembly-CSharp::FlowLayoutGroup
   m_Padding:
-    m_Left: 0
-    m_Right: 0
-    m_Top: 0
-    m_Bottom: 0
+    m_Left: 8
+    m_Right: 8
+    m_Top: 4
+    m_Bottom: 4
   m_ChildAlignment: 4
-  m_Spacing: 0
-  m_ChildForceExpandWidth: 1
-  m_ChildForceExpandHeight: 1
-  m_ChildControlWidth: 0
-  m_ChildControlHeight: 0
-  m_ChildScaleWidth: 0
-  m_ChildScaleHeight: 0
-  m_ReverseArrangement: 0
+  spacingX: 8
+  spacingY: 6
+  centralizarLinhas: 1
+  limitarAlturaAoRetangulo: 1
 --- !u!1 &79577645 stripped
 GameObject:
   m_CorrespondingSourceObject: {fileID: 8823541650226280573, guid: 2428e7e466b559e43a0e4202eae899ff, type: 3}
@@ -31780,7 +31776,6 @@ MonoBehaviour:
   pontosPrateleiraB1:
   - {fileID: 1938264572}
   textoPularDialogo: {fileID: 1407729888}
-  idNpcParaVoz: shelf
   modalLegenda: {fileID: 761161819}
   modalMissoes: {fileID: 165517035}
 --- !u!95 &201447487
@@ -103380,7 +103375,7 @@ RectTransform:
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
   m_AnchoredPosition: {x: 0, y: 0}
-  m_SizeDelta: {x: 100, y: 100}
+  m_SizeDelta: {x: 800, y: 160}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &653816577
 MonoBehaviour:
@@ -103391,21 +103386,19 @@ MonoBehaviour:
   m_GameObject: {fileID: 653816575}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 8a8695521f0d02e499659fee002a26c2, type: 3}
+  m_Script: {fileID: 11500000, guid: 93897fde2f3a4144f9ccaf5b16f93f49, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.GridLayoutGroup
+  m_EditorClassIdentifier: Assembly-CSharp::FlowLayoutGroup
   m_Padding:
-    m_Left: 0
-    m_Right: 0
-    m_Top: 0
-    m_Bottom: 0
-  m_ChildAlignment: 0
-  m_StartCorner: 0
-  m_StartAxis: 0
-  m_CellSize: {x: 100, y: 100}
-  m_Spacing: {x: 0, y: 0}
-  m_Constraint: 0
-  m_ConstraintCount: 2
+    m_Left: 8
+    m_Right: 8
+    m_Top: 4
+    m_Bottom: 4
+  m_ChildAlignment: 4
+  spacingX: 8
+  spacingY: 6
+  centralizarLinhas: 1
+  limitarAlturaAoRetangulo: 1
 --- !u!1001 &654357143
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -117718,7 +117711,7 @@ RectTransform:
   m_AnchorMin: {x: 0, y: 1}
   m_AnchorMax: {x: 0, y: 1}
   m_AnchoredPosition: {x: 411.64, y: -235.28052}
-  m_SizeDelta: {x: 200, y: 50}
+  m_SizeDelta: {x: 650, y: 32}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &758444838
 MonoBehaviour:
@@ -117807,7 +117800,7 @@ MonoBehaviour:
   m_VertexBufferAutoSizeReduction: 0
   m_useMaxVisibleDescender: 1
   m_pageToDisplay: 1
-  m_margin: {x: -115.77612, y: -12.783806, z: -129.34204, w: 23.742085}
+  m_margin: {x: -115.77612, y: 0, z: -129.34204, w: 10}
   m_isUsingLegacyAnimationComponent: 0
   m_isVolumetricText: 0
   m_hasFontAssetChanged: 0
@@ -128268,7 +128261,7 @@ RectTransform:
   m_AnchorMin: {x: 0, y: 1}
   m_AnchorMax: {x: 0, y: 1}
   m_AnchoredPosition: {x: 411.64, y: -310.28052}
-  m_SizeDelta: {x: 600, y: 60}
+  m_SizeDelta: {x: 800, y: 118}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &813379834
 MonoBehaviour:
@@ -128279,23 +128272,19 @@ MonoBehaviour:
   m_GameObject: {fileID: 813379831}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 30649d3a9faa99c48a7b1166b86bf2a0, type: 3}
+  m_Script: {fileID: 11500000, guid: 93897fde2f3a4144f9ccaf5b16f93f49, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: 
+  m_EditorClassIdentifier: Assembly-CSharp::FlowLayoutGroup
   m_Padding:
-    m_Left: 10
-    m_Right: 10
-    m_Top: 10
-    m_Bottom: 10
+    m_Left: 8
+    m_Right: 8
+    m_Top: 4
+    m_Bottom: 4
   m_ChildAlignment: 4
-  m_Spacing: 15
-  m_ChildForceExpandWidth: 0
-  m_ChildForceExpandHeight: 0
-  m_ChildControlWidth: 1
-  m_ChildControlHeight: 1
-  m_ChildScaleWidth: 0
-  m_ChildScaleHeight: 0
-  m_ReverseArrangement: 0
+  spacingX: 8
+  spacingY: 6
+  centralizarLinhas: 1
+  limitarAlturaAoRetangulo: 1
 --- !u!114 &813379835
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -139139,7 +139128,7 @@ RectTransform:
   m_AnchorMin: {x: 0, y: 1}
   m_AnchorMax: {x: 0, y: 1}
   m_AnchoredPosition: {x: 411.64, y: -188.78052}
-  m_SizeDelta: {x: 900, y: 3}
+  m_SizeDelta: {x: 800, y: 3}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &866486537
 MonoBehaviour:
@@ -250243,7 +250232,7 @@ RectTransform:
   m_AnchorMin: {x: 0, y: 1}
   m_AnchorMax: {x: 0, y: 1}
   m_AnchoredPosition: {x: 411.64, y: -235.279}
-  m_SizeDelta: {x: 100, y: 100}
+  m_SizeDelta: {x: 800, y: 160}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!1001 &1602193125
 PrefabInstance:
@@ -627965,7 +627954,7 @@ MonoBehaviour:
     m_Top: 0
     m_Bottom: 0
   m_ChildAlignment: 4
-  m_Spacing: 20
+  m_Spacing: 10
   m_ChildForceExpandWidth: 0
   m_ChildForceExpandHeight: 0
   m_ChildControlWidth: 0
@@ -639176,7 +639165,7 @@ RectTransform:
   m_AnchorMin: {x: 0, y: 1}
   m_AnchorMax: {x: 0, y: 1}
   m_AnchoredPosition: {x: 411.64, y: -88.779015}
-  m_SizeDelta: {x: 611.21, y: 157.003}
+  m_SizeDelta: {x: 800, y: 155}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &8880373194794728974
 MonoBehaviour:
@@ -639189,15 +639178,17 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 93897fde2f3a4144f9ccaf5b16f93f49, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: 
+  m_EditorClassIdentifier: Assembly-CSharp::FlowLayoutGroup
   m_Padding:
-    m_Left: 10
-    m_Right: 10
-    m_Top: 10
-    m_Bottom: 10
+    m_Left: 8
+    m_Right: 8
+    m_Top: 4
+    m_Bottom: 4
   m_ChildAlignment: 4
-  spacingX: 6
+  spacingX: 8
   spacingY: 6
+  centralizarLinhas: 1
+  limitarAlturaAoRetangulo: 1
 --- !u!23 &8881102286294237940
 MeshRenderer:
   m_ObjectHideFlags: 0

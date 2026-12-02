@@ -7,20 +7,7 @@ public class FlowLayoutGroup : LayoutGroup
     public float spacingY = 6f;
     public bool centralizarLinhas;
     public bool preservarLarguraDosItens;
-
-    internal static RectTransform CriarConteudo(Transform pai, string nome, bool preservarLargura, float espacamentoVertical)
-    {
-        // LayoutGroup prohibits adding a second group to an existing GameObject.
-        var objeto = new GameObject(nome, typeof(RectTransform), typeof(FlowLayoutGroup));
-        var rect = (RectTransform)objeto.transform;
-        rect.SetParent(pai, false);
-        var fluxo = objeto.GetComponent<FlowLayoutGroup>();
-        fluxo.centralizarLinhas = true;
-        fluxo.preservarLarguraDosItens = preservarLargura;
-        fluxo.spacingX = 8f;
-        fluxo.spacingY = espacamentoVertical;
-        return rect;
-    }
+    public bool limitarAlturaAoRetangulo;
 
     private float LarguraDoItem(RectTransform item, float disponivel)
     {
@@ -52,7 +39,13 @@ public class FlowLayoutGroup : LayoutGroup
 
     public override void SetLayoutVertical()
     {
-        if (centralizarLinhas) OrganizarLinhasCentralizadas(eixo: 1);
+        if (centralizarLinhas)
+        {
+            float altura = OrganizarLinhasCentralizadas();
+            float fator = limitarAlturaAoRetangulo && altura > 0f
+                ? Mathf.Clamp01(rectTransform.rect.height / altura) : 1f;
+            OrganizarLinhasCentralizadas(eixo: 1, fatorVertical: fator);
+        }
         else Organizar();
     }
 
@@ -87,7 +80,7 @@ public class FlowLayoutGroup : LayoutGroup
         }
     }
 
-    private float OrganizarLinhasCentralizadas(int eixo = -1)
+    private float OrganizarLinhasCentralizadas(int eixo = -1, float fatorVertical = 1f)
     {
         float disponivel = Mathf.Max(1f, rectTransform.rect.width - padding.horizontal);
         float y = padding.top;
@@ -121,7 +114,7 @@ public class FlowLayoutGroup : LayoutGroup
                     else
                     {
                         float altura = LayoutUtility.GetPreferredHeight(filho);
-                        SetChildAlongAxis(filho, 1, y + (alturaLinha - altura) / 2f, altura);
+                        SetChildAlongAxis(filho, 1, (y + (alturaLinha - altura) / 2f) * fatorVertical, altura * fatorVertical);
                     }
                 }
             y += alturaLinha + (fim < rectChildren.Count ? spacingY : 0f);

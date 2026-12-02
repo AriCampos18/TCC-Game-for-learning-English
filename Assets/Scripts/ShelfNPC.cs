@@ -3,7 +3,6 @@ using System.Threading.Tasks;
 using UnityEngine;
 using System;
 using System.Net.Http;
-using UnityEngine.Networking;
 using System.IO;
 using TMPro;
 using UnityEngine.AI; // ✨ Essencial para o NavMeshAgent
@@ -31,7 +30,7 @@ public class ShelfNPC : InteracaoNPC, IRoteiroNpcCheckpoint
     private Quaternion rotacaoInicial;
     public TextMeshProUGUI textoPularDialogo;
 
-    public string idNpcParaVoz = "shelf"; 
+    private const string CodigoVoz = "shelf";
     private BackendManager backendManager;
     private const string NpcKey = "shelf_npc";
     private ExerciseLoadResult catalogoExercicios;
@@ -865,7 +864,7 @@ else if (nivelAtual == "A2-B1")
     private async Task PlayAudioETexto(int i, bool mostrarLegenda = true)
     {
         ultimaFraseDita = dialogoAtual[i];
-        await ApresentarFalaDoRoteiro(backendManager, audioSource, idNpcParaVoz,
+        await ApresentarFalaDoRoteiro(backendManager, audioSource, CodigoVoz,
             nomeExibicaoLegenda, ultimaFraseDita, modalLegenda, textoPularDialogo,
             mostrarLegenda: mostrarLegenda);
     }
@@ -876,22 +875,11 @@ else if (nivelAtual == "A2-B1")
         int visita = SessaoCenario.Atual.Versao;
         ValidarVisita(visita);
 
-        byte[] audioBytes = await backendManager.GerarAudio(textoParaFalar, idNpcParaVoz);
+        AudioClip clip = await CarregarAudioDaFala(backendManager, textoParaFalar, CodigoVoz, visita);
         ValidarVisita(visita);
         
-        if (audioBytes != null && audioBytes.Length > 0)
+        if (clip != null)
         {
-            string caminho = Path.Combine(Application.persistentDataPath, "audio_temp_custom.wav");
-            File.WriteAllBytes(caminho, audioBytes);
-            
-            UnityWebRequest www = UnityWebRequestMultimedia.GetAudioClip("file://" + caminho, AudioType.WAV);
-            var operation = www.SendWebRequest();
-            
-            while (!operation.isDone)
-                await Task.Yield();
-
-            ValidarVisita(visita);
-            AudioClip clip = DownloadHandlerAudioClip.GetContent(www);
             audioSource.clip = clip;
             if (modalLegenda != null && modalLegenda.activeSelf)
             {

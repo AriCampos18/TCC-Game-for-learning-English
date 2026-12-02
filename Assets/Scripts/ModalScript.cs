@@ -1367,9 +1367,7 @@ public class ModalExercicio : MonoBehaviour
         {
             titulo.text = "Ordering Exercise";
             exercicioBlocos.SetActive(true);
-            blocosUI.InicializarExercicio((ExercicioBlocos)ex,
-                enunciado != null ? enunciado.rectTransform : null,
-                confirmarResposta != null ? confirmarResposta.transform as RectTransform : null);
+            blocosUI.InicializarExercicio((ExercicioBlocos)ex);
         }
         else if (tipo == TipoExercicio.Writing)
         {
@@ -1409,8 +1407,7 @@ public class ModalExercicio : MonoBehaviour
             exercicioCompletarFrase.SetActive(true);
             if (revisao) CheckpointJogo.Instance?.DiagnosticarEtapa(
                 $"review phrase: initialize controls (panel_active={exercicioCompletarFrase.activeInHierarchy})");
-            bool inicializado = completarFraseUI.InicializarExercicio((ExercicioCompletarFrase)ex,
-                confirmarResposta != null ? confirmarResposta.transform as RectTransform : null);
+            bool inicializado = completarFraseUI.InicializarExercicio((ExercicioCompletarFrase)ex);
             if (revisao) CheckpointJogo.Instance?.DiagnosticarEtapa($"review phrase: initialized={inicializado}");
             if (revisao && !inicializado)
                 throw new System.InvalidOperationException("Completar Frase: painel, lacunas ou opcoes indisponiveis na revisao.");

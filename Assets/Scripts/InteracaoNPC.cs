@@ -359,7 +359,7 @@ public class InteracaoNPC : MonoBehaviour
         await AguardarConfiguracoes(visita);
     }
 
-    private async Task<AudioClip> CarregarAudioDaFala(BackendManager backend, string fala, string voz, int visita)
+    protected async Task<AudioClip> CarregarAudioDaFala(BackendManager backend, string fala, string voz, int visita)
     {
         string caminho = null;
         try
@@ -508,6 +508,10 @@ public class InteracaoNPC : MonoBehaviour
     }
 
     protected virtual bool EnquadrarAoIniciarInteracao => true;
+
+    internal void FocarFalaRetomada() => FocarNPCNoDesktop();
+
+    internal Vector3 AlvoDaFalaRetomada => ObterPontoDeFoco();
 
     protected void FocarNPCNoDesktop()
     {

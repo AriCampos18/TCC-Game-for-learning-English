@@ -12,12 +12,7 @@ public class BlocosUI : MonoBehaviour
     private int tentativasRestantes = 3;
     private string feedbackAtualString = "";
 
-    private ScrollRect rolagemPalavras;
-    private ScrollRect rolagemMontagem;
-    private RectTransform[] separadores;
-
-    public void InicializarExercicio(ExercicioBlocos exercicio, RectTransform enunciado = null,
-        RectTransform confirmar = null)
+    public void InicializarExercicio(ExercicioBlocos exercicio)
     {
         if (exercicio != null)
         {
@@ -28,132 +23,10 @@ public class BlocosUI : MonoBehaviour
             AtualizarFeedback(string.Empty, CoresFeedbackExercicio.Neutro);
 
             string[] palavrasEmbaralhadas = exercicio.blocosPalavras.ToArray();
-            Canvas.ForceUpdateCanvases();
-            PrepararLayout(enunciado, confirmar);
             gerador.CriarBlocosDasPalavras(palavrasEmbaralhadas);
-            Canvas.ForceUpdateCanvases();
-            ReiniciarRolagem(rolagemPalavras);
-            ReiniciarRolagem(rolagemMontagem);
 
             LiberarBlocos();
         }
-    }
-
-    private void PrepararLayout(RectTransform enunciado, RectTransform confirmar)
-    {
-        if (transform is not RectTransform painel || painel.parent is not RectTransform moldura)
-            return;
-
-        if (rolagemPalavras == null)
-        {
-            var elementosCentrais = new List<RectTransform>();
-            foreach (Transform filho in painel)
-            {
-                if (filho is RectTransform elemento && filho != gerador.containerPalavras
-                    && filho != gerador.containerMontagem && filho != enunciado
-                    && filho != confirmar && filho != textoFeedback?.rectTransform)
-                    elementosCentrais.Add(elemento);
-            }
-            separadores = elementosCentrais.ToArray();
-            var palavrasOriginais = gerador.containerPalavras;
-            var montagemOriginal = gerador.containerMontagem;
-            gerador.LimparContainers();
-
-            rolagemPalavras = CriarArea(painel, "Available words");
-            rolagemMontagem = CriarArea(painel, "Answer");
-            gerador.containerPalavras = rolagemPalavras.content;
-            gerador.containerMontagem = rolagemMontagem.content;
-            palavrasOriginais.gameObject.SetActive(false);
-            montagemOriginal.gameObject.SetActive(false);
-        }
-
-        float limiteSuperior = enunciado != null ? Borda(enunciado, moldura, false) - 12f
-            : moldura.rect.yMax - 120f;
-        float limiteInferior = confirmar != null ? Borda(confirmar, moldura, true) + 12f
-            : moldura.rect.yMin + 80f;
-        if (textoFeedback != null)
-            limiteInferior = Mathf.Max(limiteInferior, Borda(textoFeedback.rectTransform, moldura, true) + 12f);
-
-        painel.anchorMin = Vector2.zero;
-        painel.anchorMax = Vector2.one;
-        painel.offsetMin = new Vector2(30f, limiteInferior - moldura.rect.yMin);
-        painel.offsetMax = new Vector2(-30f, limiteSuperior - moldura.rect.yMax);
-        painel.ForceUpdateRectTransforms();
-
-        float topo = painel.rect.yMax;
-        float baseArea = painel.rect.yMin;
-        float centro = (topo + baseArea) / 2f;
-        float topoSeparadores = float.NegativeInfinity;
-        float baseSeparadores = float.PositiveInfinity;
-        foreach (var elemento in separadores)
-        {
-            topoSeparadores = Mathf.Max(topoSeparadores, Borda(elemento, painel, true));
-            baseSeparadores = Mathf.Min(baseSeparadores, Borda(elemento, painel, false));
-        }
-
-        float meiaFaixa = 6f;
-        if (separadores.Length > 0)
-        {
-            float deslocamento = centro - (topoSeparadores + baseSeparadores) / 2f;
-            foreach (var elemento in separadores)
-                elemento.anchoredPosition += Vector2.up * deslocamento;
-            meiaFaixa += (topoSeparadores - baseSeparadores) / 2f;
-        }
-
-        PosicionarArea(rolagemPalavras.viewport, painel, centro + meiaFaixa, topo);
-        PosicionarArea(rolagemMontagem.viewport, painel, baseArea, centro - meiaFaixa);
-    }
-
-    private static float Borda(RectTransform elemento, RectTransform painel, bool superior)
-    {
-        var cantos = new Vector3[4];
-        elemento.GetWorldCorners(cantos);
-        return painel.InverseTransformPoint(cantos[superior ? 1 : 0]).y;
-    }
-
-    private static void PosicionarArea(RectTransform area, RectTransform painel, float baseArea, float topo)
-    {
-        area.anchorMin = new Vector2(0f, 1f);
-        area.anchorMax = Vector2.one;
-        area.offsetMin = new Vector2(0f, baseArea - painel.rect.yMax);
-        area.offsetMax = new Vector2(0f, Mathf.Max(baseArea, topo) - painel.rect.yMax);
-    }
-
-    private static ScrollRect CriarArea(RectTransform painel, string nome)
-    {
-        var objeto = new GameObject(nome, typeof(RectTransform), typeof(Image), typeof(RectMask2D), typeof(ScrollRect));
-        var area = (RectTransform)objeto.transform;
-        area.SetParent(painel, false);
-        objeto.GetComponent<Image>().color = Color.clear;
-
-        var conteudo = FlowLayoutGroup.CriarConteudo(area, "Blocks", preservarLargura: true, espacamentoVertical: 8f);
-        conteudo.anchorMin = new Vector2(0f, 1f);
-        conteudo.anchorMax = Vector2.one;
-        conteudo.pivot = new Vector2(0.5f, 1f);
-        conteudo.sizeDelta = Vector2.zero;
-        conteudo.anchoredPosition3D = Vector3.zero;
-
-        conteudo.GetComponent<FlowLayoutGroup>().padding = new RectOffset(10, 10, 6, 6);
-        var ajuste = conteudo.gameObject.AddComponent<ContentSizeFitter>();
-        ajuste.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
-        ajuste.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-        ajuste.enabled = true;
-
-        var rolagem = objeto.GetComponent<ScrollRect>();
-        rolagem.viewport = area;
-        rolagem.content = conteudo;
-        rolagem.horizontal = false;
-        rolagem.movementType = ScrollRect.MovementType.Clamped;
-        rolagem.scrollSensitivity = 30f;
-        return rolagem;
-    }
-
-    private static void ReiniciarRolagem(ScrollRect rolagem)
-    {
-        if (rolagem == null) return;
-        LayoutRebuilder.ForceRebuildLayoutImmediate(rolagem.content);
-        rolagem.StopMovement();
-        rolagem.verticalNormalizedPosition = 1f;
     }
 
     public string ObterTextoFeedback()

@@ -23,14 +23,15 @@ public class CompletarFraseUI : MonoBehaviour
     private readonly List<Button> botoesOpcoes = new List<Button>();
     private readonly List<Button> botoesLacunas = new List<Button>();
     private readonly List<string> respostasSelecionadas = new List<string>();
+    private readonly List<Button> opcoesNasLacunas = new List<Button>();
     private readonly List<string> respostasCorretas = new List<string>();
 
     private string palavraSelecionada;
+    private Button opcaoSelecionada;
     private int tentativasRestantes;
     private bool bloqueado;
-    private ScrollRect rolagem;
 
-    public bool InicializarExercicio(ExercicioCompletarFrase exercicio, RectTransform confirmar = null)
+    public bool InicializarExercicio(ExercicioCompletarFrase exercicio)
     {
         if (exercicio == null)
         {
@@ -47,6 +48,7 @@ public class CompletarFraseUI : MonoBehaviour
         exercicioAtual = exercicio;
         tentativasRestantes = Mathf.Max(1, tentativasIniciais);
         palavraSelecionada = null;
+        opcaoSelecionada = null;
         bloqueado = false;
 
         LimparFilhos(areaFrase);
@@ -54,21 +56,15 @@ public class CompletarFraseUI : MonoBehaviour
         botoesOpcoes.Clear();
         botoesLacunas.Clear();
         respostasSelecionadas.Clear();
+        opcoesNasLacunas.Clear();
         respostasCorretas.Clear();
 
         if (textoEnunciado != null)
             textoEnunciado.text = exercicio.enunciado;
 
-        PrepararLayout(confirmar);
         PrepararRespostasCorretas(exercicio);
         CriarFrase(exercicio);
         CriarOpcoes(exercicio);
-        if (rolagem != null)
-        {
-            LayoutRebuilder.ForceRebuildLayoutImmediate(rolagem.content);
-            rolagem.verticalNormalizedPosition = 1f;
-        }
-
         if (botoesLacunas.Count == 0)
             Debug.LogError("O exercício de Completar Frase precisa ter pelo menos uma lacuna.");
 
@@ -78,65 +74,6 @@ public class CompletarFraseUI : MonoBehaviour
         MostrarFeedback(string.Empty, CoresFeedbackExercicio.Neutro);
         return botoesLacunas.Count > 0 && botoesOpcoes.Count > 0
             && botoesLacunas.Count == respostasSelecionadas.Count;
-    }
-
-    private void PrepararLayout(RectTransform confirmar)
-    {
-        if (transform is not RectTransform painel || painel.parent is not RectTransform moldura)
-            return;
-
-        float topo = textoEnunciado != null ? BordaNaMoldura(textoEnunciado.rectTransform, moldura, false) - 16f
-            : moldura.rect.yMax - 120f;
-        float baseArea = confirmar != null ? BordaNaMoldura(confirmar, moldura, true) + 18f : moldura.rect.yMin + 80f;
-        if (textoFeedback != null)
-            baseArea = Mathf.Max(baseArea, BordaNaMoldura(textoFeedback.rectTransform, moldura, true) + 16f);
-        painel.anchorMin = Vector2.zero;
-        painel.anchorMax = Vector2.one;
-        painel.offsetMin = new Vector2(30f, baseArea - moldura.rect.yMin);
-        painel.offsetMax = new Vector2(-30f, topo - moldura.rect.yMax);
-        painel.ForceUpdateRectTransforms();
-
-        if (rolagem != null) return;
-        var viewport = new GameObject("Área de frase e opções", typeof(RectTransform), typeof(Image), typeof(RectMask2D), typeof(ScrollRect));
-        var area = (RectTransform)viewport.transform;
-        area.SetParent(painel, false);
-        area.anchorMin = Vector2.zero;
-        area.anchorMax = Vector2.one;
-        area.offsetMin = area.offsetMax = Vector2.zero;
-        viewport.GetComponent<Image>().color = Color.clear;
-
-        var conteudo = new GameObject("Linhas", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
-        var rect = (RectTransform)conteudo.transform;
-        rect.SetParent(area, false);
-        rect.anchorMin = new Vector2(0f, 1f);
-        rect.anchorMax = Vector2.one;
-        rect.pivot = new Vector2(0.5f, 1f);
-        rect.sizeDelta = Vector2.zero;
-        rect.anchoredPosition = Vector2.zero;
-        var pilha = conteudo.GetComponent<VerticalLayoutGroup>();
-        pilha.spacing = 24f;
-        pilha.childControlWidth = pilha.childControlHeight = true;
-        pilha.childForceExpandWidth = true;
-        pilha.childForceExpandHeight = false;
-        conteudo.GetComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-        areaFrase.gameObject.SetActive(false);
-        containerOpcoes.gameObject.SetActive(false);
-        areaFrase = FlowLayoutGroup.CriarConteudo(rect, "Sentence", preservarLargura: false, espacamentoVertical: 10f);
-        containerOpcoes = FlowLayoutGroup.CriarConteudo(rect, "Options", preservarLargura: false, espacamentoVertical: 10f);
-
-        rolagem = viewport.GetComponent<ScrollRect>();
-        rolagem.viewport = area;
-        rolagem.content = rect;
-        rolagem.horizontal = false;
-        rolagem.movementType = ScrollRect.MovementType.Clamped;
-        rolagem.scrollSensitivity = 30f;
-    }
-
-    private static float BordaNaMoldura(RectTransform elemento, RectTransform moldura, bool superior)
-    {
-        var cantos = new Vector3[4];
-        elemento.GetWorldCorners(cantos);
-        return moldura.InverseTransformPoint(cantos[superior ? 1 : 0]).y;
     }
 
     private void PrepararRespostasCorretas(ExercicioCompletarFrase exercicio)
@@ -169,7 +106,10 @@ public class CompletarFraseUI : MonoBehaviour
         }
 
         for (int i = 0; i < respostasCorretas.Count; i++)
+        {
             respostasSelecionadas.Add(string.Empty);
+            opcoesNasLacunas.Add(null);
+        }
     }
 
     private void CriarFrase(ExercicioCompletarFrase exercicio)
@@ -208,13 +148,17 @@ public class CompletarFraseUI : MonoBehaviour
         TextMeshProUGUI texto = objetoTexto.GetComponent<TextMeshProUGUI>();
         texto.text = palavra;
         texto.fontSize = 28;
+        texto.textWrappingMode = TextWrappingModes.NoWrap;
+        float larguraNatural = texto.GetPreferredValues(palavra, Mathf.Infinity, Mathf.Infinity).x;
+        texto.enableAutoSizing = true;
+        texto.fontSizeMin = 14;
+        texto.fontSizeMax = 28;
         texto.color = Color.black;
         texto.alignment = TextAlignmentOptions.Midline;
-        texto.textWrappingMode = TextWrappingModes.Normal;
         texto.raycastTarget = false;
 
         LayoutElement layout = objetoTexto.AddComponent<LayoutElement>();
-        layout.preferredWidth = Mathf.Ceil(texto.preferredWidth) + 2f;
+        layout.preferredWidth = Mathf.Ceil(larguraNatural) + 4f;
         layout.preferredHeight = 40f;
         layout.flexibleWidth = 0;
     }
@@ -268,7 +212,13 @@ public class CompletarFraseUI : MonoBehaviour
     {
         var layout = botao.GetComponent<LayoutElement>();
         if (layout == null) layout = botao.gameObject.AddComponent<LayoutElement>();
-        layout.preferredWidth = Mathf.Max(minimo, (rotulo != null ? rotulo.preferredWidth : 0f) + 28f);
+        if (rotulo != null && !rotulo.enableAutoSizing)
+        {
+            rotulo.fontSizeMax = rotulo.fontSize;
+            rotulo.fontSizeMin = 14f;
+            rotulo.enableAutoSizing = true;
+        }
+        layout.preferredWidth = Mathf.Max(minimo, (rotulo != null ? rotulo.GetPreferredValues(rotulo.text, 0f, 0f).x : 0f) + 28f);
         layout.preferredHeight = 46f;
     }
 
@@ -278,6 +228,7 @@ public class CompletarFraseUI : MonoBehaviour
             return;
 
         palavraSelecionada = palavra;
+        opcaoSelecionada = botao;
 
         foreach (Button opcao in botoesOpcoes)
         {
@@ -294,20 +245,25 @@ public class CompletarFraseUI : MonoBehaviour
         if (bloqueado)
             return;
 
-        // Clicar em uma lacuna preenchida sem palavra selecionada limpa aquela resposta.
-        if (string.IsNullOrEmpty(palavraSelecionada))
+        var opcaoAnterior = opcoesNasLacunas[indice];
+        if (opcaoAnterior != null)
         {
-            if (!string.IsNullOrEmpty(respostasSelecionadas[indice]))
-            {
-                respostasSelecionadas[indice] = string.Empty;
-                AtualizarVisualLacuna(indice);
-            }
+            opcoesNasLacunas[indice] = null;
+            respostasSelecionadas[indice] = string.Empty;
+            opcaoAnterior.gameObject.SetActive(true);
+            AtualizarVisualLacuna(indice);
             return;
         }
 
+        if (opcaoSelecionada == null || string.IsNullOrEmpty(palavraSelecionada))
+            return;
+
+        opcoesNasLacunas[indice] = opcaoSelecionada;
         respostasSelecionadas[indice] = palavraSelecionada;
+        opcaoSelecionada.gameObject.SetActive(false);
         AtualizarVisualLacuna(indice);
         palavraSelecionada = null;
+        opcaoSelecionada = null;
 
         foreach (Button opcao in botoesOpcoes)
         {

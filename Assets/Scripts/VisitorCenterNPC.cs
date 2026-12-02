@@ -347,8 +347,8 @@
 //                     enunciado = "Ask for directions to the city park:",
 //                     opcoesFala = new List<string>()
 //                     {
-//                         "Yes, plase. I am the directions\n",
-//                         "Yes, plase. How can I get there?\n",
+//                         "Yes, please. I am the directions\n",
+//                         "Yes, please. How can I get there?\n",
 //                         "Yes, please. How much is the clothe?\n"
 //                     },
 //                     respostaCorreta = 1
@@ -1411,8 +1411,8 @@ public class VisitorCenterNPC: InteracaoNPC, IRoteiroNpcCheckpoint
                     enunciado = "Ask for directions to the city park:",
                     opcoesFala = new List<string>()
                     {
-                        "Yes, plase. I am the directions\n",
-                        "Yes, plase. How can I get there?\n",
+                        "Yes, please. I am the directions\n",
+                        "Yes, please. How can I get there?\n",
                         "Yes, please. How much is the clothe?\n"
                     },
                     respostaCorreta = 1

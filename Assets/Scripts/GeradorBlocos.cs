@@ -34,6 +34,13 @@ public class GeradorDeBlocos : MonoBehaviour
             if (textoComponente != null)
             {
                 textoComponente.text = palavra;
+                var tamanho = novoBloco.GetComponent<LayoutElement>();
+                if (tamanho == null) tamanho = novoBloco.AddComponent<LayoutElement>();
+                tamanho.preferredWidth = Mathf.Max(48f, textoComponente.GetPreferredValues(palavra, 0f, 0f).x + 24f);
+                tamanho.preferredHeight = 36f;
+                textoComponente.fontSizeMax = textoComponente.fontSize;
+                textoComponente.fontSizeMin = 14f;
+                textoComponente.enableAutoSizing = true;
             }
 
             // Adiciona e configura o comportamento de clique no bloco

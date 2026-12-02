@@ -166,7 +166,7 @@
 //                     opcoesFala = new List<string>() {
 //                         "I would like a car\r\n",
 //                         "The shirt it's looks good\r\n",
-//                         "Yes, plase. Thank you\r\n"
+//                         "Yes, please. Thank you\r\n"
 //                     },
 //                     respostaCorreta = 2
 //                 }
@@ -365,8 +365,8 @@
 //                     alternativas = new List<string>() { 
 //                         "I'd like to wear a card, please\r\n", 
 //                         "I'd like to pay by card, please\r\n", 
-//                         "I'd like to pay by shirt, plase\r\n", 
-//                         "I'd like to buy a different color, plase\r\n" },
+//                         "I'd like to pay by shirt, please\r\n",
+//                         "I'd like to buy a different color, please\r\n" },
 //                     alternativaCorreta = 1
 //                 }
 //             );
@@ -1558,8 +1558,8 @@ public class ClothingSellerNPC : InteracaoNPC, IRoteiroNpcCheckpoint
                     alternativas = new List<string>() { 
                         "I'd like to wear a card, please\r\n", 
                         "I'd like to pay by card, please\r\n", 
-                        "I'd like to pay by shirt, plase\r\n", 
-                        "I'd like to buy a different color, plase\r\n" },
+                        "I'd like to pay by shirt, please\r\n",
+                        "I'd like to buy a different color, please\r\n" },
                     alternativaCorreta = 1
                 }
             );

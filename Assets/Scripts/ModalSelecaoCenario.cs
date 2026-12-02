@@ -477,6 +477,48 @@ public class ModalSelecaoCenario : MonoBehaviour
         TransportarJogador(destino.position);
     }
 
+    internal bool PosicionarJuntoAoNpcCheckpoint(InteracaoNPC npc)
+    {
+        if (player == null || npc == null || !player.TryGetComponent<CharacterController>(out var controle))
+            return false;
+
+        Vector3 origem = npc.transform.position;
+        Vector3 frente = Vector3.ProjectOnPlane(player.position - origem, Vector3.up).normalized;
+        if (frente.sqrMagnitude < 0.01f) frente = Vector3.forward;
+        Vector3 escala = player.lossyScale;
+        float raio = controle.radius * Mathf.Max(Mathf.Abs(escala.x), Mathf.Abs(escala.z));
+        float altura = Mathf.Max(2f * raio, controle.height * Mathf.Abs(escala.y));
+        Vector3 centro = player.TransformVector(controle.center);
+        Vector3 foco = npc.AlvoDaFalaRetomada;
+
+        foreach (float distancia in new[] { 1.8f, 2.5f })
+        foreach (float angulo in new[] { 0f, 45f, -45f, 90f, -90f, 135f, -135f, 180f })
+        {
+            Vector3 candidato = origem + Quaternion.AngleAxis(angulo, Vector3.up) * frente * distancia;
+            if (!Physics.Raycast(candidato + Vector3.up * 0.8f, Vector3.down, out var piso, 2.8f,
+                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) || piso.normal.y < 0.65f
+                || piso.transform.IsChildOf(npc.transform) || piso.transform.IsChildOf(player))
+                continue;
+
+            Vector3 sola = piso.point + Vector3.up * 0.06f;
+            var colisoes = Physics.OverlapCapsule(sola + Vector3.up * raio, sola + Vector3.up * (altura - raio),
+                raio, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            if (System.Array.Exists(colisoes, c => !c.transform.IsChildOf(player))) continue;
+
+            Vector3 olhos = sola + Vector3.up * (altura * 0.85f);
+            if (System.Array.Exists(Physics.RaycastAll(olhos, (foco - olhos).normalized, Vector3.Distance(olhos, foco),
+                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore),
+                h => !h.transform.IsChildOf(npc.transform) && !h.transform.IsChildOf(player)))
+                continue;
+
+            TransportarJogador(sola + Vector3.up * (altura * 0.5f) - centro);
+            return true;
+        }
+
+        Debug.LogWarning($"Checkpoint: não foi encontrado um ponto livre próximo de {npc.name}.", npc);
+        return false;
+    }
+
     internal async Task PrepararEntradaCheckpoint(string cenario, int visita, CancellationToken ct)
     {
         var missoes = MissionManager.Instance;
