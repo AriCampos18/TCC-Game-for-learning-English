@@ -981,7 +981,7 @@ using System.IO;
 using TMPro;
 using System;
 
-public class VisitorCenterNPC: InteracaoNPC, IRoteiroNpcCheckpoint
+public partial class VisitorCenterNPC: InteracaoNPC, IRoteiroNpcCheckpoint
 {
     // Preserve the dialogue key used by older A2 checkpoints.
     private const string FalaAtracoesA2Legada = "Here are some tourist attractions. The city garden is very popular.";
@@ -1103,6 +1103,9 @@ public class VisitorCenterNPC: InteracaoNPC, IRoteiroNpcCheckpoint
 
         if (dentroDaArea && !GameProgress.EstaEmDialogo)
         {
+#if UNITY_EDITOR
+            if (roteiroDinamicoEmTeste) chegouAoParqueEmTeste = true;
+#endif
             if (avisoCityPark == null && painelAvisoCityPark != null && !painelAvisoCityPark.activeSelf)
                 avisoCityPark = AvisoCompacto.AbrirNoPainel(painelAvisoCityPark, mensagemChegadaCityPark, inferior: true);
             movimento.y = 0f;
@@ -1147,7 +1150,12 @@ public class VisitorCenterNPC: InteracaoNPC, IRoteiroNpcCheckpoint
                 if (!finalizacaoIniciada)
                 {
                     finalizacaoIniciada = true;
-                    FinalizarCenarioAposChegada();
+#if UNITY_EDITOR
+                    if (roteiroDinamicoEmTeste)
+                        parqueConcluidoEmTeste = true;
+                    else
+#endif
+                        FinalizarCenarioAposChegada();
                 }
             }
         }
@@ -2238,7 +2246,11 @@ else if (nivelAtual == "A2-B1")
         return AbrirExercicio(tipo, fallback);
     }
 
-    public async Task AbrirExercicio(TipoExercicio tipo, ExercicioBase ex)
+    public Task AbrirExercicio(TipoExercicio tipo, ExercicioBase ex) =>
+        ApresentarExercicioVisitor(tipo, ex);
+
+    private async Task ApresentarExercicioVisitor(TipoExercicio tipo, ExercicioBase ex,
+        System.Action<bool?> resultadoEmTeste = null, System.Threading.CancellationToken cancelamento = default)
     {
         //Debug.Log("Abrindo exercício: " + tipo);
 
@@ -2253,16 +2265,30 @@ else if (nivelAtual == "A2-B1")
 
         DefinirCursorDesktop(true);
 
-        modalExercicio.Abrir(tipo, ex, this, faseAssociacao: tipo == TipoExercicio.Associacao);
+        modalExercicio.Abrir(tipo, ex, this, faseAssociacao: tipo == TipoExercicio.Associacao,
+            resultadoEmTeste: resultadoEmTeste);
 
         if (legenda != null) 
         {
             legenda.AjustarPosicaoPeloEstadoDoJogo(); 
         }
 
-        while (!modalExercicio.exercicioFinalizado)
+        try
         {
-            await Task.Yield();
+            while (!modalExercicio.exercicioFinalizado)
+            {
+                cancelamento.ThrowIfCancellationRequested();
+                if (resultadoEmTeste != null && (modalExercicio.panel == null || !modalExercicio.panel.activeInHierarchy))
+                    throw new System.InvalidOperationException("O painel do exercicio de teste foi ocultado.");
+                await Task.Yield();
+            }
+        }
+        catch when (resultadoEmTeste != null)
+        {
+            if (modalExercicio != null) modalExercicio.Fechar();
+            if (this != null && PertenceAoCenarioAtivo)
+                await SairModoExercicio(tipo);
+            throw;
         }
 
         if (modalLegenda != null)

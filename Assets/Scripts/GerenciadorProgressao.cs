@@ -36,13 +36,24 @@ public class GerenciadorProgressao : MonoBehaviour
         cenarioFinalizado ? 0f
             : Fracao(exerciciosAcertados + recuperados.Count, totalAvaliavel));
 
-    private static float CalcularAproveitamento(int quantidade, bool extra, float anteriores, float atual) =>
+    internal static float CalcularAproveitamento(int quantidade, bool extra, float anteriores, float atual) =>
         extra ? 100f * atual : (100f / Math.Max(1, quantidade)) * (anteriores + atual);
 
-    private static float Fracao(int acertos, int total) =>
+    internal static float Fracao(int acertos, int total) =>
         total > 0 ? Math.Clamp(acertos / (float)total, 0f, 1f) : 0f;
 
-    private static int QuantidadeInicial(string nivel) => nivel is "A1" or "A2" or "B1" ? 2 : 1;
+    internal static int QuantidadeInicial(string nivel) => nivel is "A1" or "A2" or "B1" ? 2 : 1;
+
+    internal enum DecisaoDesempenho { Nenhuma, Avancar, Extra, Regredir, Manter }
+
+    internal static DecisaoDesempenho DecidirDesempenho(string nivel, bool extra, float acuracia)
+    {
+        if (extra) return acuracia >= 75f ? DecisaoDesempenho.Avancar : DecisaoDesempenho.Manter;
+        if (nivel is not ("A1" or "A1-A2" or "A2" or "A2-B1" or "B1"))
+            return DecisaoDesempenho.Nenhuma;
+        if (acuracia >= 75f) return DecisaoDesempenho.Avancar;
+        return nivel == "A1" || acuracia >= 50f ? DecisaoDesempenho.Extra : DecisaoDesempenho.Regredir;
+    }
 
     private static (string Npc, string Ponto, int Ordem) EtapaDaChave(JObject chave) =>
         ((string)chave["npc_key"], (string)chave["point_key"], (int)chave["ordem"]);
@@ -362,7 +373,7 @@ public class GerenciadorProgressao : MonoBehaviour
                 $"Acurácia do cenário extra: {acuraciaExtra:F1}%"
             );
 
-            if (acuraciaExtra >= 75f)
+            if (DecidirDesempenho(nivelAtual, true, acuraciaExtra) == DecisaoDesempenho.Avancar)
             {
                 AvancarOuConcluir();
             }
@@ -423,36 +434,17 @@ public class GerenciadorProgressao : MonoBehaviour
             $"{acuracia:F1}%"
         );
 
-        if (nivelAtual == "A1")
+        switch (DecidirDesempenho(nivelAtual, false, acuracia))
         {
-            // A1: qualquer resultado abaixo de 75%
-            // exige um cenário extra.
-            if (acuracia >= 75f)
-            {
+            case DecisaoDesempenho.Avancar:
                 AvancarOuConcluir();
-            }
-            else
-            {
+                break;
+            case DecisaoDesempenho.Extra:
                 SolicitarCenarioExtra();
-            }
-        }
-        else if (nivelAtual == "A2" ||
-                 nivelAtual == "B1" ||
-                 nivelAtual == "A1-A2" ||
-                 nivelAtual == "A2-B1")
-        {
-            if (acuracia >= 75f)
-            {
-                AvancarOuConcluir();
-            }
-            else if (acuracia >= 50f)
-            {
-                SolicitarCenarioExtra();
-            }
-            else
-            {
+                break;
+            case DecisaoDesempenho.Regredir:
                 RegredirNivel();
-            }
+                break;
         }
     }
 

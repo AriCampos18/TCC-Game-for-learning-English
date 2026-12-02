@@ -612,7 +612,7 @@ public class RestaurantClient : InteracaoNPC, IRoteiroNpcCheckpoint
                 "Hi! Is this your first time at this restaurant?",
                 "Have you tried the hamburger here before?",
                 "I come here quite often. The hamburgers are really good, and the portions are quite large.",
-                "I agree! The fries are delicious, too."
+                "For sure! The fries are delicious, too."
             };
 
             exerciciosSpeaking.Add(new ExercicioSpeaking()
@@ -843,7 +843,8 @@ public class RestaurantClient : InteracaoNPC, IRoteiroNpcCheckpoint
         var exerciciosSpeaking = descricao?.exerciciosSpeaking ?? this.exerciciosSpeaking;
 
         var roteiro = new RoteiroNpcCheckpoint(this, visita, () => estadoMesa ?? garcom?.EstadoMesaDuranteCliente());
-        void Fala(int indice) => roteiro.Fala(dialogoAtual[indice], () => PlayAudioETexto(indice));
+        void Fala(int indice, string textoIdentidade = null) =>
+            roteiro.Fala(dialogoAtual[indice], () => PlayAudioETexto(indice), textoIdentidade: textoIdentidade);
         void Exercicio(string ponto, int ordem, ExercicioBase fallback) =>
             roteiro.Exercicio(ponto, ordem, () => AbrirExercicioDoPonto(ponto, ordem, fallback), modelo: fallback);
 
@@ -865,7 +866,7 @@ public class RestaurantClient : InteracaoNPC, IRoteiroNpcCheckpoint
                 Exercicio("menu_experience", 1, exerciciosSpeaking[1]);
                 Fala(2);
                 Exercicio("meal_comment", 1, exerciciosCriarFrases[0]);
-                Fala(3);
+                Fala(3, textoIdentidade: "I agree! The fries are delicious, too.");
                 break;
         }
         return roteiro;

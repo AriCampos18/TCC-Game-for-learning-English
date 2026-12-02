@@ -553,7 +553,7 @@ public class InteracaoNPC : MonoBehaviour
         return transform.position + Vector3.up * 1.4f;
     }
 
-    private async Task VirarParaPlayer()
+    protected async Task VirarParaPlayer()
     {
         if (movimentoPlayer == null)
             return;

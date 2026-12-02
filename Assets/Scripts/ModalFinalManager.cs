@@ -485,6 +485,17 @@ public class ModalFinalManager : MonoBehaviour
         CheckpointJogo.Instance?.ResultadoProgressao(resultado, nivelAnterior, nivelNovo);
     }
 
+#if UNITY_EDITOR
+    internal void MostrarResultadoDinamicoEmTeste(int visita)
+    {
+        var sessao = SessaoCenario.Atual;
+        if (CheckpointJogo.Instance != null || !sessao.Permite("Visitor Center", visita) || sessao.Nivel != "A1"
+            || !sessao.MostrarResultado(visita))
+            throw new System.InvalidOperationException("Resultado dinamico fora da visita isolada.");
+        ExibirResultado(visita, "ContinuarCenarios", "A1", "A1", avaliarAoContinuar: false);
+    }
+#endif
+
     internal void MostrarResultadoDaVisita(int visitaOrigem, string resultado, string nivelAnterior, string nivelNovo)
     {
         var sessao = SessaoCenario.Atual;

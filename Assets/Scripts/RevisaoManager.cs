@@ -622,6 +622,55 @@ public class RevisaoManager : MonoBehaviour
         return exercicio.npcOrigem;
     }
 
+#if UNITY_EDITOR
+    internal async Task ApresentarRevisaoDinamicaEmTeste(VisitorCenterNPC npc, ModalExercicio modal,
+        GameObject legenda, AvaliacaoRoteiroDinamico avaliacao, System.Action atualizarBarra, CancellationToken token)
+    {
+        if (CheckpointJogo.Instance != null || !SessaoCenario.Atual.Permite("Visitor Center", visitaAtual))
+            throw new System.InvalidOperationException("Revisao dinamica fora da visita isolada.");
+        var fila = avaliacao.FilaRevisao().ToArray();
+        if (fila.Length == 0) return;
+
+        var aviso = ObterModalAvisoRevisao(null);
+        if (aviso == null) throw new System.InvalidOperationException("Aviso de revisao indisponivel.");
+        try
+        {
+            aviso.SetActive(true);
+            if (!aviso.activeInHierarchy)
+                throw new System.InvalidOperationException("O aviso de revisao esta sob um objeto inativo.");
+            while (aviso != null && aviso.activeSelf && SessaoCenario.Atual.Permite("Visitor Center", visitaAtual))
+            {
+                token.ThrowIfCancellationRequested();
+                await Task.Yield();
+            }
+        }
+        finally
+        {
+            if (aviso != null) aviso.SetActive(false);
+        }
+
+        foreach (var item in fila)
+        {
+            token.ThrowIfCancellationRequested();
+            bool speakingLivre = item.Modelo is ExercicioSpeaking speaking && speaking.modoLivre;
+            if (speakingLivre)
+                item.Modelo.enunciado = "Context: " + item.Contexto + "\n\n" + item.Modelo.enunciado;
+            string contextoVisual = !speakingLivre && item.Tipo is
+                (TipoExercicio.Speaking or TipoExercicio.Alternativas or TipoExercicio.Writing) ? item.Contexto : null;
+            bool registrado = false;
+            bool abriu = await AbrirExercicioRevisao(modal, npc, legenda, item.Tipo, item.Modelo,
+                contextoVisual: contextoVisual, resultadoEmTeste: correto =>
+                {
+                    if (!avaliacao.RegistrarResultadoApresentado(item.StepId, correto, true, item.Contexto)) return;
+                    registrado = true;
+                    atualizarBarra();
+                }, cancelamento: token);
+            if (!abriu || !registrado)
+                throw new System.InvalidOperationException("A revisao terminou sem resultado.");
+        }
+    }
+#endif
+
     private async Task<bool> AbrirExercicioRevisao(
         ModalExercicio modalExercicio,
         InteracaoNPC npcApresentador,
@@ -630,7 +679,9 @@ public class RevisaoManager : MonoBehaviour
         ExercicioBase exercicio,
         bool revisao = true,
         bool faseAssociacao = false,
-        string contextoVisual = null)
+        string contextoVisual = null,
+        System.Action<bool?> resultadoEmTeste = null,
+        CancellationToken cancelamento = default)
     {
         string itemDiagnostico = npcApresentador is RestaurantWaiterNPC && SessaoCenario.Atual.Nivel == "A2"
             && exercicio?.pointKey == "bill_request" && exercicio.ordemBanco == 1
@@ -655,14 +706,15 @@ public class RevisaoManager : MonoBehaviour
             if (!SessaoCenario.Atual.Permite(npcApresentador.Cenario, visita))
                 return false;
             CheckpointJogo.Instance?.DiagnosticarEtapa($"review modal: open {itemDiagnostico}");
-            modalExercicio.Abrir(tipo, exercicio, npcApresentador, revisao, faseAssociacao, contextoVisual);
+            modalExercicio.Abrir(tipo, exercicio, npcApresentador, revisao, faseAssociacao, contextoVisual,
+                resultadoEmTeste);
             abertura = modalExercicio.VersaoAbertura;
             if (modalExercicio.panel == null || !modalExercicio.panel.activeInHierarchy || modalExercicio.exercicioFinalizado)
                 throw new System.InvalidOperationException($"O painel de revisao nao ficou ativo para {itemDiagnostico}.");
 
             CheckpointJogo.Instance?.DiagnosticarEtapa($"review modal: opened {itemDiagnostico}; await completion");
             CheckpointJogo.Instance?.ConfirmarAberturaRevisao(visita);
-            return await AguardarExercicioRevisao(modalExercicio);
+            return await AguardarExercicioRevisao(modalExercicio, cancelamento);
         }
         catch (System.Exception erro)
         {
@@ -676,7 +728,7 @@ public class RevisaoManager : MonoBehaviour
         }
     }
 
-    private async Task<bool> AguardarExercicioRevisao(ModalExercicio modalExercicio)
+    private async Task<bool> AguardarExercicioRevisao(ModalExercicio modalExercicio, CancellationToken cancelamento)
     {
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
@@ -686,6 +738,7 @@ public class RevisaoManager : MonoBehaviour
         {
             if (modalExercicio.panel == null || !modalExercicio.panel.activeInHierarchy)
                 throw new System.InvalidOperationException("O painel de revisao foi ocultado antes da conclusao.");
+            cancelamento.ThrowIfCancellationRequested();
             await Task.Yield();
         }
 

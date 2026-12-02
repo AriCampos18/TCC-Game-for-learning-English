@@ -697,6 +697,7 @@ public class ModalExercicio : MonoBehaviour
     private bool aguardandoOkFinal = false;
     private string textoOriginalBotao = "Confirm your Answer";
     private bool modoRevisao = false;
+    private System.Action<bool?> resultadoRoteiroEmTeste;
     private ApresentacaoModal apresentacaoModal;
 
     public Vector2 posicaoLegendaRepeticao = new Vector2(350f, 50f);
@@ -779,7 +780,7 @@ public class ModalExercicio : MonoBehaviour
             if (associacaoUI == null || !associacaoUI.PodeContinuar)
                 return;
 
-            if (RevisaoManager.Instance != null)
+            if (resultadoRoteiroEmTeste == null && RevisaoManager.Instance != null)
                 RevisaoManager.Instance.ConcluirAssociacao(exercicioAtual);
 
             Fechar();
@@ -1122,6 +1123,11 @@ public class ModalExercicio : MonoBehaviour
 
     private void RegistrarResultadoExercicio(bool acertou)
     {
+        if (resultadoRoteiroEmTeste != null)
+        {
+            resultadoRoteiroEmTeste(acertou);
+            return;
+        }
         if (!modoRevisao)
             GerenciadorProgressao.Instance?.RegistrarResultado(exercicioAtual, acertou, npcAtual);
 
@@ -1204,7 +1210,7 @@ public class ModalExercicio : MonoBehaviour
 
     private void RegistrarErroParaRevisao()
     {
-        if (!modoRevisao)
+        if (resultadoRoteiroEmTeste == null && !modoRevisao)
         {
             if (RevisaoManager.Instance != null)
             {
@@ -1245,17 +1251,23 @@ public class ModalExercicio : MonoBehaviour
         InteracaoNPC npc,
         bool revisao = false,
         bool faseAssociacao = false,
-        string contextoVisual = null)
+        string contextoVisual = null,
+        System.Action<bool?> resultadoEmTeste = null)
     {
+        if (resultadoEmTeste != null && (CheckpointJogo.Instance != null || npc is not VisitorCenterNPC
+            || SessaoCenario.Atual.Nivel != "A1"))
+            throw new System.InvalidOperationException("O apresentador dinamico exige uma visita isolada de teste.");
         if (npc == null || !npc.PertenceAoCenarioAtivo)
             throw new System.OperationCanceledException("Exercício de uma visita inativa.");
 
         try
         {
+            resultadoRoteiroEmTeste = resultadoEmTeste;
             AbrirConteudo(tipo, ex, npc, revisao, faseAssociacao, contextoVisual);
         }
         catch
         {
+            resultadoRoteiroEmTeste = null;
             RestaurarApresentacaoModal();
             if (panel != null) panel.SetActive(false);
             throw;
@@ -1276,6 +1288,7 @@ public class ModalExercicio : MonoBehaviour
         if (tipo == TipoExercicio.Associacao
             && !revisao
             && !faseAssociacao
+            && resultadoRoteiroEmTeste == null
             && RevisaoManager.Instance != null
             && RevisaoManager.Instance.DeveAdiarAssociacoes)
         {
@@ -1390,7 +1403,7 @@ public class ModalExercicio : MonoBehaviour
                 enunciado != null ? enunciado.rectTransform : null,
                 confirmarResposta != null ? confirmarResposta.transform as RectTransform : null))
                 Debug.LogError("Não foi possível inicializar o exercício de associação.");
-            else if (!modoRevisao && GerenciadorProgressao.Instance?.ResultadoRegistrado(ex, npc) is bool acertou)
+            else if (resultadoRoteiroEmTeste == null && !modoRevisao && GerenciadorProgressao.Instance?.ResultadoRegistrado(ex, npc) is bool acertou)
             {
                 associacaoUI.RestaurarResultado(acertou);
                 if (confirmarResposta != null)
@@ -1517,6 +1530,7 @@ public class ModalExercicio : MonoBehaviour
         if (!acertou)
             RegistrarErroParaRevisao();
         RegistrarResultadoExercicio(acertou);
+        if (resultadoRoteiroEmTeste != null) return;
         if (modoRevisao)
             RevisaoManager.Instance?.RegistrarAssociacaoRevisada(exercicioAtual, npcAtual);
         else
@@ -1531,6 +1545,7 @@ public class ModalExercicio : MonoBehaviour
         RestaurarEnunciadoExibido(versaoExercicio);
         versaoExercicio++;
         exercicioFinalizado = true;
+        resultadoRoteiroEmTeste = null;
         RestaurarApresentacaoModal();
         if (panel != null)
             panel.SetActive(false);
@@ -1554,7 +1569,12 @@ public class ModalExercicio : MonoBehaviour
     public void FinalizarExercicio()
     {
         if (tipoAtual == TipoExercicio.Speaking && !modoRevisao && !exercicioFinalizado && ExercicioVigente(versaoExercicio))
-            GerenciadorProgressao.Instance?.RegistrarExercicioPulado(exercicioAtual, npcAtual);
+        {
+            if (resultadoRoteiroEmTeste != null)
+                resultadoRoteiroEmTeste(null);
+            else
+                GerenciadorProgressao.Instance?.RegistrarExercicioPulado(exercicioAtual, npcAtual);
+        }
         Fechar();
     }
 }
