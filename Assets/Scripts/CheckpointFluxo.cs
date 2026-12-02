@@ -612,6 +612,51 @@ internal sealed partial class CheckpointJogo
         };
     }
 
+    private const string AvisoRevisaoPendente = "review.notice_pending";
+
+    private static bool AceitaPoseLivre(string fase, string passo) =>
+        fase == "review" || (fase == "scenario_active" &&
+            (passo is VisitorAguardandoParque or AirportAguardandoPortao or HomeAguardandoSaida
+                or CollegeAguardandoSecretaria or CollegeAguardandoDocumento));
+
+    private static JObject PoseLivre(ModalSelecaoCenario selecao, string cenario)
+    {
+        if (selecao == null || !selecao.CapturarPoseSegura(out var p, out float yaw, out float pitch))
+            return null;
+        if (!PoseDentroDoCenario(selecao, cenario, p)) return null;
+        return new JObject
+        {
+            ["anchor_key"] = PerfilRevisao(cenario).Prefixo + ".free",
+            ["position"] = new JObject { ["x"] = p.x, ["y"] = p.y, ["z"] = p.z },
+            ["yaw_deg"] = yaw, ["camera_pitch_deg"] = pitch
+        };
+    }
+
+    private static bool PoseDentroDoCenario(ModalSelecaoCenario selecao, string cenario, Vector3 posicao)
+    {
+        var entrada = selecao.ObterPontoDestino(cenario);
+        return entrada != null && (posicao - entrada.position).sqrMagnitude <= 250f * 250f;
+    }
+
+    private void AtualizarPoseLivreCheckpoint()
+    {
+        if (!PodeSalvarManual || pendenteRejeitado || !SessaoCenario.Atual.EmJogo) return;
+        var atual = dispositivo.Atual;
+        var visita = atual["visit"];
+        string cenario = SessaoCenario.Atual.Nome;
+        if ((string)visita?["visit_id"] != VisitaId || NomeCenario((int?)visita?["scenario_id"] ?? 0) != cenario
+            || !AceitaPoseLivre((string)atual["phase"], (string)visita?["step_key"]))
+            return;
+        var selecao = FindAnyObjectByType<ModalSelecaoCenario>(FindObjectsInactive.Include);
+        var pose = PoseLivre(selecao, cenario);
+        if (pose == null || JToken.DeepEquals(atual["pose"], pose)) return;
+
+        var atualizado = (JObject)atual.DeepClone();
+        atualizado["pose"] = pose;
+        dispositivo.Atual = atualizado;
+        dispositivo.Alterado = true;
+    }
+
     private static void RegistrarCestaNoMarco(JObject visita)
     {
         var raio = FindAnyObjectByType<RaioCentralInteracao>();
@@ -764,6 +809,8 @@ internal sealed partial class CheckpointJogo
             : caminhoAirport ? "airport.checkin_finished"
             : passo == CollegeAguardandoSecretaria ? "college.reception_finished"
             : caminhoHome ? "home.dialogue_finished" : perfil.Marco);
+        if (revisao && !RevisaoManager.Instance.AvisoConfirmado)
+            marcos.Add(AvisoRevisaoPendente);
         if (cenario == "Hotel" && passo != HotelCartao && MissoesHotel.UsaCartao(contexto.Nivel))
             marcos.Add("hotel.card_collected");
         var inicios = cursor == null ? marcos : MissionManager.Instance.CapturarIniciosCheckpoint();
@@ -803,7 +850,17 @@ internal sealed partial class CheckpointJogo
             ["position"] = new JObject { ["x"] = p.x, ["y"] = p.y, ["z"] = p.z },
             ["yaw_deg"] = ancora.eulerAngles.y, ["camera_pitch_deg"] = 0
         };
-        Capturar(revisao ? "review" : "scenario_active", visita, pose);
+        string fase = revisao ? "review" : "scenario_active";
+        if (AceitaPoseLivre(fase, passo))
+        {
+            var anterior = dispositivo?.Atual;
+            var poseAnterior = anterior?["pose"] as JObject;
+            bool mesmoMarco = (string)anterior?["visit"]?["visit_id"] == VisitaId
+                && (string)anterior?["visit"]?["step_key"] == passo
+                && (string)poseAnterior?["anchor_key"] == perfil.Prefixo + ".free";
+            pose = PoseLivre(selecao, cenario) ?? (mesmoMarco ? poseAnterior : pose);
+        }
+        Capturar(fase, visita, pose);
     }
 
     private bool retomandoRevisao;
@@ -985,8 +1042,12 @@ internal sealed partial class CheckpointJogo
         string cenarioSalvo = NomeCenario((int?)visita?["scenario_id"] ?? 0);
         var perfil = PerfilRevisao(cenarioSalvo);
         bool entradaAtiva = TemEntradaAtiva(estado, perfil.Prefixo);
+        var poseSalva = estado["pose"] as JObject;
+        string ancoraSalva = (string)poseSalva?["anchor_key"];
+        bool permitePoseLivre = AceitaPoseLivre(fase, passo);
+        bool poseLivre = permitePoseLivre && ancoraSalva == perfil.Prefixo + ".free";
         bool perfilConfere = perfil.Prefixo != null && (string)visita?["npc_key"] == perfil.Npc
-            && (string)estado["pose"]?["anchor_key"] == perfil.Prefixo + ".entrance";
+            && (ancoraSalva == perfil.Prefixo + ".entrance" || poseLivre || (permitePoseLivre && poseSalva == null));
         bool hotelInterno = perfilConfere && cenarioSalvo == "Hotel" && fase == "scenario_active"
             && MissoesHotel.UsaCartao((string)visita?["level"]) && (passo == HotelCartao || passo == HotelAssociacao);
         var associacao = AssociacaoFinal(cenarioSalvo, (string)visita?["level"]);
@@ -1133,6 +1194,9 @@ internal sealed partial class CheckpointJogo
                     }
                     var revisao = RevisaoManager.Instance;
                     revisao.IniciarCenario(cenario);
+                    bool avisoPendente = (visita["milestones"] as JArray)?.Values<string>()
+                        .Contains(AvisoRevisaoPendente) == true;
+                    revisao.RestaurarEstadoDoAviso(retomandoRevisao && !avisoPendente);
                     if (restaurarFila) DiagnosticarEtapa("rebuild review queue");
                     if (restaurarFila && !await revisao.RestaurarFilaCheckpoint(
                         cenario, versao, (JArray)visita["review"]["queue"],
@@ -1177,6 +1241,8 @@ internal sealed partial class CheckpointJogo
                     {
                         if (!SessaoCenario.Atual.Permite(cenario, versao))
                             return;
+                        if (permitePoseLivre)
+                            AplicarPoseDaRetomada(selecao, poseLivre ? poseSalva : null, cenario, retomandoRevisao);
                         if (retomarRoteiro != null)
                         {
                             visitaFalaRetomada = visita["line_key"] != null ? versao : 0;
@@ -1258,6 +1324,34 @@ internal sealed partial class CheckpointJogo
             DiagnosticarEtapa("open scenario or progression result modal");
             final.RetomarResultadoCheckpoint(versao, fase, decisao);
         }
+    }
+
+    private static void AplicarPoseDaRetomada(ModalSelecaoCenario selecao, JObject pose, string cenario, bool revisao)
+    {
+        static bool LerNumero(JToken token, float limite, out float valor)
+        {
+            valor = 0f;
+            if (token == null || token.Type is not (JTokenType.Float or JTokenType.Integer)) return false;
+            valor = (float)token;
+            return Mathf.Abs(valor) <= limite;
+        }
+        if (pose?["position"] is JObject p
+            && LerNumero(p["x"], 100000f, out float x) && LerNumero(p["y"], 100000f, out float y)
+            && LerNumero(p["z"], 100000f, out float z) && LerNumero(pose["yaw_deg"], 360f, out float yaw)
+            && LerNumero(pose["camera_pitch_deg"], 90f, out float pitch)
+            && PoseDentroDoCenario(selecao, cenario, new Vector3(x, y, z))
+            && selecao.RestaurarPoseSegura(new Vector3(x, y, z), yaw, pitch))
+            return;
+
+        if (revisao && cenario == "Visitor Center")
+        {
+            var visitante = FindAnyObjectByType<VisitorCenterNPC>();
+            var parque = visitante != null ? visitante.pontoChegadaCityPark : null;
+            if (parque != null && selecao.RestaurarPertoDaReferencia(parque))
+                return;
+        }
+        if (pose != null)
+            Debug.LogWarning("Checkpoint: posição livre indisponível ou obstruída. Usando referência segura do cenário.");
     }
 
     internal static bool TemEntradaAtiva(JObject estado, string prefixo)

@@ -1293,7 +1293,7 @@ public class ModalExercicio : MonoBehaviour
                 GarantirPainelAssociacao();
             if (panel.transform is RectTransform rect)
                 apresentacaoModal = new ApresentacaoModal(rect, ModoVR,
-                    lateral: !ModoVR && tipo != TipoExercicio.Associacao);
+                    lateral: !revisao && !ModoVR && tipo != TipoExercicio.Associacao);
         }
 
         if (enunciado != null && ex != null)

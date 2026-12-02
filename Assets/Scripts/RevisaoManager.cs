@@ -65,9 +65,13 @@ public class RevisaoManager : MonoBehaviour
         visitaAtual = SessaoCenario.Atual.Versao;
         finalizacaoEmAndamento = false;
         cenarioFinalizado = false;
+        AvisoConfirmado = false;
         exerciciosErrados.Clear();
         revisadosCheckpoint.RemoveAll();
     }
+
+    internal bool AvisoConfirmado { get; private set; }
+    internal void RestaurarEstadoDoAviso(bool confirmado) => AvisoConfirmado = confirmado;
 
     public bool DeveAdiarAssociacoes
     {
@@ -345,9 +349,13 @@ public class RevisaoManager : MonoBehaviour
             GameObject modalAvisoRevisao =
                 ObterModalAvisoRevisao(avisoRevisaoOverride);
 
-            if (modalAvisoRevisao != null)
+            if (!AvisoConfirmado)
             {
+                if (modalAvisoRevisao == null)
+                    throw new System.InvalidOperationException("O aviso de revisão não está configurado.");
                 modalAvisoRevisao.SetActive(true);
+                if (!modalAvisoRevisao.activeInHierarchy)
+                    throw new System.InvalidOperationException("O aviso de revisão está sob um objeto inativo.");
 
                 while (modalAvisoRevisao != null && modalAvisoRevisao.activeSelf
                     && SessaoCenario.Atual.Permite(cenario, visita))
@@ -359,6 +367,8 @@ public class RevisaoManager : MonoBehaviour
                         modalAvisoRevisao.SetActive(false);
                     return false;
                 }
+                AvisoConfirmado = true;
+                CheckpointJogo.Instance?.CapturarRevisao(cenario, visita);
             }
 
             foreach (ExercicioRevisao item in revisoes)
@@ -575,8 +585,9 @@ public class RevisaoManager : MonoBehaviour
         if (modalOverride != null)
             return modalOverride;
 
-        ModalBoasVindasGerenciador gerenciadorBoasVindas =
-            FindObjectOfType<ModalBoasVindasGerenciador>();
+        var gerenciadorBoasVindas = GerenciadorProgressao.Instance?.modalBoasVindasGerenciador;
+        if (gerenciadorBoasVindas == null)
+            gerenciadorBoasVindas = FindAnyObjectByType<ModalBoasVindasGerenciador>(FindObjectsInactive.Include);
 
         if (gerenciadorBoasVindas == null)
             return null;
@@ -628,16 +639,9 @@ public class RevisaoManager : MonoBehaviour
         if (modalLegenda != null)
             modalLegenda.SetActive(false);
 
-        bool enquadrarGarcom = npcApresentador is RestaurantWaiterNPC && tipo != TipoExercicio.Associacao
-            && npcApresentador.movimentoPlayer != null && npcApresentador.playerCamera != null;
         int visita = SessaoCenario.Atual.Versao;
         RectTransform rect = modalExercicio.panel.GetComponent<RectTransform>();
-        if (enquadrarGarcom)
-        {
-            CheckpointJogo.Instance?.DiagnosticarEtapa($"review modal: frame waiter for {itemDiagnostico}");
-            await npcApresentador.EntrarModoExercicio(tipo);
-        }
-        else if (rect != null && tipo != TipoExercicio.Associacao)
+        if (rect != null && tipo != TipoExercicio.Associacao)
         {
             rect.anchorMin = new Vector2(0.5f, 0.5f);
             rect.anchorMax = new Vector2(0.5f, 0.5f);
@@ -669,8 +673,6 @@ public class RevisaoManager : MonoBehaviour
         {
             if (abertura != 0 && contextoVisual != null && modalExercicio != null)
                 modalExercicio.RestaurarEnunciadoExibido(abertura);
-            if (enquadrarGarcom && npcApresentador != null && SessaoCenario.Atual.Permite(npcApresentador.Cenario, visita))
-                await npcApresentador.SairModoExercicio(tipo);
         }
     }
 

@@ -401,6 +401,7 @@ internal sealed partial class CheckpointJogo : MonoBehaviour
     {
         if (retomadaProtegida) return Task.CompletedTask;
         AtualizarCheckpointMissoes();
+        AtualizarPoseLivreCheckpoint();
         if (dispositivo?.Atual == null)
             Status = "Ainda não há ponto seguro para salvar";
         return !preparado || semPosse || dispositivo?.Atual == null ? Task.CompletedTask : Persistir();
@@ -458,6 +459,7 @@ internal sealed partial class CheckpointJogo : MonoBehaviour
         if (encerrando)
             return false;
         AtualizarCheckpointMissoes();
+        AtualizarPoseLivreCheckpoint();
         encerrando = true;
         if (retomadaProtegida || dispositivo?.Atual == null)
             return true;

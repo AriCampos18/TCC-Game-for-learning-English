@@ -519,6 +519,67 @@ public class ModalSelecaoCenario : MonoBehaviour
         return false;
     }
 
+    internal bool CapturarPoseSegura(out Vector3 posicao, out float yaw, out float pitch)
+    {
+        posicao = Vector3.zero;
+        yaw = pitch = 0f;
+        if (player == null) return false;
+        yaw = player.eulerAngles.y;
+        if (!AjustarPoseAoPiso(player.position, yaw, out posicao)) return false;
+        if (!ModoVR && player.TryGetComponent<FirstPlayerController>(out var controle) && controle.playerCamera != null)
+            pitch = Mathf.Clamp(Mathf.DeltaAngle(0f, controle.playerCamera.localEulerAngles.x), -89f, 89f);
+        return true;
+    }
+
+    internal bool RestaurarPoseSegura(Vector3 posicao, float yaw, float pitch)
+    {
+        if (!AjustarPoseAoPiso(posicao, yaw, out var destino)) return false;
+        TransportarJogador(destino);
+        player.rotation = Quaternion.Euler(0f, yaw, 0f);
+        if (!ModoVR && player.TryGetComponent<FirstPlayerController>(out var controle) && controle.playerCamera != null)
+        {
+            controle.playerCamera.localRotation = Quaternion.Euler(pitch, 0f, 0f);
+            controle.SincronizarRotacaoInterna();
+        }
+        return true;
+    }
+
+    internal bool RestaurarPertoDaReferencia(Transform referencia)
+    {
+        float yaw = referencia.eulerAngles.y;
+        if (RestaurarPoseSegura(referencia.position, yaw, 0f)) return true;
+        foreach (var deslocamento in new[] { Vector3.forward, Vector3.back, Vector3.left, Vector3.right })
+            if (RestaurarPoseSegura(referencia.position + deslocamento, yaw, 0f)) return true;
+        return false;
+    }
+
+    private bool AjustarPoseAoPiso(Vector3 posicao, float yaw, out Vector3 ajustada)
+    {
+        ajustada = posicao;
+        if (player == null || !player.TryGetComponent<CharacterController>(out var controle)) return false;
+        Vector3 escala = player.lossyScale;
+        float raio = controle.radius * Mathf.Max(Mathf.Abs(escala.x), Mathf.Abs(escala.z));
+        float altura = Mathf.Max(2f * raio, controle.height * Mathf.Abs(escala.y));
+        Vector3 centro = Quaternion.Euler(0f, yaw, 0f) * Vector3.Scale(controle.center, escala);
+        Vector3 sola = posicao + centro - Vector3.up * (altura * 0.5f);
+        var pisos = Physics.RaycastAll(sola + Vector3.up * 0.25f, Vector3.down, 0.85f,
+            Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        Array.Sort(pisos, (a, b) => a.distance.CompareTo(b.distance));
+        foreach (var piso in pisos)
+        {
+            if (piso.transform.IsChildOf(player)) continue;
+            if (piso.normal.y < 0.65f) return false;
+            var baseSegura = piso.point + Vector3.up * 0.04f;
+            var obstaculos = Physics.OverlapCapsule(baseSegura + Vector3.up * raio,
+                baseSegura + Vector3.up * (altura - raio), raio,
+                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            if (Array.Exists(obstaculos, c => !c.transform.IsChildOf(player))) return false;
+            ajustada = posicao + Vector3.up * (baseSegura.y - sola.y);
+            return true;
+        }
+        return false;
+    }
+
     internal async Task PrepararEntradaCheckpoint(string cenario, int visita, CancellationToken ct)
     {
         var missoes = MissionManager.Instance;
