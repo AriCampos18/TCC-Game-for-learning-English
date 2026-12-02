@@ -387,6 +387,7 @@ public sealed class AuthenticationUIController : MonoBehaviour
 
     private async Task<bool> AbrirJogoAutenticado()
     {
+        if (requestInProgress) return false;
         var tempo = System.Diagnostics.Stopwatch.StartNew();
         SetRequestInProgress(true);
         loginPanel.SetActive(false);
@@ -394,10 +395,12 @@ public sealed class AuthenticationUIController : MonoBehaviour
         BloquearControleDoJogador();
         CheckpointJogo checkpoint = null;
         AvisoCompacto aviso = null;
+        var resultado = CheckpointJogo.ResultadoConexao.Restauracao;
         try
         {
             aviso = AvisoCompacto.AbrirAutenticacao(gameObject, "Carregando progresso...");
-            if (await CheckpointJogo.Conectar(this))
+            resultado = await CheckpointJogo.Conectar(this);
+            if (resultado == CheckpointJogo.ResultadoConexao.Sucesso)
             {
                 if (this == null) return false;
                 checkpoint = CheckpointJogo.Instance;
@@ -415,6 +418,7 @@ public sealed class AuthenticationUIController : MonoBehaviour
         }
         catch (Exception exception)
         {
+            resultado = CheckpointJogo.ResultadoConexao.Restauracao;
             CheckpointJogo.DiagnosticarFalha(checkpoint?.EtapaDiagnostico ?? "authenticated game opening", exception, this);
         }
         finally
@@ -424,7 +428,7 @@ public sealed class AuthenticationUIController : MonoBehaviour
             Debug.Log($"Autenticação: preparação do checkpoint concluída em {tempo.ElapsedMilliseconds} ms.");
         }
 
-        if (this == null || (checkpoint != null
+        if (this == null || resultado == CheckpointJogo.ResultadoConexao.Cancelado || (checkpoint != null
             && (CheckpointJogo.Instance != checkpoint || !CheckpointJogo.PodeAvancar)))
             return false;
 
@@ -447,9 +451,21 @@ public sealed class AuthenticationUIController : MonoBehaviour
         BloquearControleDoJogador();
         OpenLogin();
         modeManager?.DefinirModoUI(true);
-        ShowAuthenticationError(loginStatusText,
-            "Não foi possível abrir um checkpoint seguro para esta conta.",
-            "A safe checkpoint could not be opened for this account.");
+        var (mensagem, ingles) = resultado switch
+        {
+            CheckpointJogo.ResultadoConexao.Conexao => (
+                "Não foi possível conectar ao serviço de progresso. Tente entrar novamente.",
+                "Could not connect to the progress service. Try signing in again."),
+            CheckpointJogo.ResultadoConexao.Autenticacao => (
+                "A sessão não pôde ser confirmada para carregar o progresso. Entre novamente.",
+                "Your session could not be verified to load progress. Sign in again."),
+            CheckpointJogo.ResultadoConexao.Validacao => (
+                "Não foi possível validar um checkpoint seguro para esta conta.",
+                "A safe checkpoint could not be validated for this account."),
+            _ => ("O checkpoint foi encontrado, mas não foi possível restaurar o progresso.",
+                "The checkpoint was found, but progress could not be restored.")
+        };
+        ShowAuthenticationError(loginStatusText, mensagem, ingles);
         return false;
     }
 

@@ -31,7 +31,43 @@ internal sealed class CheckpointApi
         Enviar($"api/scripts/versions/{versao}", null, ct);
 
     internal Task<JObject> Estado(CancellationToken ct) =>
-        Enviar("api/game/state?schema_version=1", null, ct);
+        LerEstadoComTentativas(token => Enviar("api/game/state?schema_version=1", null, token, aplicarPrazo: false),
+            () => sessao.AuthenticatedUserId == conta, TimeSpan.FromSeconds(15), ct,
+            (mensagem, aviso) =>
+            {
+                if (aviso) UnityEngine.Debug.LogWarning(mensagem);
+                else UnityEngine.Debug.Log(mensagem);
+            });
+
+    internal static async Task<JObject> LerEstadoComTentativas(Func<CancellationToken, Task<JObject>> ler,
+        Func<bool> contaAtual, TimeSpan duracao, CancellationToken ct, Action<string, bool> registrar = null)
+    {
+        for (int tentativa = 1; ; tentativa++)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!contaAtual()) throw new OperationCanceledException("A conta autenticada mudou.");
+            using var prazo = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            prazo.CancelAfter(duracao);
+            var tempo = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                var estado = await ler(prazo.Token);
+                prazo.Token.ThrowIfCancellationRequested();
+                if (!contaAtual()) throw new OperationCanceledException("A conta autenticada mudou.");
+                registrar?.Invoke($"[Checkpoint] leitura remota concluída; tentativa={tentativa} duração_ms={tempo.ElapsedMilliseconds}.", false);
+                return estado;
+            }
+            catch (Exception erro) when (!ct.IsCancellationRequested && contaAtual() &&
+                (erro is OperationCanceledException || erro is HttpRequestException
+                    || erro is CheckpointApiException api && api.Status is 408 or 502 or 503 or 504))
+            {
+                string motivo = prazo.IsCancellationRequested ? "timeout" : "conexão temporária";
+                registrar?.Invoke($"[Checkpoint] leitura remota: {motivo}; tentativa={tentativa} duração_ms={tempo.ElapsedMilliseconds}.", true);
+                if (tentativa == 2)
+                    throw new HttpRequestException("A leitura remota do checkpoint falhou nas duas tentativas.", erro);
+            }
+        }
+    }
 
     internal Task<JObject> Assumir(string escritor, string claim, long esperada, CancellationToken ct) =>
         Enviar("api/game/save", new JObject {
@@ -47,11 +83,11 @@ internal sealed class CheckpointApi
             ["checkpoint"] = pendente.Estado.DeepClone()
         }, ct);
 
-    private async Task<JObject> Enviar(string rota, JObject corpo, CancellationToken ct)
+    private async Task<JObject> Enviar(string rota, JObject corpo, CancellationToken ct, bool aplicarPrazo = true)
     {
         using (var prazo = CancellationTokenSource.CreateLinkedTokenSource(ct))
         {
-            prazo.CancelAfter(TimeSpan.FromSeconds(8));
+            if (aplicarPrazo) prazo.CancelAfter(TimeSpan.FromSeconds(8));
             for (int tentativa = 0; tentativa < 2; tentativa++)
             {
                 if (sessao.AuthenticatedUserId != conta)

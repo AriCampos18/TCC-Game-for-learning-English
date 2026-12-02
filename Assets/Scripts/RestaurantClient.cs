@@ -390,7 +390,7 @@ public class RestaurantClient : InteracaoNPC, IRoteiroNpcCheckpoint
     {
         base.Start();
         orientacaoDoModelo = CorrecaoDeOrientacaoImportada();
-        _ = ConfigurarPoseSentada();
+        _ = PrepararModeloInterativo();
         if (audioSourceComum == null)
         {
             audioSourceComum = gameObject.AddComponent<AudioSource>();
@@ -409,6 +409,55 @@ public class RestaurantClient : InteracaoNPC, IRoteiroNpcCheckpoint
 
     private Avatar avatarDoGlb;
     private Quaternion orientacaoDoModelo = Quaternion.identity;
+
+    private async Task PrepararModeloInterativo()
+    {
+        await ConfigurarPoseSentada();
+        if (this == null || !isActiveAndEnabled) return;
+
+        var malhas = GetComponentsInChildren<SkinnedMeshRenderer>();
+        if (TryGetComponent<DestacarObjeto>(out var destaque))
+        {
+            foreach (var malha in malhas)
+            {
+                if (malha.sharedMesh == null) continue;
+                if (!malha.TryGetComponent<Outline>(out var contorno))
+                    contorno = malha.gameObject.AddComponent<Outline>();
+                contorno.OutlineColor = Color.yellow;
+            }
+            destaque.RecarregarContornos();
+        }
+
+        // O collider original é uma caixa unitária no pivô de um GLB escalado.
+        // Use o tronco na pose sentada como alvo, sem mudar o Transform do cliente.
+        if (!TryGetComponent<BoxCollider>(out var alvo)) return;
+        var ossos = GetComponentsInChildren<Transform>();
+        Transform Osso(string nome) => Array.Find(ossos,
+            t => t.name.StartsWith(nome + "_", StringComparison.OrdinalIgnoreCase));
+        var peito = Osso("Spine_02");
+        var cabeca = Osso("Head");
+        var ombroEsquerdo = Osso("LeftArm");
+        var ombroDireito = Osso("RightArm");
+        if (peito == null || cabeca == null || ombroEsquerdo == null || ombroDireito == null) return;
+
+        float largura = Vector3.Distance(ombroEsquerdo.position, ombroDireito.position);
+        if (largura < 0.05f) return;
+        var caixa = new Bounds(peito.position, Vector3.zero);
+        caixa.Encapsulate(cabeca.position);
+        caixa.Encapsulate(ombroEsquerdo.position);
+        caixa.Encapsulate(ombroDireito.position);
+        caixa.Expand(new Vector3(largura * 0.6f, largura * 0.8f, largura * 0.6f));
+        var local = new Bounds(transform.InverseTransformPoint(caixa.center), Vector3.zero);
+        for (int x = -1; x <= 1; x += 2)
+        for (int y = -1; y <= 1; y += 2)
+        for (int z = -1; z <= 1; z += 2)
+        {
+            var canto = caixa.center + Vector3.Scale(caixa.extents, new Vector3(x, y, z));
+            local.Encapsulate(transform.InverseTransformPoint(canto));
+        }
+        alvo.center = local.center;
+        alvo.size = local.size;
+    }
 
     protected override Quaternion RotacaoDoModeloNaDirecao(Vector3 direcao) =>
         base.RotacaoDoModeloNaDirecao(direcao) * orientacaoDoModelo;
@@ -704,7 +753,7 @@ public class RestaurantClient : InteracaoNPC, IRoteiroNpcCheckpoint
     public override bool PodeInteragir()
     {
         return base.PodeInteragir() && garcom != null
-            && garcom.PodeReceberConversaDoCliente(DadosJogador.nivelUsuario);
+            && garcom.PodeReceberConversaDoCliente(SessaoCenario.Atual.Nivel);
     }
 
     protected override Task IniciarInteracao() => ExecutarConversa(0, null, null);
@@ -712,7 +761,7 @@ public class RestaurantClient : InteracaoNPC, IRoteiroNpcCheckpoint
     private async Task ExecutarConversa(int inicio, string[] estadoMesa, Func<Task> concluir)
     {
         int versao = SessaoCenario.Atual.Versao;
-        nivelAtual = DadosJogador.nivelUsuario;
+        nivelAtual = SessaoCenario.Atual.Nivel;
         if (garcom == null || (concluir == null && !garcom.PodeReceberConversaDoCliente(nivelAtual)))
         {
             LiberarControlePlayer();

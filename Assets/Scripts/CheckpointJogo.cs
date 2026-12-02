@@ -55,10 +55,12 @@ internal sealed partial class CheckpointJogo : MonoBehaviour
         }
     }
 
-    internal static async Task<bool> Conectar(AuthenticationUIController auth)
+    internal enum ResultadoConexao { Sucesso, Conexao, Autenticacao, Validacao, Restauracao, Cancelado }
+
+    internal static async Task<ResultadoConexao> Conectar(AuthenticationUIController auth)
     {
         if (!(auth.Session.AuthenticatedUserId is int id) || !auth.Session.IsAuthenticated)
-            return false;
+            return ResultadoConexao.Autenticacao;
         if (Instance != null)
         {
             var anterior = Instance;
@@ -71,6 +73,7 @@ internal sealed partial class CheckpointJogo : MonoBehaviour
         novo.conta = id;
         novo.sessao = auth.Session;
         novo.restaurando = true;
+        bool restaurandoConteudo = false;
         try
         {
             novo.api = new CheckpointApi(auth.BackendBaseUrl, auth.Session, id);
@@ -81,7 +84,7 @@ internal sealed partial class CheckpointJogo : MonoBehaviour
             novo.ValidarConta();
             try { await novo.AssumirPosse(inicial: true); }
             catch (Exception e) when (Temporaria(e) && novo.vinculoConferido && novo.dispositivo?.Atual != null
-                && !novo.vida.IsCancellationRequested)
+                && !novo.encerrando && !novo.vida.IsCancellationRequested)
             {
                 DiagnosticarFalha(novo.EtapaDiagnostico, e, novo);
                 novo.Status = "Salvo localmente • sincronização pendente";
@@ -89,6 +92,7 @@ internal sealed partial class CheckpointJogo : MonoBehaviour
             novo.ValidarConta();
             if (novo.dispositivo?.Atual != null)
             {
+                restaurandoConteudo = true;
                 var atual = novo.dispositivo.Atual;
                 try { await novo.Restaurar(atual); }
                 catch (InvalidDataException erro) when (MarcoAnteriorCompativel(atual, novo.dispositivo.MarcoAnterior))
@@ -109,19 +113,25 @@ internal sealed partial class CheckpointJogo : MonoBehaviour
             }
             novo.DiagnosticarEtapa("checkpoint connection and restore preparation complete");
             novo.preparado = true;
-            return true;
+            return ResultadoConexao.Sucesso;
         }
         catch (Exception e)
         {
+            var resultado = novo.encerrando || novo.vida.IsCancellationRequested || novo.sessao.AuthenticatedUserId != id
+                ? ResultadoConexao.Cancelado
+                : e is CheckpointApiException api && api.Status is 401 or 403
+                    ? ResultadoConexao.Autenticacao
+                    : Temporaria(e) && (!restaurandoConteudo || e is not OperationCanceledException)
+                        ? ResultadoConexao.Conexao
+                        : restaurandoConteudo ? ResultadoConexao.Restauracao : ResultadoConexao.Validacao;
             if (novo != null && !novo.descarregado)
-                DiagnosticarFalha(novo.EtapaDiagnostico, e, novo);
-            if (!Prevista(e)) throw;
-            return false;
+                DiagnosticarFalha($"{resultado} / {novo.EtapaDiagnostico}", e, novo);
+            return resultado;
         }
         finally
         {
             novo.restaurando = false;
-            if (novo != null && !novo.preparado && !novo.descarregado)
+            if (novo != null && !novo.preparado && !novo.descarregado && !novo.encerrando)
                 novo.Descartar();
         }
     }

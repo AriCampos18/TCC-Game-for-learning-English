@@ -13,6 +13,43 @@ using UnityEditor;
 using UnityEngine;
 using UnityEngine.UI;
 
+public sealed class CheckpointReadRetryTests
+{
+    [TestCase("normal", 1)]
+    [TestCase("retry", 2)]
+    [TestCase("exhausted", 2)]
+    [TestCase("cancelled", 1)]
+    public async Task LeituraRemotaRespeitaLimiteEToken(string caso, int chamadasEsperadas)
+    {
+        var api = typeof(GerenciadorProgressao).Assembly.GetType("CheckpointApi");
+        var executar = api.GetMethod("LerEstadoComTentativas", BindingFlags.Static | BindingFlags.NonPublic);
+        using var cancelamento = new CancellationTokenSource();
+        int chamadas = 0;
+        var resposta = new JObject();
+        async Task<JObject> Ler(CancellationToken token)
+        {
+            chamadas++;
+            if (caso == "normal" || (caso == "retry" && chamadas == 2))
+                return resposta;
+            if (caso == "cancelled") cancelamento.Cancel();
+            await Task.Delay(Timeout.Infinite, token);
+            return resposta;
+        }
+        var leitura = (Task<JObject>)executar.Invoke(null, new object[]
+        {
+            (Func<CancellationToken, Task<JObject>>)Ler, (Func<bool>)(() => true),
+            TimeSpan.FromMilliseconds(20), cancelamento.Token, null
+        });
+        if (caso == "exhausted")
+            Assert.ThrowsAsync<HttpRequestException>(async () => { await leitura; });
+        else if (caso == "cancelled")
+            Assert.CatchAsync<OperationCanceledException>(async () => { await leitura; });
+        else
+            Assert.That(await leitura, Is.SameAs(resposta));
+        Assert.That(chamadas, Is.EqualTo(chamadasEsperadas));
+    }
+}
+
 public sealed class ProgressaoRegressionTests
 {
     private const BindingFlags Interno = BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic;
