@@ -61,7 +61,7 @@ public sealed class RaycasterModalVR : GraphicRaycaster
                 var canvasAlvo = alvo.GetComponentInParent<Canvas>();
                 if (canvasAlvo == null || canvasAlvo.rootCanvas != canvasLocal) continue;
                 var dono = manager.PainelDe(alvo);
-                if (dono != painel)
+                if (dono != painel && !manager.PodeUsarEngrenagemPeloRaioDaSelecao(painel, alvo))
                 {
                     // A foreign decoration has no pointer target on the Meta surface.
                     // Keep real foreground controls as occluders.

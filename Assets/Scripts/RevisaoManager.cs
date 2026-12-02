@@ -351,22 +351,8 @@ public class RevisaoManager : MonoBehaviour
 
             if (!AvisoConfirmado)
             {
-                if (modalAvisoRevisao == null)
-                    throw new System.InvalidOperationException("O aviso de revisão não está configurado.");
-                modalAvisoRevisao.SetActive(true);
-                if (!modalAvisoRevisao.activeInHierarchy)
-                    throw new System.InvalidOperationException("O aviso de revisão está sob um objeto inativo.");
-
-                while (modalAvisoRevisao != null && modalAvisoRevisao.activeSelf
-                    && SessaoCenario.Atual.Permite(cenario, visita))
-                    await Task.Yield();
-
-                if (!SessaoCenario.Atual.Permite(cenario, visita))
-                {
-                    if (visitaAtual == visita && modalAvisoRevisao != null)
-                        modalAvisoRevisao.SetActive(false);
+                if (!await ApresentarAvisoRevisao(modalAvisoRevisao, npcApresentador, cenario, visita))
                     return false;
-                }
                 AvisoConfirmado = true;
                 CheckpointJogo.Instance?.CapturarRevisao(cenario, visita);
             }
@@ -622,6 +608,56 @@ public class RevisaoManager : MonoBehaviour
         return exercicio.npcOrigem;
     }
 
+    private async Task<bool> ApresentarAvisoRevisao(GameObject aviso, InteracaoNPC npc, string cenario, int visita,
+        CancellationToken token = default)
+    {
+        if (aviso == null)
+            throw new System.InvalidOperationException("O aviso de revisão não está configurado.");
+
+        var jogador = npc != null ? npc.movimentoPlayer : null;
+        if (jogador == null) jogador = FindAnyObjectByType<FirstPlayerController>();
+        bool desktop = !UnityEngine.XR.XRSettings.isDeviceActive;
+        var cursorAnterior = Cursor.lockState;
+        bool visivelAnterior = Cursor.visible;
+        bool olharAnterior = jogador != null && jogador.OlharSemMoverDiagnostico;
+        try
+        {
+            if (jogador != null)
+            {
+                jogador.PermitirOlharSemMover(false);
+                jogador.DesativarControle();
+            }
+            aviso.SetActive(true);
+            if (!aviso.activeInHierarchy)
+                throw new System.InvalidOperationException("O aviso de revisão está sob um objeto inativo.");
+            if (desktop)
+            {
+                Cursor.lockState = CursorLockMode.None;
+                Cursor.visible = true;
+            }
+            while (aviso != null && aviso.activeSelf && SessaoCenario.Atual.Permite(cenario, visita))
+            {
+                token.ThrowIfCancellationRequested();
+                await Task.Yield();
+            }
+            token.ThrowIfCancellationRequested();
+            return SessaoCenario.Atual.Permite(cenario, visita);
+        }
+        finally
+        {
+            if (visitaAtual == visita && aviso != null) aviso.SetActive(false);
+            if (SessaoCenario.Atual.Permite(cenario, visita))
+            {
+                if (jogador != null) jogador.PermitirOlharSemMover(olharAnterior);
+                if (desktop)
+                {
+                    Cursor.lockState = cursorAnterior;
+                    Cursor.visible = visivelAnterior;
+                }
+            }
+        }
+    }
+
 #if UNITY_EDITOR
     internal async Task ApresentarRevisaoDinamicaEmTeste(VisitorCenterNPC npc, ModalExercicio modal,
         GameObject legenda, AvaliacaoRoteiroDinamico avaliacao, System.Action atualizarBarra, CancellationToken token,
@@ -634,36 +670,8 @@ public class RevisaoManager : MonoBehaviour
 
         if ((bool?)checkpoint?.Estado?["snapshot"]?["review_started"] != true)
         {
-            var aviso = ObterModalAvisoRevisao(null);
-            if (aviso == null) throw new System.InvalidOperationException("Aviso de revisao indisponivel.");
-            bool desktop = !UnityEngine.XR.XRSettings.isDeviceActive;
-            var cursorAnterior = Cursor.lockState;
-            bool visivelAnterior = Cursor.visible;
-            try
-            {
-                aviso.SetActive(true);
-                if (desktop)
-                {
-                    Cursor.lockState = CursorLockMode.None;
-                    Cursor.visible = true;
-                }
-                if (!aviso.activeInHierarchy)
-                    throw new System.InvalidOperationException("O aviso de revisao esta sob um objeto inativo.");
-                while (aviso != null && aviso.activeSelf && SessaoCenario.Atual.Permite("Visitor Center", visitaAtual))
-                {
-                    token.ThrowIfCancellationRequested();
-                    await Task.Yield();
-                }
-            }
-            finally
-            {
-                if (aviso != null) aviso.SetActive(false);
-                if (desktop)
-                {
-                    Cursor.lockState = cursorAnterior;
-                    Cursor.visible = visivelAnterior;
-                }
-            }
+            if (!await ApresentarAvisoRevisao(ObterModalAvisoRevisao(null), npc, "Visitor Center", visitaAtual, token))
+                throw new System.OperationCanceledException("A visita da revisão foi encerrada.");
             if (checkpoint != null)
                 await checkpoint.Registrar(new Newtonsoft.Json.Linq.JObject
                     { ["kind"] = "review_start", ["step_id"] = "visitor.review" }, token);

@@ -164,6 +164,9 @@ public class ModalSelecaoCenario : MonoBehaviour
     public ModalFinalManager modalFinalManager;
     public GameObject modalSelecaoCenario;
 
+    internal bool SelecaoAberta => isActiveAndEnabled && modalSelecaoCenario != null
+        && modalSelecaoCenario.activeInHierarchy;
+
     internal bool EntradaAberta => isActiveAndEnabled
         || (modalFinalManager != null && modalFinalManager.IntroducaoAberta);
 

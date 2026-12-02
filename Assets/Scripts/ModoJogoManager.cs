@@ -561,11 +561,14 @@ public class ModoJogoManager : MonoBehaviour
         sessaoTemConfiguracoes |= CheckpointDinamicoEditor.Ativo != null
             && SessaoCenario.Atual.Permite("Visitor Center") && SessaoCenario.Atual.Nivel == "A1";
 #endif
-        aberturaConfiguracoes?.AtualizarVisibilidade(!autenticacaoAberta && !entradaAberta
-            && AuthenticationUIController.Instance?.Session?.IsAuthenticated == true
-            && sessaoTemConfiguracoes && CheckpointJogo.PodeAvancar && hud != null
+        bool hudDisponivel = hud != null
             && hud.modalBarraProgressao != null && hud.modalBarraProgressao.activeInHierarchy
-            && hud.modalMissoes != null && hud.modalMissoes.activeInHierarchy);
+            && hud.modalMissoes != null && hud.modalMissoes.activeInHierarchy;
+        aberturaConfiguracoes?.AtualizarVisibilidade(!autenticacaoAberta
+            && AuthenticationUIController.Instance?.Session?.IsAuthenticated == true
+            && sessaoTemConfiguracoes && CheckpointJogo.PodeAvancar
+            && (SelecaoDeCenarioAberta || (!entradaAberta && hudDisponivel)));
+        OrdenarEngrenagemNaSelecaoRV();
         AtualizarAtalhoConfiguracoesRV(vr);
         AtualizarSuperficiesXR(vr);
         if (configuracoes != null)
@@ -576,6 +579,29 @@ public class ModoJogoManager : MonoBehaviour
         {
             AlternarModoUI();
         }
+    }
+
+    internal bool SelecaoDeCenarioAberta => selecaoCenario != null && selecaoCenario.SelecaoAberta;
+
+    private void OrdenarEngrenagemNaSelecaoRV()
+    {
+        if (quadroHudRV == null) return;
+        if (!SelecaoDeCenarioAberta)
+        {
+            if (quadroHudRV.GetSiblingIndex() != 0) quadroHudRV.SetAsFirstSibling();
+            return;
+        }
+        var selecao = selecaoCenario.modalSelecaoCenario.transform;
+        if (quadroHudRV.parent == selecao.parent && quadroHudRV.GetSiblingIndex() < selecao.GetSiblingIndex())
+            quadroHudRV.SetSiblingIndex(selecao.GetSiblingIndex());
+    }
+
+    internal bool PodeUsarEngrenagemPeloRaioDaSelecao(Transform painel, Transform alvo)
+    {
+        var botao = aberturaConfiguracoes != null ? aberturaConfiguracoes.botaoConfiguracoes : null;
+        return SelecaoDeCenarioAberta && painel == selecaoCenario.modalSelecaoCenario.transform
+            && botao != null && botao.isActiveAndEnabled && botao.IsInteractable()
+            && (alvo == botao.transform || alvo.IsChildOf(botao.transform));
     }
 
     private void AtualizarAtalhoConfiguracoesRV(bool vr)

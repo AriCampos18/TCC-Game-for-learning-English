@@ -313,6 +313,18 @@ public class BotaoConfiguracoes : MonoBehaviour
             return;
 
         bool mesmaVisita = visitaAoAbrir == SessaoCenario.Atual.Versao && CheckpointJogo.PodeAvancar;
+        var modoJogo = ModoJogoManager.Instance;
+        if (mesmaVisita && modoJogo != null && modoJogo.SelecaoDeCenarioAberta)
+        {
+            if (firstPlayerControllerScript != null)
+            {
+                firstPlayerControllerScript.PermitirOlharSemMover(false);
+                firstPlayerControllerScript.DesativarControle();
+            }
+            modoJogo.DefinirModoUI(true);
+            return;
+        }
+
         if (firstPlayerControllerScript != null)
         {
             if (mesmaVisita && controleAnterior && SessaoCenario.Atual.EmJogo && !GameProgress.EstaEmDialogo)
