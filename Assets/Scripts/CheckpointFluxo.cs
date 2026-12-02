@@ -1209,7 +1209,7 @@ internal sealed partial class CheckpointJogo
             VisitaId = (string)visita["visit_id"];
             string cenario = cenarioSalvo;
             versao = contexto.Preparar(cenario, (string)visita["level"]);
-            if ((long?)visita["script_version_id"] is long roteiroSalvo)
+            if ((int?)visita["script_format"] != 2 && (long?)visita["script_version_id"] is long roteiroSalvo)
             {
                 string assinatura = (string)visita["script_digest"];
                 if (string.IsNullOrEmpty(assinatura))

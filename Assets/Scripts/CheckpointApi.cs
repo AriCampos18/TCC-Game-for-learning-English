@@ -84,8 +84,8 @@ internal sealed class CheckpointApi
         }, ct);
 
 #if UNITY_EDITOR
-    internal Task<JObject> LerPilotoDinamico(CancellationToken ct) =>
-        Enviar("api/game/editor-dynamic/pilot", null, ct);
+    internal Task<JObject> LerPilotoDinamico(CancellationToken ct, bool escolha = false) =>
+        Enviar(escolha ? "api/game/editor-dynamic/pilot?selection=1" : "api/game/editor-dynamic/pilot", null, ct);
 
     internal Task<JObject> LerDinamicoEmTeste(string visita, CancellationToken ct) =>
         Enviar($"api/game/editor-dynamic/{visita}", null, ct);

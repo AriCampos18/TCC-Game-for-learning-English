@@ -402,12 +402,15 @@ public sealed class AuthenticationUIController : MonoBehaviour
 #if UNITY_EDITOR
             if (ativarPilotoVisitorCenterA1)
             {
-                var piloto = await PrepararPilotoVisitorCenter();
-                aviso?.Dispose();
-                Close();
-                if (piloto != null) _ = piloto.ExecutarPilotoComDiagnostico();
-                else modeManager?.DefinirModoUI(true);
-                return true;
+                var (aberto, piloto) = await PrepararPilotoVisitorCenter();
+                if (aberto)
+                {
+                    aviso?.Dispose();
+                    Close();
+                    if (piloto != null) _ = piloto.ExecutarPilotoComDiagnostico();
+                    else modeManager?.DefinirModoUI(true);
+                    return true;
+                }
             }
 #endif
             resultado = await CheckpointJogo.Conectar(this);
@@ -483,22 +486,44 @@ public sealed class AuthenticationUIController : MonoBehaviour
 #if UNITY_EDITOR
     [SerializeField] private bool ativarPilotoVisitorCenterA1;
 
-    private async Task<VisitorCenterNPC> PrepararPilotoVisitorCenter()
+    internal async Task<bool> TentarSelecionarPilotoVisitorCenter()
+    {
+        if (!ativarPilotoVisitorCenterA1 || DadosJogador.nivelUsuario != "A1"
+            || CheckpointJogo.Instance == null) return false;
+        var (aberto, _) = await PrepararPilotoVisitorCenter(escolha: true);
+        return aberto;
+    }
+
+    private async Task<(bool Aberto, VisitorCenterNPC Npc)> PrepararPilotoVisitorCenter(bool escolha = false)
     {
         const string cenario = "Visitor Center";
         if (Session.AuthenticatedUserId is not int conta || !new Uri(BackendBaseUrl).IsLoopback)
             throw new InvalidOperationException("O piloto requer uma conta autenticada e backend local.");
         using var prazo = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(45));
         var api = new CheckpointApi(BackendBaseUrl, Session, conta);
-        var dados = await api.LerPilotoDinamico(prazo.Token);
+        var anterior = escolha ? CheckpointJogo.Instance : null;
+        if (anterior != null) await anterior.ConfirmarSelecaoParaPiloto();
+        Newtonsoft.Json.Linq.JObject dados;
+        try { dados = await api.LerPilotoDinamico(prazo.Token, escolha); }
+        catch (CheckpointApiException erro) when (erro.Status == 404) { return (false, null); }
         var selecao = FindAnyObjectByType<ModalSelecaoCenario>(FindObjectsInactive.Include);
         var final = FindAnyObjectByType<ModalFinalManager>(FindObjectsInactive.Include);
         var npc = FindAnyObjectByType<VisitorCenterNPC>(FindObjectsInactive.Include);
         if (selecao == null || final == null || npc == null)
             throw new InvalidOperationException("O piloto requer a cena demo_city_night.");
-        var checkpoint = await CheckpointDinamicoEditor.Abrir(BackendBaseUrl, Session,
+        anterior?.Descartar();
+        CheckpointDinamicoEditor checkpoint;
+        try
+        {
+            checkpoint = await CheckpointDinamicoEditor.Abrir(BackendBaseUrl, Session,
             Guid.Parse((string)dados["visit_id"]), (long)dados["version"], (string)dados["digest"], prazo.Token,
             dados["manifest"] as Newtonsoft.Json.Linq.JObject, dados);
+        }
+        catch
+        {
+            if (anterior != null) await CheckpointJogo.Conectar(this);
+            throw;
+        }
         Debug.Log($"[Piloto Visitor Center A1] script_version_id={(long)dados["version"]}; retomada={checkpoint.Estado != null}.", this);
         DadosJogador.nivelUsuario = "A1";
         int visita = SessaoCenario.Atual.Preparar(cenario, "A1");
@@ -510,14 +535,14 @@ public sealed class AuthenticationUIController : MonoBehaviour
             if (!final.MostrarInicioCenario(cenario))
                 throw new InvalidOperationException("Introducao do piloto indisponivel.");
             checkpoint.Ativar();
-            return null;
+            return (true, null);
         }
         if (!SessaoCenario.Atual.Iniciar(visita))
             throw new InvalidOperationException("Nao foi possivel retomar o piloto.");
         GerenciadorProgressao.Instance?.IniciarCenario();
         final.LiberarCenarioAtivo();
         checkpoint.Ativar();
-        return npc;
+        return (true, npc);
     }
 #endif
 

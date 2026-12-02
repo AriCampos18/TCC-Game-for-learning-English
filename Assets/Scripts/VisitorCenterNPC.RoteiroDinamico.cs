@@ -99,7 +99,7 @@ public partial class VisitorCenterNPC
             if (final == null) throw new InvalidOperationException("Modal final indisponivel.");
             checkpoint.Ativar();
             ultimaVisitaDinamicaEmTeste = visita;
-            final.MostrarResultadoDinamicoEmTeste(visita);
+            await checkpoint.ContinuarTrilha(cancelamento);
             return avaliacao;
         }
         string chegada = MissoesVisitorCenter.ChaveChegada("A1");
@@ -122,7 +122,8 @@ public partial class VisitorCenterNPC
         {
             if (this == null || cancelamento.IsCancellationRequested || CheckpointJogo.Instance != null
                 || !sessao.Permite(Cenario, visita)) return;
-            ProgressoNivelManager.Instance?.AtualizarVisual(avaliacao.Aproveitamento("A1", false, 0f));
+            ProgressoNivelManager.Instance?.AtualizarVisual(checkpoint?.Aproveitamento(avaliacao)
+                ?? avaliacao.Aproveitamento("A1", false, 0f));
         }
 
         async Task Aguardar(Func<bool> condicao)
@@ -246,7 +247,7 @@ public partial class VisitorCenterNPC
                         if (id is "visitor.park.release" or "visitor.park.arrive" or "visitor.park.dwell"
                             or "visitor.arrival_association")
                             await checkpoint.SalvarManual(cancelamento, reprocessarPendente: false);
-                        if (id == "visitor.review") final.MostrarResultadoDinamicoEmTeste(visita);
+                        if (id == "visitor.review") await checkpoint.ContinuarTrilha(cancelamento);
                     });
             }
             finally
@@ -295,6 +296,7 @@ internal sealed class CheckpointDinamicoEditor
     private bool encerrando;
     private readonly SemaphoreSlim envioRemoto = new(1, 1);
     private JObject manifesto;
+    private JObject progressoInicial;
     private Task envioEmSegundoPlano;
     private bool sincronizacaoBloqueada;
     private JObject tentativaRemotaEmAberto;
@@ -305,6 +307,40 @@ internal sealed class CheckpointDinamicoEditor
     internal JObject Estado => ProjetarEstado();
     internal bool Pendente => local.Pendente != null || TemFila;
     internal CancellationToken Token => vida.Token;
+
+    internal float Aproveitamento(AvaliacaoRoteiroDinamico avaliacao)
+    {
+        var anteriores = progressoInicial?["evaluation"]?["completed"] as JArray;
+        float soma = anteriores?.Sum(v => GerenciadorProgressao.Fracao((int)v["correct"], (int)v["graded"])) ?? 0f;
+        if (anteriores == null && (progressoInicial?["completed_visit_ids"] as JArray)?.Count == 1
+            && progressoInicial["cycle_totals"] is JObject totais)
+            soma = GerenciadorProgressao.Fracao((int)totais["correct"], (int)totais["graded"]);
+        return avaliacao.Aproveitamento("A1", (bool?)progressoInicial?["extra_pending"] == true, soma);
+    }
+
+    internal async Task ContinuarTrilha(CancellationToken ct)
+    {
+        await Sincronizar(ct);
+        var autenticacao = AuthenticationUIController.Instance;
+        if (autenticacao == null)
+            throw new InvalidOperationException("Sessao de autenticacao indisponivel.");
+        await api.SalvarDinamicoEmTeste(visita, new JObject
+        {
+            ["event"] = new JObject { ["kind"] = "progression_handoff" },
+            ["visit_id"] = visita, ["version"] = versao, ["base_revision"] = local.Revisao,
+            ["save_id"] = Guid.NewGuid().ToString(), ["writer_id"] = escritor,
+            ["writer_epoch"] = local.Geracao, ["checkpoint_binding"] = local.Vinculo
+        }, ct);
+        var resultado = await CheckpointJogo.Conectar(autenticacao);
+        if (resultado != CheckpointJogo.ResultadoConexao.Sucesso)
+            throw new IOException("Resultado salvo. Entre novamente para continuar a trilha.");
+        Ativo = null;
+        if (CheckpointJogo.Instance.RetomadaInterna)
+            await CheckpointJogo.Instance.ContinuarMarcoDepoisDoLogin();
+        else
+            ModoJogoManager.Instance?.DefinirModoUI(true);
+        vida.Cancel();
+    }
 
     internal void Ativar()
     {
@@ -501,6 +537,7 @@ internal sealed class CheckpointDinamicoEditor
         var sessaoEditor = new CheckpointDinamicoEditor(api, arquivo, local, visita, versao, digest, escritor,
             (string)remoto["legacy_base"], sessao);
         sessaoEditor.manifesto = (estado?["manifest"] as JObject) ?? manifesto;
+        sessaoEditor.progressoInicial = (remoto["checkpoint"] as JObject)?["progression"] as JObject;
         if (pendente != null)
             await sessaoEditor.ReenviarFormatoAnterior(ct);
         if (recuperouFila)

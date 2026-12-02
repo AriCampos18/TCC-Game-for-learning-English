@@ -409,6 +409,20 @@ public class ModalSelecaoCenario : MonoBehaviour
         }
 
         var sessao = SessaoCenario.Atual;
+#if UNITY_EDITOR
+        if (cenario == "Visitor Center" && AuthenticationUIController.Instance is { } auth)
+        {
+            preparando = true;
+            try { if (await auth.TentarSelecionarPilotoVisitorCenter()) return; }
+            catch (Exception erro)
+            {
+                CheckpointJogo.DiagnosticarFalha("dynamic scenario selection", erro, this);
+                MostrarStatus("Could not open the scenario. Try again.");
+                return;
+            }
+            finally { preparando = false; }
+        }
+#endif
         int visita = sessao.Preparar(cenario, DadosJogador.nivelUsuario);
         if (visita == 0)
         {

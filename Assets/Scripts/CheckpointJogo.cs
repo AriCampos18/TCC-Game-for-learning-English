@@ -142,6 +142,17 @@ internal sealed partial class CheckpointJogo : MonoBehaviour
         Destroy(gameObject);
     }
 
+#if UNITY_EDITOR
+    internal async Task ConfirmarSelecaoParaPiloto()
+    {
+        if (!PodeSalvarManual || (string)dispositivo.Atual["phase"] != "scenario_selection")
+            throw new InvalidOperationException("A selecao precisa estar pronta antes de iniciar o piloto.");
+        await SolicitarSincronizacao();
+        if (semPosse || dispositivo.Alterado || dispositivo.Pendente != null)
+            throw new InvalidOperationException("Sincronize a trilha atual antes de iniciar o piloto.");
+    }
+#endif
+
     private static bool MarcoAnteriorCompativel(JObject atual, JObject anterior)
     {
         var a = atual?["visit"];
