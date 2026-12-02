@@ -284,6 +284,12 @@ public sealed partial class ModalGerenciarExercicios
                 }
 
                 var destino = row ?? new Linha { Etapa = ancora.Etapa, Chave = "draft." + Guid.NewGuid().ToString("N") };
+                if (row == null && ancora.TrechoVisitor != null)
+                {
+                    destino.TrechoVisitor = ancora.TrechoVisitor;
+                    destino.Etapa = new DescricaoEtapaRoteiro(TipoEtapaRoteiro.Exercicio, destino.Chave,
+                        ancora.Etapa.Npc, null, ancora.Etapa.Ponto ?? destino.Chave, 1, ex);
+                }
                 ex.enunciado = texto;
                 ex.respostasEsperadas = (tipo == 0 || tipo == 2 || tipo == 4) ? referencias
                     : atual?.respostasEsperadas ?? new List<string>();

@@ -15,14 +15,17 @@ public sealed partial class ModalGerenciarExercicios
     private async void Mover(Linha row)
     {
         bool fala = row.Etapa.Tipo == TipoEtapaRoteiro.Fala;
-        if (!MesmaConta || movendo != null || (fala ? !FalaEditavel(row) : row.Exercicio == null || row.Exercicio is ExercicioAssociacao))
+        bool visitor = row.TrechoVisitor != null;
+        if (visitor && row.Protegida) return;
+        if (!MesmaConta || movendo != null || (fala ? !FalaEditavel(row) :
+            row.Exercicio == null || !visitor && row.Exercicio is ExercicioAssociacao))
         {
             if (MesmaConta && row.Exercicio is ExercicioAssociacao)
                 Avisar("Etapa protegida", "A Associação precisa permanecer na posição definida pelo roteiro.");
             return;
         }
 
-        if (row.Original != null && !PublicadoRevisado(row))
+        if (!visitor && row.Original != null && !PublicadoRevisado(row))
         {
             Avisar("Exercício publicado protegido", "A independência pedagógica e os gatilhos deste exercício ainda não foram validados.");
             return;
@@ -43,8 +46,8 @@ public sealed partial class ModalGerenciarExercicios
             textoVoltarAnterior = voltar.text;
             voltar.text = "Cancelar movimento";
         }
-        AtualizarModoMovimento(row.Original != null ? "Validando as missões do cenário…" : null);
-        if (row.Original == null)
+        AtualizarModoMovimento(!visitor && row.Original != null ? "Validando as missões do cenário…" : null);
+        if (visitor || row.Original == null)
             return;
 
         var token = new CancellationTokenSource();
@@ -113,6 +116,10 @@ public sealed partial class ModalGerenciarExercicios
 
     private bool DestinoValido(Linha origem, Linha destino)
     {
+        if (origem?.TrechoVisitor != null)
+            return origem != destino && !origem.Protegida && !destino.Excluida && destino.Ancora
+                && origem.TrechoVisitor == destino.TrechoVisitor
+                && roteiro.IndexOf(origem) + 1 != roteiro.IndexOf(destino);
         if (origem?.Etapa.Tipo == TipoEtapaRoteiro.Fala)
             return DestinoFalaValido(origem, destino);
         if (origem == null || destino == origem || origem.Etapa.Npc != destino.Etapa.Npc || !destino.Ancora || destino.Exercicio == null

@@ -142,7 +142,7 @@ public class MissionManager : MonoBehaviour
     public bool UsaCatalogoAirport => TemCatalogo("Airport");
     public bool UsaCatalogoMarket => TemCatalogo("Market");
 
-    public async Task PrepararCatalogoAsync(string cenario)
+    public async Task PrepararCatalogoAsync(string cenario, JArray missoesFixadas = null)
     {
         var sessao = SessaoCenario.Atual;
         int visita = sessao.Versao;
@@ -154,7 +154,9 @@ public class MissionManager : MonoBehaviour
         CatalogoMissoes novoCatalogo = null;
         try
         {
-            if (sessao.Roteiro != null)
+            if (missoesFixadas != null)
+                novoCatalogo = new CatalogoMissoes(missoesFixadas.ToObject<List<CatalogoMissoes.Definicao>>(), nivel, cenario);
+            else if (sessao.Roteiro != null)
                 novoCatalogo = new CatalogoMissoes(sessao.Roteiro.Missoes.ToObject<List<CatalogoMissoes.Definicao>>(), nivel, cenario);
             else
             {
@@ -178,7 +180,7 @@ public class MissionManager : MonoBehaviour
 
         if (novoCatalogo == null)
         {
-            if (sessao.Roteiro != null)
+            if (sessao.Roteiro != null || missoesFixadas != null)
                 throw new System.IO.InvalidDataException("Missoes da versao fixada indisponiveis.");
             ConfigurarCenario(cenario);
             return;

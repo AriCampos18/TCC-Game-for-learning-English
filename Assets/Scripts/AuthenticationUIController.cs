@@ -528,7 +528,8 @@ public sealed class AuthenticationUIController : MonoBehaviour
         DadosJogador.nivelUsuario = "A1";
         int visita = SessaoCenario.Atual.Preparar(cenario, "A1");
         if (visita == 0) throw new InvalidOperationException("Ja existe uma visita ativa.");
-        await selecao.PrepararEntradaCheckpoint(cenario, visita, prazo.Token);
+        await selecao.PrepararEntradaCheckpoint(cenario, visita, prazo.Token,
+            dados["manifest"]?["missions"] as Newtonsoft.Json.Linq.JArray);
         selecao.PosicionarEntradaCheckpoint(cenario);
         if (checkpoint.Estado == null)
         {

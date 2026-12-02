@@ -12,6 +12,7 @@ using UnityEngine.UI;
 public sealed partial class ModalGerenciarExercicios
 {
     [SerializeField] private Button botaoAnalisarRascunho;
+    private Button botaoValidarRascunho;
     private CancellationTokenSource analiseAtual;
 
     private static string LimitarIA(string valor, int tamanho) =>
@@ -39,7 +40,73 @@ public sealed partial class ModalGerenciarExercicios
         if (botaoAnalisarRascunho == null)
             botaoAnalisarRascunho = Filho<Button>(gameObject, "BtnAnalisarRascunho")
                 ?? BotaoAssistencia(botaoSalvar, "BtnAnalisarRascunho", "Analisar rascunho");
-        botaoAnalisarRascunho.onClick.AddListener(AnalisarRascunho);
+        botaoValidarRascunho = Filho<Button>(gameObject, "BtnValidarRascunho");
+        if (botaoValidarRascunho != null) botaoValidarRascunho.onClick.AddListener(ValidarRascunho);
+        botaoAnalisarRascunho.onClick.AddListener(ValidarOuAnalisarRascunho);
+    }
+
+    private void ValidarRascunho() => ValidarPrevia(false);
+
+    private void ValidarOuAnalisarRascunho()
+    {
+        if (botaoValidarRascunho == null && filtro == (6, "A1")
+            && revisoesRascunho.TryGetValue(filtro, out var revisao) && revisao.Base == 47)
+            ValidarPrevia(true);
+        else
+            AnalisarRascunho();
+    }
+
+    private async void ValidarPrevia(bool permitirAnalise)
+    {
+        bool RecorteSelecionado() => filtro == (6, "A1") && seletorCenario.value == 6 && seletorNivel.value == 1;
+        if (analiseAtual != null || consulta != null || !MesmaConta || submodal != null || aviso != null
+            || roteiro == null || movendo != null || !RecorteSelecionado()
+            || !revisoesRascunho.TryGetValue(filtro, out var revisao) || revisao.Base != 47)
+            return;
+
+        var linhas = roteiro;
+        var etapas = SerializarRascunho(linhas);
+        var administrador = conta;
+        using var pedido = new CancellationTokenSource();
+        analiseAtual = pedido;
+        var botao = botaoValidarRascunho ?? botaoAnalisarRascunho;
+        botao.interactable = false;
+        status.text = "Validando a prévia…";
+        bool Vigente() => this != null && isActiveAndEnabled && MesmaConta && conta == administrador
+            && roteiro == linhas && RecorteSelecionado() && !pedido.IsCancellationRequested;
+        try
+        {
+            var gerente = ExerciseManager.Instance ?? throw new InvalidOperationException();
+            var dados = new JObject { ["base_version_id"] = revisao.Base, ["revision"] = revisao.Revision, ["steps"] = etapas };
+            var resposta = await gerente.RequisitarRascunho(6, "A1", HttpMethod.Post, dados, pedido.Token, validar: true);
+            if (!Vigente()) return;
+            if (!JToken.DeepEquals(etapas, SerializarRascunho(linhas)))
+            {
+                status.text = "O rascunho mudou. Valide novamente.";
+                return;
+            }
+            if ((int?)resposta?["data"]?["preview"]?["exercise_count"] is not int quantidade)
+            {
+                status.text = "Prévia indisponível.";
+                Avisar("Revise o rascunho", TextoSeguroIA((string)resposta?["error"]?["message"]
+                    ?? "Não foi possível validar. Tente novamente."));
+                return;
+            }
+            status.text = $"Prévia validada · {quantidade} exercícios avaliáveis";
+            Avisar("Prévia executável", $"O roteiro tem {quantidade} exercícios avaliáveis. A versão dos aprendizes foi preservada."
+                + (permitirAnalise ? "\n\nDeseja analisar com IA?" : ""),
+                permitirAnalise ? AnalisarRascunho : null);
+        }
+        catch (Exception e) when (e is HttpRequestException || e is Newtonsoft.Json.JsonException
+            || e is InvalidOperationException || e is OperationCanceledException)
+        {
+            if (Vigente()) status.text = "Não foi possível validar a prévia. Tente novamente.";
+        }
+        finally
+        {
+            if (analiseAtual == pedido) analiseAtual = null;
+            if (botao != null) botao.interactable = true;
+        }
     }
 
     private async void AnalisarRascunho()

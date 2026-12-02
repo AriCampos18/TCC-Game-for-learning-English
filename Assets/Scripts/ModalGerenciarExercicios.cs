@@ -95,7 +95,9 @@ public sealed partial class ModalGerenciarExercicios : MonoBehaviour
         if (seletorNivel != null) seletorNivel.onValueChanged.RemoveListener(SelecionarNivel);
         if (botaoVoltar != null) botaoVoltar.onClick.RemoveListener(Voltar);
         if (botaoSalvar != null) botaoSalvar.onClick.RemoveListener(ResumirRascunho);
-        if (botaoAnalisarRascunho != null) botaoAnalisarRascunho.onClick.RemoveListener(AnalisarRascunho);
+        analiseAtual?.Cancel();
+        if (botaoAnalisarRascunho != null) botaoAnalisarRascunho.onClick.RemoveListener(ValidarOuAnalisarRascunho);
+        if (botaoValidarRascunho != null) botaoValidarRascunho.onClick.RemoveListener(ValidarRascunho);
         LimparLinhas();
         FecharSubmodal();
     }
@@ -166,10 +168,23 @@ public sealed partial class ModalGerenciarExercicios : MonoBehaviour
             }
             if (!Vigente())
                 return;
+            var gerente = ExerciseManager.Instance;
+            if ((cenario, nivel) == (6, "A1") && gerente != null)
+            {
+                var candidato = await gerente.RequisitarRascunho(cenario, nivel, System.Net.Http.HttpMethod.Get, null, token);
+                if (!Vigente()) return;
+                if (candidato?["data"] is Newtonsoft.Json.Linq.JObject dados
+                    && (string)dados["manifest"]?["authoring_format"] == "visitor_a1")
+                {
+                    ExibirBaseVisitor(dados);
+                    if (rolagem != null) rolagem.verticalNormalizedPosition = 1f;
+                    if (!RascunhoPendente) status.text = "Visitor Center A1 · rascunho";
+                    return;
+                }
+            }
             status.text = "Consultando o catálogo…";
             string nome = CheckpointJogo.NomeCenario(cenario);
             var linha = LinhaDoTempoExercicios.Criar(nome, nivel);
-            var gerente = ExerciseManager.Instance;
             var npcs = linha.Etapas.Where(e => e.Tipo == TipoEtapaRoteiro.Exercicio).Select(e => e.Npc).Distinct().ToArray();
             var catalogos = new Dictionary<string, ExerciseLoadResult>();
             foreach (string npc in npcs)

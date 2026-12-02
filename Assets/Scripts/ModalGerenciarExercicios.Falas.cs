@@ -30,6 +30,7 @@ public sealed partial class ModalGerenciarExercicios
 
     private bool AncoraFala(Linha linha)
     {
+        if (linha.TrechoVisitor != null) return linha.Ancora && !linha.Excluida;
         int i = roteiro.IndexOf(linha);
         if (i <= 0 || !FalaEstatica(linha) || linha.FalaNova
             || SessaoCenario.Id(SessaoCenario.CenarioDoNpc(linha.Etapa.Npc)) != filtro.cenario)
@@ -40,6 +41,7 @@ public sealed partial class ModalGerenciarExercicios
 
     private bool FalaEditavel(Linha linha)
     {
+        if (linha.TrechoVisitor != null) return !linha.Protegida && !linha.Excluida && roteiro.Contains(linha);
         if (linha.FalaNova) return !linha.Excluida && roteiro.Contains(linha);
         if (!AncoraFala(linha) || !FalaSocial.IsMatch(linha.Etapa.Texto)) return false;
         bool repetida = roteiro.Count(r => !r.FalaNova && r.Etapa.Npc == linha.Etapa.Npc
@@ -62,7 +64,8 @@ public sealed partial class ModalGerenciarExercicios
     {
         var botao = Filho<Button>(Instanciar(itemAdicionar, linha), "AdicionarExercicio");
         if (botao == null) return;
-        VinculosModaisTcc.Texto(botao.GetComponentInChildren<TMP_Text>(true), movendo != null ? "Mover para cá" : "+ Fala");
+        VinculosModaisTcc.Texto(botao.GetComponentInChildren<TMP_Text>(true), movendo != null ? "Mover para cá"
+            : linha.TrechoVisitor != null ? "+ Adicionar" : "+ Fala");
         VinculosModaisTcc.Ligar(botao, () =>
         {
             if (movendo != null) AplicarMovimento(linha);
@@ -166,14 +169,17 @@ public sealed partial class ModalGerenciarExercicios
         {
             if (!MesmaConta || submodal != painel || filtro != selecao || aviso != null) return;
             string texto = entrada.text.Trim();
-            if (texto.Length == 0 || texto.Length > 500 || TextoTecnico.IsMatch(texto))
+            bool visitor = alvo.TrechoVisitor != null;
+            bool contemMarcador = visitor ? Regex.IsMatch(texto, @"[{}<>]") : TextoTecnico.IsMatch(texto);
+            if (texto.Length == 0 || texto.Length > 500 || contemMarcador)
             {
-                Avisar("Fala incompatível", "Digite até 500 caracteres sem marcadores, números ou dados operacionais protegidos.");
+                Avisar("Fala incompatível", visitor ? "Digite até 500 caracteres sem marcadores."
+                    : "Digite até 500 caracteres sem marcadores, números ou dados operacionais protegidos.");
                 return;
             }
             if (editada != null)
             {
-                if (!editada.FalaNova && !FalaSocial.IsMatch(texto))
+                if (editada.TrechoVisitor == null && !editada.FalaNova && !FalaSocial.IsMatch(texto))
                 {
                     Avisar("Fala protegida", "Falas originais só aceitam outra fórmula social neutra neste rascunho.");
                     return;
@@ -188,7 +194,7 @@ public sealed partial class ModalGerenciarExercicios
                 string chave = "draft.line." + Guid.NewGuid().ToString("N");
                 roteiro.Insert(roteiro.IndexOf(ancora), new Linha
                 {
-                    Chave = chave, FalaNova = true,
+                    Chave = chave, FalaNova = true, TrechoVisitor = ancora.TrechoVisitor,
                     Etapa = new DescricaoEtapaRoteiro(TipoEtapaRoteiro.Fala, chave, ancora.Etapa.Npc, texto)
                 });
             }

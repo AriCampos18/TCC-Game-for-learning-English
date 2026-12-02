@@ -619,13 +619,14 @@ public class ModalSelecaoCenario : MonoBehaviour
         return Rejeitar($"sem piso na faixa do raycast; sola estimada={sola.ToString("F4")}");
     }
 
-    internal async Task PrepararEntradaCheckpoint(string cenario, int visita, CancellationToken ct)
+    internal async Task PrepararEntradaCheckpoint(string cenario, int visita, CancellationToken ct,
+        Newtonsoft.Json.Linq.JArray missoesFixadas = null)
     {
         var missoes = MissionManager.Instance;
         if (missoes == null)
             throw new InvalidOperationException("Gerenciador de missões indisponível.");
 
-        await missoes.PrepararCatalogoAsync(cenario);
+        await missoes.PrepararCatalogoAsync(cenario, missoesFixadas);
         ct.ThrowIfCancellationRequested();
         if (this == null || !SessaoCenario.Atual.Corresponde(visita))
             throw new OperationCanceledException();

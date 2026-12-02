@@ -64,7 +64,9 @@ internal sealed class RoteiroDinamico
 
     internal static RoteiroDinamico ParaTesteVisitorA1(JObject manifesto, string digestExistente = null)
     {
-        if (manifesto == null || !Campos(manifesto, "execution_format", "scenario_id", "level", "steps")
+        if (manifesto == null || (!Campos(manifesto, "execution_format", "scenario_id", "level", "steps")
+            && !(Campos(manifesto, "execution_format", "scenario_id", "level", "steps", "missions")
+                && manifesto["missions"] is JArray missoes && missoes.Count == 3))
             || !Inteiro(manifesto["execution_format"], 2) || !Inteiro(manifesto["scenario_id"], 6)
             || Texto(manifesto["level"]) != "A1" || manifesto["steps"] is not JArray passos
             || passos.Count < EtapasProtegidas.Length || passos.Count > 512)

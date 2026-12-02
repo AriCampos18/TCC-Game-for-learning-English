@@ -37,6 +37,7 @@ public sealed partial class ModalGerenciarExercicios
         internal string Chave;
         internal string IdBase;
         internal bool Protegida, SomenteMover;
+        internal string TrechoVisitor;
         internal ExercicioBase Exercicio;
         internal ExercicioBase Original;
         internal bool Ancora, Mudou, Excluida, FalaNova, FalaMovida;
@@ -129,6 +130,45 @@ public sealed partial class ModalGerenciarExercicios
         Renderizar();
     }
 
+    private void ExibirBaseVisitor(JObject remoto)
+    {
+        filtro = (6, "A1");
+        long versao = (long)remoto["base_version_id"];
+        if (localAlterado.Contains(filtro) && rascunhos.TryGetValue(filtro, out roteiro))
+        {
+            if (!revisoesRascunho.TryGetValue(filtro, out var original) || original.Base != versao)
+                throw new InvalidOperationException("A base mudou enquanto havia alteracoes locais.");
+            Renderizar();
+            return;
+        }
+        roteiro = new List<Linha>();
+        string trecho = "inicio";
+        foreach (JObject passo in (JArray)remoto["manifest"]["steps"])
+        {
+            string id = (string)passo["id"], npc = (string)passo["npc"];
+            bool protegida = (bool)passo["protected"];
+            var tipo = (string)passo["kind"];
+            var linha = new Linha { IdBase = id, Chave = id, Protegida = protegida, TrechoVisitor = trecho,
+                Ancora = passo["insert_before"] is JArray permissoes && permissoes.Count > 0 };
+            if (tipo == "exercise")
+            {
+                passo["exercise"].ToObject<ExerciseApiDTO>().ConvertToExecutable(out var ex);
+                linha.Original = linha.Exercicio = ex;
+                linha.Etapa = new DescricaoEtapaRoteiro(TipoEtapaRoteiro.Exercicio, id, npc, null,
+                    (string)passo["point"], (int)passo["order"], ex);
+            }
+            else
+                linha.Etapa = new DescricaoEtapaRoteiro(tipo == "line" ? TipoEtapaRoteiro.Fala : TipoEtapaRoteiro.Marco,
+                    (string)passo["source_key"], npc, (string)passo["text"]);
+            roteiro.Add(linha);
+            if (protegida) trecho = id;
+        }
+        revisoesRascunho[filtro] = (versao, (long)remoto["revision"]);
+        if (remoto["steps"] is JArray salvo) AplicarRascunhoSalvo(salvo);
+        rascunhos[filtro] = roteiro;
+        Renderizar();
+    }
+
     private GameObject Instanciar(GameObject modelo, Linha linha)
     {
         var objeto = Instantiate(modelo, rolagem.content, false);
@@ -188,7 +228,11 @@ public sealed partial class ModalGerenciarExercicios
                 VincularAcao(item, "Mover", ex != null && !row.Protegida, () => Mover(row));
             }
             else
+            {
+                if (row.TrechoVisitor != null && (movendo != null ? DestinoValido(movendo, row) : row.Ancora))
+                    RenderizarAncora(row);
                 Texto(Instanciar(itemMarco, row), "DescricaoInteracao", etapa.Texto ?? NomeMarco(etapa.Chave));
+            }
         }
         if (RascunhoPendente)
             status.text = "Há alterações em rascunho nesta cena · nenhuma publicação.";
@@ -371,6 +415,11 @@ public sealed partial class ModalGerenciarExercicios
             string id = (string)etapa["id"];
             string npc = (string)etapa["npc"];
             var row = basePorId.TryGetValue(id, out var original) ? original : new Linha { Chave = id };
+            if (original == null && basePorId.Values.Any(item => item.TrechoVisitor != null))
+            {
+                var anterior = linhas.LastOrDefault(item => item.Protegida);
+                row.TrechoVisitor = anterior?.IdBase ?? "inicio";
+            }
             if ((string)etapa["kind"] == "line")
             {
                 if (original == null)
@@ -398,7 +447,10 @@ public sealed partial class ModalGerenciarExercicios
                 {
                     var ancora = salvo.Skip(linhas.Count + 1).Select(e => (string)e["id"])
                         .First(basePorId.ContainsKey);
-                    row.Etapa = basePorId[ancora].Etapa;
+                    var destino = basePorId[ancora].Etapa;
+                    row.Etapa = row.TrechoVisitor == null ? destino :
+                        new DescricaoEtapaRoteiro(TipoEtapaRoteiro.Exercicio, id, npc, null,
+                            destino.Ponto ?? id, 1, row.Exercicio);
                 }
                 row.Exercicio.idExercise = row.Original?.idExercise ?? 0;
                 row.Exercicio.nivelBanco = filtro.nivel;
