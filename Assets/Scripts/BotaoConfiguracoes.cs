@@ -323,6 +323,18 @@ public class BotaoConfiguracoes : MonoBehaviour
 
         bool mesmoContexto = mesmaVisita && emJogoAnterior == SessaoCenario.Atual.EmJogo
             && emDialogoAnterior == GameProgress.EstaEmDialogo;
+#if UNITY_EDITOR
+        if (mesmoContexto && CheckpointDinamicoEditor.Ativo != null)
+        {
+            ModoJogoManager.Instance?.DefinirModoUI(false);
+            if (!XRSettings.isDeviceActive && GameProgress.EstaEmDialogo)
+            {
+                Cursor.lockState = cursorAnterior;
+                Cursor.visible = cursorEstavaVisivel;
+            }
+            return;
+        }
+#endif
         if (mesmoContexto && ModoJogoManager.Instance != null)
             ModoJogoManager.Instance.DefinirModoUI(modoInterfaceAnterior);
         if (mesmoContexto && !XRSettings.isDeviceActive)

@@ -636,9 +636,17 @@ public class RevisaoManager : MonoBehaviour
         {
             var aviso = ObterModalAvisoRevisao(null);
             if (aviso == null) throw new System.InvalidOperationException("Aviso de revisao indisponivel.");
+            bool desktop = !UnityEngine.XR.XRSettings.isDeviceActive;
+            var cursorAnterior = Cursor.lockState;
+            bool visivelAnterior = Cursor.visible;
             try
             {
                 aviso.SetActive(true);
+                if (desktop)
+                {
+                    Cursor.lockState = CursorLockMode.None;
+                    Cursor.visible = true;
+                }
                 if (!aviso.activeInHierarchy)
                     throw new System.InvalidOperationException("O aviso de revisao esta sob um objeto inativo.");
                 while (aviso != null && aviso.activeSelf && SessaoCenario.Atual.Permite("Visitor Center", visitaAtual))
@@ -647,7 +655,15 @@ public class RevisaoManager : MonoBehaviour
                     await Task.Yield();
                 }
             }
-            finally { if (aviso != null) aviso.SetActive(false); }
+            finally
+            {
+                if (aviso != null) aviso.SetActive(false);
+                if (desktop)
+                {
+                    Cursor.lockState = cursorAnterior;
+                    Cursor.visible = visivelAnterior;
+                }
+            }
             if (checkpoint != null)
                 await checkpoint.Registrar(new Newtonsoft.Json.Linq.JObject
                     { ["kind"] = "review_start", ["step_id"] = "visitor.review" }, token);

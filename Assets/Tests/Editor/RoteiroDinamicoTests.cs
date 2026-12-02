@@ -10,6 +10,127 @@ using NUnit.Framework;
 
 public sealed class RoteiroDinamicoTests
 {
+    [Test]
+    public void FilaDinamicaMantemOrdemERecuperaDoBackup()
+    {
+        const BindingFlags interno = BindingFlags.Instance | BindingFlags.NonPublic;
+        var assembly = typeof(ExercicioBase).Assembly;
+        var tipoArquivo = assembly.GetType("CheckpointLocal", throwOnError: true);
+        var tipoDispositivo = assembly.GetType("CheckpointDispositivo", throwOnError: true);
+        string raiz = Path.Combine(Path.GetTempPath(), "tcc-checkpoint-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var disco = Activator.CreateInstance(tipoArquivo, interno, null, new object[] { raiz, 14, "fixture" }, null);
+            var dispositivo = Activator.CreateInstance(tipoDispositivo, nonPublic: true);
+            var fila = new JArray(new JObject { ["kind"] = "advance" }, new JObject { ["kind"] = "attempt" });
+            foreach (var (campo, valor) in new (string, object)[]
+            {
+                ("Conta", 14), ("Ambiente", "fixture"), ("Vinculo", new string('a', 64)),
+                ("Revisao", 34L), ("EventosDinamicos", fila)
+            })
+                tipoDispositivo.GetField(campo).SetValue(dispositivo, valor);
+            string Serializar() => Newtonsoft.Json.JsonConvert.SerializeObject(dispositivo);
+            var gravar = tipoArquivo.GetMethod("Gravar", interno);
+            var ler = tipoArquivo.GetMethod("Ler", interno, null, Type.EmptyTypes, null);
+            Assert.That(gravar.Invoke(disco, new object[] { Serializar(), 1L }), Is.True);
+            fila.RemoveAt(0);
+            Assert.That(gravar.Invoke(disco, new object[] { Serializar(), 2L }), Is.True);
+            string principal = Directory.GetFiles(raiz, "14.json", SearchOption.AllDirectories).Single();
+            File.WriteAllText(principal, "incompleto");
+
+            var restaurado = ler.Invoke(disco, null);
+            var recuperados = (JArray)tipoDispositivo.GetField("EventosDinamicos").GetValue(restaurado);
+            Assert.That(recuperados.Select(item => (string)item["kind"]), Is.EqualTo(new[] { "advance", "attempt" }));
+        }
+        finally
+        {
+            if (Directory.Exists(raiz)) Directory.Delete(raiz, recursive: true);
+        }
+    }
+
+    [Test]
+    public void AlternativasOcultamEReativamQuartoBotaoEntreAberturas()
+    {
+        var painel = new UnityEngine.GameObject("Alternativas");
+        try
+        {
+            var ui = painel.AddComponent<AlternativasUI>();
+            ui.botoes = Enumerable.Range(0, 4).Select(i =>
+            {
+                var objeto = new UnityEngine.GameObject($"Option {i}", typeof(UnityEngine.RectTransform),
+                    typeof(UnityEngine.UI.Image), typeof(UnityEngine.UI.Button));
+                objeto.transform.SetParent(painel.transform);
+                var rotulo = new UnityEngine.GameObject("Label", typeof(TMPro.TextMeshProUGUI));
+                rotulo.transform.SetParent(objeto.transform);
+                return objeto.GetComponent<UnityEngine.UI.Button>();
+            }).ToArray();
+
+            ExercicioAlternativas Montar(int quantidade) => new ExercicioAlternativas
+            {
+                alternativas = Enumerable.Range(1, quantidade).Select(i => $"Option {i}").ToList(),
+                alternativaCorreta = quantidade - 1
+            };
+
+            ui.Setup(Montar(4));
+            ui.botoes[3].onClick.Invoke();
+            Assert.That(ui.EstaCorreto(), Is.True);
+            ui.Setup(Montar(3));
+            ui.LiberarAlternativas();
+            Assert.That(ui.botoes[3].gameObject.activeSelf, Is.False);
+            Assert.That(ui.botoes[3].interactable, Is.False);
+            ui.botoes[3].onClick.Invoke();
+            Assert.That(ui.Respondeu(), Is.False);
+            ui.botoes[2].onClick.Invoke();
+            Assert.That(ui.EstaCorreto(), Is.True);
+            ui.Setup(Montar(4));
+            Assert.That(ui.botoes[3].gameObject.activeSelf, Is.True);
+            Assert.That(ui.botoes[3].interactable, Is.True);
+            ui.botoes[3].onClick.Invoke();
+            Assert.That(ui.EstaCorreto(), Is.True);
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(painel);
+        }
+    }
+
+    [Test]
+    public async Task RetomadaSoEncerraInteracaoAposConcluirAtendimento()
+    {
+        const BindingFlags interno = BindingFlags.Instance | BindingFlags.NonPublic;
+        var tipoSessao = typeof(InteracaoNPC).Assembly.GetType("SessaoCenario", throwOnError: true);
+        var sessao = tipoSessao.GetField("Atual", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
+        var encerrar = tipoSessao.GetMethod("Encerrar", interno);
+        var objeto = new UnityEngine.GameObject("Visitor Center NPC");
+        try
+        {
+            encerrar.Invoke(sessao, null);
+            int visita = (int)tipoSessao.GetMethod("Preparar", interno)
+                .Invoke(sessao, new object[] { "Visitor Center", "A1" });
+            Assert.That(tipoSessao.GetMethod("Iniciar", interno).Invoke(sessao, new object[] { visita }), Is.True);
+            var npc = objeto.AddComponent<VisitorCenterNPC>();
+            var executar = typeof(InteracaoNPC).GetMethod("ExecutarRoteiroRetomado", interno);
+            var visitaNpc = typeof(InteracaoNPC).GetField("visitaInteracao", interno);
+            var interacaoConcluida = typeof(InteracaoNPC).GetField("interacaoConcluida", interno);
+            Task Retomar(bool concluido) => (Task)executar.Invoke(npc,
+                new object[] { visita, (Func<Task>)(() =>
+                {
+                    Assert.That(visitaNpc.GetValue(npc), Is.EqualTo(visita));
+                    return Task.CompletedTask;
+                }), (Func<bool>)(() => concluido) });
+
+            await Retomar(false);
+            Assert.That(interacaoConcluida.GetValue(npc), Is.False);
+            await Retomar(true);
+            Assert.That(interacaoConcluida.GetValue(npc), Is.True);
+        }
+        finally
+        {
+            encerrar.Invoke(sessao, null);
+            UnityEngine.Object.DestroyImmediate(objeto);
+        }
+    }
+
     private static readonly string[] Acoes =
     {
         "action.conversation.finished", "visitor.park.release", "visitor.park.arrive",
@@ -52,7 +173,7 @@ public sealed class RoteiroDinamicoTests
     };
 
     private static object Compilar(JObject manifesto) => Executor.GetMethod("ParaTesteVisitorA1",
-        BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, new object[] { manifesto });
+        BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, new object[] { manifesto, null });
 
     private static Task Executar(object roteiro, List<string> eventos, Dictionary<string, Func<Task>> acoes,
         CancellationToken token = default, string cursor = null, Func<string, Task> confirmar = null)

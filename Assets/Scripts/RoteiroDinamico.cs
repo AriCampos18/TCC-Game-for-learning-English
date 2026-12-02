@@ -62,7 +62,7 @@ internal sealed class RoteiroDinamico
 
     internal AvaliacaoRoteiroDinamico CriarAvaliacaoEmTeste() => new(this);
 
-    internal static RoteiroDinamico ParaTesteVisitorA1(JObject manifesto)
+    internal static RoteiroDinamico ParaTesteVisitorA1(JObject manifesto, string digestExistente = null)
     {
         if (manifesto == null || !Campos(manifesto, "execution_format", "scenario_id", "level", "steps")
             || !Inteiro(manifesto["execution_format"], 2) || !Inteiro(manifesto["scenario_id"], 6)
@@ -106,7 +106,9 @@ internal sealed class RoteiroDinamico
                 case "exercise":
                     if (!Campos(etapa, "step_id", "kind", "npc", "exercise") || etapa["exercise"] is not JObject dados)
                         throw new InvalidDataException($"Exercicio ausente: {id}.");
-                    var dto = ValidarExercicio(dados, id == AssociacaoChegada);
+                    bool excecao45 = id == "test.a1.thank_guide" && digestExistente ==
+                        "c79764098766c9c4e030cccd59ca466c370192117212f27be175a5dc21090fd6";
+                    var dto = ValidarExercicio(dados, id == AssociacaoChegada, excecao45);
                     etapas.Add(new Etapa(id, tipo, null, dto));
                     break;
                 case "action":
@@ -121,7 +123,7 @@ internal sealed class RoteiroDinamico
         return new RoteiroDinamico(etapas.ToArray());
     }
 
-    private static ExerciseApiDTO ValidarExercicio(JObject dados, bool chegada)
+    private static ExerciseApiDTO ValidarExercicio(JObject dados, bool chegada, bool excecao45)
     {
         string ponto = Texto(dados["point_key"]);
         string tipo = Texto((dados["tipo"] as JObject)?["nome"]);
@@ -136,6 +138,12 @@ internal sealed class RoteiroDinamico
             || pares.Any(p => p is not JObject par || string.IsNullOrWhiteSpace(Texto(par["portugues"]))
                 || string.IsNullOrWhiteSpace(Texto(par["ingles"])))))
             throw new InvalidDataException("Associacao sem pares validos.");
+        if (tipo == "Alternatives" && (dados["alternatives"] is not JArray alternativas
+            || alternativas.Count != (excecao45 ? 3 : 4)
+            || alternativas.Any(a => a is not JObject || a["correta"]?.Type != JTokenType.Boolean
+                || string.IsNullOrWhiteSpace(Texto(a["description"])))
+            || alternativas.Count(a => (bool)a["correta"]) != 1))
+            throw new InvalidDataException("Informe quatro alternativas e uma unica resposta correta.");
 
         try
         {

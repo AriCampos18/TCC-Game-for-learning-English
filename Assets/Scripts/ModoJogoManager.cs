@@ -556,9 +556,14 @@ public class ModoJogoManager : MonoBehaviour
         if (mediadorXR != null) mediadorXR.enabled = vr;
         if (movimentoXR != null) movimentoXR.enabled = permitirLocomocao;
         var checkpoint = CheckpointJogo.Instance;
+        bool sessaoTemConfiguracoes = checkpoint != null;
+#if UNITY_EDITOR
+        sessaoTemConfiguracoes |= CheckpointDinamicoEditor.Ativo != null
+            && SessaoCenario.Atual.Permite("Visitor Center") && SessaoCenario.Atual.Nivel == "A1";
+#endif
         aberturaConfiguracoes?.AtualizarVisibilidade(!autenticacaoAberta && !entradaAberta
             && AuthenticationUIController.Instance?.Session?.IsAuthenticated == true
-            && checkpoint != null && CheckpointJogo.PodeAvancar && hud != null
+            && sessaoTemConfiguracoes && CheckpointJogo.PodeAvancar && hud != null
             && hud.modalBarraProgressao != null && hud.modalBarraProgressao.activeInHierarchy
             && hud.modalMissoes != null && hud.modalMissoes.activeInHierarchy);
         AtualizarAtalhoConfiguracoesRV(vr);

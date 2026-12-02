@@ -25,6 +25,10 @@ internal sealed class CheckpointDispositivo
     public JObject MarcoAnterior;
     public bool Alterado;
     public CheckpointPendente Pendente;
+#if UNITY_EDITOR
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+    public JArray EventosDinamicos;
+#endif
 }
 
 internal sealed class CheckpointLocalObsoletoException : IOException

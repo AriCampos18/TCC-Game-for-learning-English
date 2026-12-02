@@ -229,7 +229,9 @@ public sealed partial class ModalGerenciarExercicios
                         }
                         if (valor.Length > 0) dados.Add(valor);
                     }
-                    if (marcadas != 1 || dados.Count == 0 || (tipo == 3 && dados.Count != 4) || Duplicadas(dados))
+                    if (tipo == 3 && dados.Count != 4)
+                        throw new ArgumentException("Preencha exatamente quatro alternativas.");
+                    if (marcadas != 1 || dados.Count == 0 || Duplicadas(dados))
                         throw new ArgumentException("Preencha as opções sem duplicatas e marque uma única resposta correta.");
                     ex = tipo == 1 ? new ExercicioSpeaking { opcoesFala = dados, respostaCorreta = certa }
                         : new ExercicioAlternativas { alternativas = dados, alternativaCorreta = certa };

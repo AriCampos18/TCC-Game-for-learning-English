@@ -493,6 +493,13 @@ public class ModalFinalManager : MonoBehaviour
             || !sessao.MostrarResultado(visita))
             throw new System.InvalidOperationException("Resultado dinamico fora da visita isolada.");
         ExibirResultado(visita, "ContinuarCenarios", "A1", "A1", avaliarAoContinuar: false);
+        if (CheckpointDinamicoEditor.Ativo != null)
+        {
+            titulo.text = "Visitor Center A1";
+            textoIngles.text = "Experimental visit completed.";
+            textoPortugues.text = "Visita experimental concluída.";
+            textoBotao.text = "Log out";
+        }
     }
 #endif
 
@@ -686,6 +693,14 @@ public class ModalFinalManager : MonoBehaviour
             return;
 
         string modo = modoAtual;
+#if UNITY_EDITOR
+        if (modo == "FimCenario" && SessaoCenario.Atual.Nome == "Visitor Center"
+            && CheckpointDinamicoEditor.Ativo is { } piloto)
+        {
+            _ = piloto.SalvarOuSair(true);
+            return;
+        }
+#endif
         modoAtual = null;
         if (modalFinal != null)
             modalFinal.SetActive(false);

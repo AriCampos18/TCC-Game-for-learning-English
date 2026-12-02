@@ -26,19 +26,17 @@ public class AlternativasUI : MonoBehaviour
 
         LimparSelecao();
 
-        LiberarAlternativas();
-
         for (int i = 0; i < botoes.Length; i++)
         {
             int index = i;
-
-            botoes[i].onClick.RemoveAllListeners();
-            botoes[i].GetComponentInChildren<TextMeshProUGUI>().text = ex.alternativas[i];
-
-            botoes[i].onClick.AddListener(() =>
-            {
-                Selecionar(index);
-            });
+            Button botao = botoes[i];
+            bool temOpcao = i < ex.alternativas.Count;
+            botao.onClick.RemoveAllListeners();
+            botao.interactable = temOpcao;
+            botao.gameObject.SetActive(temOpcao);
+            if (!temOpcao) continue;
+            botao.GetComponentInChildren<TextMeshProUGUI>(true).text = ex.alternativas[i];
+            botao.onClick.AddListener(() => Selecionar(index));
         }
     }
 
@@ -86,7 +84,7 @@ public class AlternativasUI : MonoBehaviour
     {
         for (int i = 0; i < botoes.Length; i++)
         {
-            botoes[i].interactable = true;
+            botoes[i].interactable = exercicio != null && i < exercicio.alternativas.Count;
         }
     }
 

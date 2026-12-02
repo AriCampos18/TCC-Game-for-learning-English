@@ -84,14 +84,18 @@ internal sealed class CheckpointApi
         }, ct);
 
 #if UNITY_EDITOR
+    internal Task<JObject> LerPilotoDinamico(CancellationToken ct) =>
+        Enviar("api/game/editor-dynamic/pilot", null, ct);
+
     internal Task<JObject> LerDinamicoEmTeste(string visita, CancellationToken ct) =>
         Enviar($"api/game/editor-dynamic/{visita}", null, ct);
 
     internal Task<JObject> SalvarDinamicoEmTeste(string visita, JObject envio, CancellationToken ct) =>
-        Enviar($"api/game/editor-dynamic/{visita}", envio, ct, aplicarPrazo: false);
+        Enviar($"api/game/editor-dynamic/{visita}", envio, ct, aplicarPrazo: false, reciboCompleto: true);
 #endif
 
-    private async Task<JObject> Enviar(string rota, JObject corpo, CancellationToken ct, bool aplicarPrazo = true)
+    private async Task<JObject> Enviar(string rota, JObject corpo, CancellationToken ct, bool aplicarPrazo = true,
+        bool reciboCompleto = false)
     {
         using (var prazo = CancellationTokenSource.CreateLinkedTokenSource(ct))
         {
@@ -112,6 +116,7 @@ internal sealed class CheckpointApi
                 using (var request = new HttpRequestMessage(corpo == null ? HttpMethod.Get : HttpMethod.Post, new Uri(url, rota)))
                 {
                     request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", sessao.AccessToken);
+                    if (reciboCompleto) request.Headers.Add("X-TCC-Checkpoint-Receipt", "state");
                     if (corpo != null)
                         request.Content = new StringContent(corpo.ToString(Formatting.None), Encoding.UTF8, "application/json");
                     using (var resposta = await http.SendAsync(request, prazo.Token))

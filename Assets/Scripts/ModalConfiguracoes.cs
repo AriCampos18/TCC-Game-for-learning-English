@@ -113,6 +113,10 @@ public class ModalConfiguracoes : MonoBehaviour
         if (statusSave != null)
         {
             string texto = checkpoint?.Status ?? "Checkpoint indisponível";
+#if UNITY_EDITOR
+            if (checkpoint == null && CheckpointDinamicoEditor.Ativo is { } piloto)
+                texto = piloto.Status;
+#endif
             if (checkpoint != null && SessaoCenario.Atual.EmJogo && CheckpointJogo.PodeAvancar)
                 texto += checkpoint.TemMarcoInterno ? " • marco interno do cenário" : " • retomada na entrada";
             if (statusSave.text != texto)

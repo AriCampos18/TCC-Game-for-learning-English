@@ -399,6 +399,17 @@ public sealed class AuthenticationUIController : MonoBehaviour
         try
         {
             aviso = AvisoCompacto.AbrirAutenticacao(gameObject, "Carregando progresso...");
+#if UNITY_EDITOR
+            if (ativarPilotoVisitorCenterA1)
+            {
+                var piloto = await PrepararPilotoVisitorCenter();
+                aviso?.Dispose();
+                Close();
+                if (piloto != null) _ = piloto.ExecutarPilotoComDiagnostico();
+                else modeManager?.DefinirModoUI(true);
+                return true;
+            }
+#endif
             resultado = await CheckpointJogo.Conectar(this);
             if (resultado == CheckpointJogo.ResultadoConexao.Sucesso)
             {
@@ -468,6 +479,47 @@ public sealed class AuthenticationUIController : MonoBehaviour
         ShowAuthenticationError(loginStatusText, mensagem, ingles);
         return false;
     }
+
+#if UNITY_EDITOR
+    [SerializeField] private bool ativarPilotoVisitorCenterA1;
+
+    private async Task<VisitorCenterNPC> PrepararPilotoVisitorCenter()
+    {
+        const string cenario = "Visitor Center";
+        if (Session.AuthenticatedUserId is not int conta || !new Uri(BackendBaseUrl).IsLoopback)
+            throw new InvalidOperationException("O piloto requer uma conta autenticada e backend local.");
+        using var prazo = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var api = new CheckpointApi(BackendBaseUrl, Session, conta);
+        var dados = await api.LerPilotoDinamico(prazo.Token);
+        var selecao = FindAnyObjectByType<ModalSelecaoCenario>(FindObjectsInactive.Include);
+        var final = FindAnyObjectByType<ModalFinalManager>(FindObjectsInactive.Include);
+        var npc = FindAnyObjectByType<VisitorCenterNPC>(FindObjectsInactive.Include);
+        if (selecao == null || final == null || npc == null)
+            throw new InvalidOperationException("O piloto requer a cena demo_city_night.");
+        var checkpoint = await CheckpointDinamicoEditor.Abrir(BackendBaseUrl, Session,
+            Guid.Parse((string)dados["visit_id"]), (long)dados["version"], (string)dados["digest"], prazo.Token,
+            dados["manifest"] as Newtonsoft.Json.Linq.JObject, dados);
+        Debug.Log($"[Piloto Visitor Center A1] script_version_id={(long)dados["version"]}; retomada={checkpoint.Estado != null}.", this);
+        DadosJogador.nivelUsuario = "A1";
+        int visita = SessaoCenario.Atual.Preparar(cenario, "A1");
+        if (visita == 0) throw new InvalidOperationException("Ja existe uma visita ativa.");
+        await selecao.PrepararEntradaCheckpoint(cenario, visita, prazo.Token);
+        selecao.PosicionarEntradaCheckpoint(cenario);
+        if (checkpoint.Estado == null)
+        {
+            if (!final.MostrarInicioCenario(cenario))
+                throw new InvalidOperationException("Introducao do piloto indisponivel.");
+            checkpoint.Ativar();
+            return null;
+        }
+        if (!SessaoCenario.Atual.Iniciar(visita))
+            throw new InvalidOperationException("Nao foi possivel retomar o piloto.");
+        GerenciadorProgressao.Instance?.IniciarCenario();
+        final.LiberarCenarioAtivo();
+        checkpoint.Ativar();
+        return npc;
+    }
+#endif
 
     private static void BloquearControleDoJogador()
     {

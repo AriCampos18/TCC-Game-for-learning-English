@@ -2,6 +2,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
@@ -12,6 +14,33 @@ public partial class VisitorCenterNPC
 {
     private bool roteiroDinamicoEmTeste, chegouAoParqueEmTeste, parqueConcluidoEmTeste;
     private int ultimaVisitaDinamicaEmTeste;
+
+    internal async Task ExecutarPilotoComDiagnostico()
+    {
+        var checkpoint = CheckpointDinamicoEditor.Ativo;
+        if (checkpoint == null || roteiroDinamicoEmTeste || ultimaVisitaDinamicaEmTeste == SessaoCenario.Atual.Versao)
+            return;
+        // Reserve the input before the first network await.
+        int visita = SessaoCenario.Atual.Versao;
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(checkpoint.Token, destroyCancellationToken);
+        try
+        {
+            if (!reservandoPiloto)
+            {
+                reservandoPiloto = true;
+                try { await ExecutarDinamicoEmTeste(null, linked.Token, checkpoint); }
+                finally { reservandoPiloto = false; }
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception erro)
+        {
+            if (this != null && SessaoCenario.Atual.Corresponde(visita))
+                CheckpointJogo.DiagnosticarFalha("Visitor Center A1 dynamic pilot", erro, this);
+        }
+    }
+
+    private bool reservandoPiloto;
 
     internal async Task<AvaliacaoRoteiroDinamico> ExecutarDinamicoPersistenteEmTeste(
         string backend, SessionManager sessao, Guid visita, long versao, string digest,
@@ -51,11 +80,15 @@ public partial class VisitorCenterNPC
             throw new InvalidOperationException("O roteiro dinamico exige uma nova visita isolada do Visitor Center A1.");
 
         if (checkpoint != null && checkpoint.Estado == null)
-            await checkpoint.Registrar(new JObject { ["kind"] = "start" }, cancelamento);
+            await checkpoint.Registrar(new JObject { ["kind"] = "start" }, cancelamento,
+                aguardarServidor: !checkpoint.TemManifesto);
         var recuperado = checkpoint?.Estado;
         var snapshot = recuperado?["snapshot"] as JObject;
         string cursor = (string)snapshot?["cursor"];
-        var roteiro = RoteiroDinamico.ParaTesteVisitorA1((recuperado?["manifest"] as JObject) ?? manifesto);
+        var marcos = snapshot?["missions"] as JObject;
+        bool conversaConcluida = (bool?)marcos?["conversation"] == true;
+        var roteiro = RoteiroDinamico.ParaTesteVisitorA1((recuperado?["manifest"] as JObject) ?? manifesto,
+            (string)recuperado?["script_digest"]);
         var avaliacao = recuperado == null ? roteiro.CriarAvaliacaoEmTeste()
             : AvaliacaoRoteiroDinamico.RestaurarEmTeste(roteiro, recuperado);
         var missoes = MissionManager.Instance;
@@ -70,7 +103,8 @@ public partial class VisitorCenterNPC
             return avaliacao;
         }
         string chegada = MissoesVisitorCenter.ChaveChegada("A1");
-        if (missoes == null || !missoes.UsaCatalogoVisitorCenter || !missoes.MissaoAtiva("visitor_center_a1_conversa")
+        if (missoes == null || !missoes.UsaCatalogoVisitorCenter
+            || (!missoes.MissaoAtiva("visitor_center_a1_conversa") && !missoes.MissaoConcluida("visitor_center_a1_conversa"))
             || revisao == null || final == null || pontoChegadaCityPark == null || marcadorCityPark == null
             || movimentoPlayer == null || modalExercicio == null || modalLegenda == null
             || backendManager == null || audioSource == null)
@@ -109,6 +143,7 @@ public partial class VisitorCenterNPC
                 Emitir("conversa_encerrada", NpcKey);
                 if (!missoes.MissaoConcluida("visitor_center_a1_atracoes") || !missoes.MissaoAtiva(chegada))
                     throw new InvalidOperationException("As dependencias da missao do parque nao foram satisfeitas.");
+                if (checkpoint == null) conversaConcluida = true;
                 return Task.CompletedTask;
             },
             ["visitor.park.release"] = () =>
@@ -152,21 +187,19 @@ public partial class VisitorCenterNPC
             cancelamento = vidaRoteiro.Token;
             checkpoint.Ativar();
         }
-        ultimaVisitaDinamicaEmTeste = visita;
         await ExecutarRoteiroRetomado(visita, async () =>
         {
             roteiroDinamicoEmTeste = true;
             chegouAoParqueEmTeste = parqueConcluidoEmTeste = false;
             try
             {
-                AtualizarVisita();
                 nivelAtual = "A1";
                 AoIniciarInteracao();
-                if (!missoes.MissaoConcluida("visitor_center_a1_conversa") || !missoes.MissaoAtiva("visitor_center_a1_atracoes"))
+                if (!missoes.MissaoConcluida("visitor_center_a1_conversa")
+                    || (!missoes.MissaoAtiva("visitor_center_a1_atracoes") && !missoes.MissaoConcluida("visitor_center_a1_atracoes")))
                     throw new InvalidOperationException("O atendimento nao iniciou suas missoes.");
-                var marcos = snapshot?["missions"] as JObject;
                 bool emTrajeto = (bool?)marcos?["park_released"] == true;
-                if ((bool?)marcos?["conversation"] == true) Emitir("conversa_encerrada", NpcKey);
+                if (conversaConcluida) await acoes["action.conversation.finished"]();
                 if (emTrajeto && (bool?)marcos?["park_completed"] != true)
                     await acoes["visitor.park.release"]();
                 if ((bool?)marcos?["park_completed"] == true)
@@ -204,6 +237,7 @@ public partial class VisitorCenterNPC
                     {
                         if ((string)checkpoint.Estado?["snapshot"]?["cursor"] == id)
                             await checkpoint.Registrar(new JObject { ["kind"] = "advance", ["step_id"] = id }, cancelamento);
+                        if (id == "action.conversation.finished") conversaConcluida = true;
                         if (id == "visitor.park.release")
                         {
                             GameProgress.EstaEmDialogo = false;
@@ -233,7 +267,8 @@ public partial class VisitorCenterNPC
                     }
                 }
             }
-        });
+        }, atendimentoConcluido: () => conversaConcluida);
+        ultimaVisitaDinamicaEmTeste = visita;
         return avaliacao;
     }
 }
@@ -242,6 +277,13 @@ public partial class VisitorCenterNPC
 internal sealed class CheckpointDinamicoEditor
 {
     internal static CheckpointDinamicoEditor Ativo { get; private set; }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void LimparSessaoEditor()
+    {
+        Ativo?.vida.Cancel();
+        Ativo = null;
+    }
     private readonly SessionManager sessao;
     private readonly CancellationTokenSource vida = new();
     private readonly CheckpointApi api;
@@ -251,9 +293,17 @@ internal sealed class CheckpointDinamicoEditor
     private readonly long versao;
     private readonly SemaphoreSlim fila = new(1, 1);
     private bool encerrando;
+    private readonly SemaphoreSlim envioRemoto = new(1, 1);
+    private JObject manifesto;
+    private Task envioEmSegundoPlano;
+    private bool sincronizacaoBloqueada;
+    private JObject tentativaRemotaEmAberto;
+    internal string Status { get; private set; } = "Ainda não há ponto seguro para salvar";
+    internal bool TemManifesto => manifesto != null;
+    private bool TemFila => local.EventosDinamicos?.Count > 0;
 
-    internal JObject Estado => (JObject)(Pendente ? local.MarcoAnterior : local.Atual)?.DeepClone();
-    internal bool Pendente => local.Pendente != null;
+    internal JObject Estado => ProjetarEstado();
+    internal bool Pendente => local.Pendente != null || TemFila;
     internal CancellationToken Token => vida.Token;
 
     internal void Ativar()
@@ -261,24 +311,25 @@ internal sealed class CheckpointDinamicoEditor
         if (Ativo != null && Ativo != this)
             throw new InvalidOperationException("Outra visita de teste possui o checkpoint.");
         Ativo = this;
+        AtualizarStatus();
+        if (TemFila) SolicitarSincronizacao();
     }
 
     internal async Task SalvarManual(CancellationToken ct, bool reprocessarPendente)
     {
-        if (Pendente && !reprocessarPendente)
-        {
-            await Gravar();
-            return;
-        }
-        await Sincronizar(ct);
+        await fila.WaitAsync(ct);
+        try { if (local.Atual != null) await Gravar(); }
+        finally { fila.Release(); }
         var snapshot = Estado?["snapshot"] as JObject;
         string cursor = (string)snapshot?["cursor"];
-        if (cursor is not ("visitor.park.arrive" or "visitor.park.dwell" or "visitor.arrival_association" or "visitor.review"))
-            return;
-        var selecao = UnityEngine.Object.FindAnyObjectByType<ModalSelecaoCenario>(FindObjectsInactive.Include);
-        var pose = CheckpointJogo.PoseLivre(selecao, "Visitor Center");
-        if (pose != null && !JToken.DeepEquals(pose, snapshot["pose"]))
-            await Registrar(new JObject { ["kind"] = "pose", ["step_id"] = cursor, ["pose"] = pose }, ct);
+        if (cursor is "visitor.park.arrive" or "visitor.park.dwell" or "visitor.arrival_association" or "visitor.review")
+        {
+            var selecao = UnityEngine.Object.FindAnyObjectByType<ModalSelecaoCenario>(FindObjectsInactive.Include);
+            var pose = CheckpointJogo.PoseLivre(selecao, "Visitor Center");
+            if (pose != null && !JToken.DeepEquals(pose, snapshot["pose"]))
+                await Registrar(new JObject { ["kind"] = "pose", ["step_id"] = cursor, ["pose"] = pose }, ct);
+        }
+        if (reprocessarPendente) await Sincronizar(ct);
     }
 
     internal async Task SalvarOuSair(bool sair)
@@ -314,17 +365,38 @@ internal sealed class CheckpointDinamicoEditor
     {
         if (resposta is JObject audio && (string)audio["wav_base64"] is string wav && wav.Length > 1_400_000)
             throw new InvalidDataException("A gravacao excede o limite de envio.");
-        var anterior = local.Pendente?.Estado["event"] as JObject;
-        string id = (string)anterior?["attempt_id"] ?? Guid.NewGuid().ToString();
-        var confirmado = await Registrar(new JObject
+        var passo = (manifesto?["steps"] as JArray)?.OfType<JObject>().FirstOrDefault(item => (string)item["step_id"] == step);
+        var exercicio = passo?["exercise"] as JObject ?? throw new InvalidDataException("Exercicio fora do manifesto.");
+        bool? localmente = AvaliarObjetivo(exercicio, resposta);
+        var evento = new JObject
         {
-            ["kind"] = "attempt", ["attempt_id"] = id, ["step_id"] = step,
+            ["kind"] = "attempt", ["attempt_id"] = Guid.NewGuid().ToString(), ["step_id"] = step,
             ["phase"] = fase, ["answer"] = resposta.DeepClone()
-        }, ct);
-        var confirmada = confirmado?["last_attempt"] as JObject;
-        if ((string)confirmada?["attempt_id"] != id)
+        };
+        if (!localmente.HasValue)
+        {
+            if (tentativaRemotaEmAberto != null)
+            {
+                evento["attempt_id"] = tentativaRemotaEmAberto["attempt_id"].DeepClone();
+                if (!JToken.DeepEquals(tentativaRemotaEmAberto, evento))
+                    throw new InvalidOperationException("Confirme a resposta original antes de enviar outra.");
+            }
+            tentativaRemotaEmAberto = evento;
+        }
+        var confirmado = await Registrar(evento, ct, correto: localmente, aguardarServidor: !localmente.HasValue);
+        if (localmente.HasValue) return localmente.Value;
+        var confirmada = ObterTentativaConfirmada(confirmado, (string)evento["attempt_id"]);
+        if (confirmada == null)
             throw new InvalidDataException("Tentativa sem confirmacao no checkpoint.");
+        tentativaRemotaEmAberto = null;
         return (bool)confirmada["correct"];
+    }
+
+    private static JToken ObterTentativaConfirmada(JObject estado, string id)
+    {
+        var ultima = estado?["last_attempt"];
+        if (ultima is JObject && (string)ultima["attempt_id"] == id) return ultima;
+        return (estado?["attempts"] as JArray)?.FirstOrDefault(t => (string)t["attempt_id"] == id);
     }
 
     internal int TentativasRestantes(string step, string fase)
@@ -352,7 +424,7 @@ internal sealed class CheckpointDinamicoEditor
     }
 
     internal static async Task<CheckpointDinamicoEditor> Abrir(string backend, SessionManager sessao,
-        Guid visitaId, long versao, string digest, CancellationToken ct)
+        Guid visitaId, long versao, string digest, CancellationToken ct, JObject manifesto = null, JObject inicial = null)
     {
         if (CheckpointJogo.Instance != null || !Uri.TryCreate(backend, UriKind.Absolute, out var url)
             || !url.IsLoopback || url.Scheme is not ("http" or "https")
@@ -361,8 +433,8 @@ internal sealed class CheckpointDinamicoEditor
 
         string visita = visitaId.ToString();
         var api = new CheckpointApi(backend, sessao, conta);
-        var resposta = await api.LerDinamicoEmTeste(visita, ct);
-        var remoto = await api.Estado(ct);
+        var resposta = inicial ?? await api.LerDinamicoEmTeste(visita, ct);
+        var remoto = (inicial?["game"] as JObject) ?? await api.Estado(ct);
         var estado = resposta["state"] as JObject;
         long revisao = (long)remoto["revision"];
         long geracao = (long)remoto["writer_epoch"];
@@ -378,6 +450,23 @@ internal sealed class CheckpointDinamicoEditor
         var arquivo = new CheckpointLocal(Application.persistentDataPath, conta, api.Ambiente);
         var local = await Task.Run(arquivo.Ler, ct);
         var pendente = local?.Pendente;
+        var eventos = local?.EventosDinamicos;
+        bool recuperouFila = eventos?.Count > 0;
+        if (recuperouFila)
+        {
+            long confirmados = revisao - local.Revisao;
+            if (local.Vinculo != vinculo || local.Geracao != geracao || pendente != null
+                || eventos.Any(item => (string)item["visit_id"] != visita || (long?)item["version"] != versao
+                    || (string)item["digest"] != digest)
+                || confirmados < 0 || confirmados > eventos.Count
+                || (confirmados > 0 && (string)estado?["last_save_id"] != (string)eventos[(int)confirmados - 1]["save_id"]))
+                throw new InvalidDataException("Fila dinamica conflitante. Arquivo local preservado.");
+            if (confirmados > 0)
+            {
+                ValidarResultadoPrevisto(eventos[(int)confirmados - 1], estado);
+                for (int i = 0; i < confirmados; i++) eventos.RemoveAt(0);
+            }
+        }
         if (estado == null && pendente != null && (string)pendente.Estado["visit_id"] == visita)
         {
             versao = (long?)pendente.Estado["version"] ?? versao;
@@ -411,8 +500,14 @@ internal sealed class CheckpointDinamicoEditor
         }
         var sessaoEditor = new CheckpointDinamicoEditor(api, arquivo, local, visita, versao, digest, escritor,
             (string)remoto["legacy_base"], sessao);
+        sessaoEditor.manifesto = (estado?["manifest"] as JObject) ?? manifesto;
         if (pendente != null)
+            await sessaoEditor.ReenviarFormatoAnterior(ct);
+        if (recuperouFila)
+            await sessaoEditor.Gravar();
+        if (sessaoEditor.TemFila)
             await sessaoEditor.Sincronizar(ct);
+        sessaoEditor.AtualizarStatus();
         return sessaoEditor;
     }
 
@@ -427,46 +522,258 @@ internal sealed class CheckpointDinamicoEditor
         });
     }
 
-    internal async Task<JObject> Registrar(JObject evento, CancellationToken ct)
+    private void AtualizarStatus()
+    {
+        Status = Pendente ? "Salvo localmente • sincronização pendente"
+            : local.Atual == null ? "Ainda não há ponto seguro para salvar" : "Sincronizado com o servidor";
+    }
+
+    private JObject ProjetarEstado()
+    {
+        var estado = (JObject)(local.Pendente != null ? local.MarcoAnterior : local.Atual)?.DeepClone();
+        if (!TemFila || manifesto?["steps"] is not JArray etapas) return estado;
+        estado ??= new JObject
+        {
+            ["manifest"] = manifesto.DeepClone(),
+            ["script_digest"] = digest,
+            ["attempts"] = new JArray(),
+            ["snapshot"] = new JObject
+            {
+                ["cursor"] = etapas[0]["step_id"].DeepClone(),
+                ["planned"] = etapas.Count(e => (string)e["kind"] == "exercise"),
+                ["correct"] = 0, ["results"] = new JObject(), ["review"] = new JArray(),
+                ["review_done"] = new JArray(), ["recovered"] = new JArray(), ["review_context"] = new JObject(),
+                ["matched_pairs"] = new JObject(), ["missions"] = new JObject()
+            }
+        };
+        var snapshot = (JObject)estado["snapshot"];
+        var tentativas = (JArray)estado["attempts"];
+        foreach (var item in local.EventosDinamicos)
+        {
+            var evento = item["event"];
+            string id = (string)evento["step_id"];
+            string fase = (string)evento["phase"];
+            int indice = etapas.IndexOf(etapas.FirstOrDefault(e => (string)e["step_id"] == id));
+            bool avancar = false;
+            switch ((string)evento["kind"])
+            {
+                case "advance":
+                    avancar = true;
+                    string marco = id switch
+                    {
+                        "action.conversation.finished" => "conversation", "visitor.park.release" => "park_released",
+                        "visitor.park.arrive" => "park_arrived", "visitor.park.dwell" => "park_completed", _ => null
+                    };
+                    if (marco != null) snapshot["missions"][marco] = true;
+                    break;
+                case "skip":
+                    snapshot["results"][id] = "skipped";
+                    avancar = true;
+                    break;
+                case "pose":
+                    snapshot["pose"] = evento["pose"].DeepClone();
+                    break;
+                case "review_start":
+                    snapshot["review_started"] = true;
+                    break;
+                case "attempt" when (bool?)item["expected_correct"] is bool correto:
+                    bool revisao = fase == "review";
+                    var exercicio = etapas[indice]["exercise"];
+                    bool associacao = (string)exercicio["tipo"]["nome"] == "Association";
+                    bool terminouCorreto = correto;
+                    int usadas = tentativas.Count(t => (string)t["step_id"] == id && (string)t["phase"] == fase);
+                    if (associacao && correto)
+                    {
+                        var pares = (JObject)snapshot["matched_pairs"];
+                        string chave = fase + ":" + id;
+                        var associados = pares[chave] as JObject;
+                        if (associados == null) pares[chave] = associados = new JObject();
+                        var par = ((JObject)evento["answer"]).Properties().Single();
+                        associados[par.Name] = par.Value.DeepClone();
+                        terminouCorreto = associados.Count == ((JArray)exercicio["association_pairs"]).Count;
+                    }
+                    else tentativas.Add(new JObject
+                    {
+                        ["attempt_id"] = evento["attempt_id"].DeepClone(),
+                        ["attempt_number"] = ++usadas, ["step_id"] = id, ["phase"] = fase, ["correct"] = correto
+                    });
+                    if (!terminouCorreto && usadas < 3) break;
+                    if (revisao)
+                    {
+                        ((JArray)snapshot["review_done"]).Add(id);
+                        if (terminouCorreto) ((JArray)snapshot["recovered"]).Add(id);
+                    }
+                    else
+                    {
+                        snapshot["results"][id] = terminouCorreto ? "correct" : "failed";
+                        if (!terminouCorreto)
+                        {
+                            ((JArray)snapshot["review"]).Add(id);
+                            snapshot["review_context"][id] = (string)etapas.Take(indice).Reverse()
+                                .FirstOrDefault(e => (string)e["kind"] == "line")?["text"];
+                        }
+                        avancar = true;
+                    }
+                    break;
+            }
+            if (avancar && indice >= 0)
+                snapshot["cursor"] = indice + 1 < etapas.Count ? etapas[indice + 1]["step_id"].DeepClone() : JValue.CreateNull();
+        }
+        snapshot["correct"] = ((JObject)snapshot["results"]).Properties().Count(p => (string)p.Value == "correct")
+            + ((JArray)snapshot["recovered"]).Count;
+        return estado;
+    }
+
+    private static bool? AvaliarObjetivo(JObject exercicio, JToken resposta)
+    {
+        static string Normalizar(string texto) => Regex.Replace((texto ?? "").Trim().ToLowerInvariant(), @"\s+", " ");
+        static string Blocos(string texto) => Normalizar(Regex.Replace(texto ?? "", @"[.?!,]", ""));
+        var esperadas = (exercicio["expected_answers"] as JArray)?.Select(x => (string)x["resposta"])
+            ?? Enumerable.Empty<string>();
+        switch ((string)exercicio["tipo"]["nome"])
+        {
+            case "Alternatives":
+                return ((JArray)exercicio["alternatives"]).Any(a => (bool?)a["correta"] == true
+                    && Normalizar((string)a["description"]) == Normalizar((string)resposta));
+            case "Association":
+                var par = ((JObject)resposta).Properties().Single();
+                return ((JArray)exercicio["association_pairs"]).Any(a => (string)a["portugues"] == par.Name
+                    && (string)a["ingles"] == (string)par.Value);
+            case "CreateSentences":
+                if (!esperadas.Any())
+                    esperadas = new[] { string.Join(" ", ((JArray)exercicio["word_blocks"])
+                        .OrderBy(x => (int)x["ordem"]).Select(x => (string)x["texto"])) };
+                return esperadas.Any(x => Blocos(x) == Blocos(string.Join(" ", resposta.Values<string>())));
+            case "PhraseCompletion":
+                var frase = exercicio["phrase_completion"] as JObject;
+                var lacunas = frase?["respostas_corretas"] as JArray;
+                var gabarito = lacunas?.Count > 0 ? lacunas.Values<string>()
+                    : frase != null ? new[] { (string)frase["resposta_correta"] } : esperadas.Take(1);
+                return gabarito.Select(Normalizar).SequenceEqual(resposta.Values<string>().Select(Normalizar));
+            default:
+                return null;
+        }
+    }
+
+    internal async Task<JObject> Registrar(JObject evento, CancellationToken ct,
+        bool? correto = null, bool aguardarServidor = false)
     {
         await fila.WaitAsync(ct);
         try
         {
-            if (Pendente)
-            {
-                if (!JToken.DeepEquals(local.Pendente.Estado["event"], evento))
-                    throw new InvalidOperationException("Confirme o envio pendente antes de continuar.");
-                await EnviarPendente(ct);
+            if (sincronizacaoBloqueada)
+                throw new InvalidDataException("Sincronizacao interrompida. A fila local foi preservada.");
+            if (aguardarServidor && evento["attempt_id"] != null
+                && ObterTentativaConfirmada(local.Atual, (string)evento["attempt_id"]) != null)
                 return Estado;
-            }
-            local.MarcoAnterior = local.Atual;
-            local.Atual = new JObject
+            local.EventosDinamicos ??= new JArray();
+            if (!aguardarServidor || !JToken.DeepEquals(local.EventosDinamicos.LastOrDefault()?["event"], evento))
             {
-                ["visit_id"] = visita, ["version"] = versao, ["digest"] = digest,
-                ["event"] = evento.DeepClone()
-            };
-            if (local.Revisao == 0 && baseLegada != null)
-                local.Atual["legacy_base"] = baseLegada;
-            local.Alterado = true;
-            CheckpointSincronizacao.Preparar(local);
-            await EnviarPendente(ct);
-            return Estado;
+                var item = new JObject
+                {
+                    ["visit_id"] = visita, ["version"] = versao, ["digest"] = digest,
+                    ["save_id"] = Guid.NewGuid().ToString(), ["event"] = evento.DeepClone()
+                };
+                if (correto.HasValue) item["expected_correct"] = correto.Value;
+                if (local.Revisao == 0 && !TemFila && baseLegada != null) item["legacy_base"] = baseLegada;
+                local.EventosDinamicos.Add(item);
+                try { await Gravar(); }
+                catch
+                {
+                    item.Remove();
+                    Status = "Falha ao salvar no dispositivo";
+                    throw;
+                }
+            }
+            AtualizarStatus();
         }
         finally { fila.Release(); }
+        if (aguardarServidor) await Sincronizar(ct);
+        else SolicitarSincronizacao();
+        return Estado;
+    }
+
+    private void SolicitarSincronizacao()
+    {
+        if (envioEmSegundoPlano == null || envioEmSegundoPlano.IsCompleted)
+            envioEmSegundoPlano = SincronizarEmSegundoPlano();
+    }
+
+    private async Task SincronizarEmSegundoPlano()
+    {
+        while (TemFila && !vida.IsCancellationRequested)
+        {
+            try { await Sincronizar(vida.Token); }
+            catch (Exception erro) when (!vida.IsCancellationRequested &&
+                (erro is System.Net.Http.HttpRequestException || erro is OperationCanceledException
+                 || erro is CheckpointApiException apiErro && (apiErro.Status >= 500 || apiErro.Status == 408)))
+            {
+                AtualizarStatus();
+                try { await Task.Delay(2500, vida.Token); }
+                catch (OperationCanceledException) { return; }
+            }
+            catch (OperationCanceledException) when (vida.IsCancellationRequested) { return; }
+            catch (Exception erro)
+            {
+                sincronizacaoBloqueada = true;
+                Status = "Salvo localmente • sincronização interrompida";
+                CheckpointJogo.DiagnosticarFalha("dynamic checkpoint sync", erro, null);
+                return;
+            }
+        }
     }
 
     internal async Task Sincronizar(CancellationToken ct)
     {
-        await fila.WaitAsync(ct);
+        await envioRemoto.WaitAsync(ct);
         try
         {
-            if (Pendente) await EnviarPendente(ct);
-            else if (local.Atual != null) await Gravar();
+            while (TemFila)
+            {
+                var proximo = (JObject)local.EventosDinamicos[0];
+                var corpo = (JObject)proximo.DeepClone();
+                corpo.Remove("expected_correct");
+                corpo["base_revision"] = local.Revisao;
+                corpo["checkpoint_binding"] = local.Vinculo;
+                corpo["writer_id"] = escritor;
+                corpo["writer_epoch"] = local.Geracao;
+                var estado = await api.SalvarDinamicoEmTeste(visita, corpo, ct);
+                if ((string)estado["last_save_id"] != (string)proximo["save_id"]
+                    || (long?)estado["revision"] != local.Revisao + 1 || estado["snapshot"] is not JObject)
+                    throw new InvalidDataException("Recibo dinamico divergente. A fila foi preservada.");
+                ValidarResultadoPrevisto(proximo, estado);
+                await fila.WaitAsync(ct);
+                try
+                {
+                    var anterior = local.Atual;
+                    local.EventosDinamicos.RemoveAt(0);
+                    local.Atual = estado;
+                    local.Revisao++;
+                    try { await Gravar(); }
+                    catch
+                    {
+                        local.EventosDinamicos.Insert(0, proximo);
+                        local.Atual = anterior;
+                        local.Revisao--;
+                        throw;
+                    }
+                    manifesto ??= estado["manifest"] as JObject;
+                    AtualizarStatus();
+                }
+                finally { fila.Release(); }
+            }
         }
-        finally { fila.Release(); }
+        finally { envioRemoto.Release(); }
     }
 
-    private async Task EnviarPendente(CancellationToken ct)
+    private static void ValidarResultadoPrevisto(JToken envio, JObject estado)
+    {
+        if ((bool?)envio["expected_correct"] is bool esperado
+            && (bool?)estado?["last_attempt"]?["correct"] != esperado)
+            throw new InvalidDataException("A avaliacao local divergiu do servidor. A fila foi preservada.");
+    }
+
+    private async Task ReenviarFormatoAnterior(CancellationToken ct)
     {
         var pendente = local.Pendente;
         await Gravar();
@@ -479,13 +786,13 @@ internal sealed class CheckpointDinamicoEditor
         var recibo = await api.SalvarDinamicoEmTeste(visita, envio, ct);
         if ((string)recibo["last_save_id"] != pendente.Id)
             throw new InvalidDataException("Recibo dinamico divergente. O envio foi preservado.");
-        var resposta = await api.LerDinamicoEmTeste(visita, ct);
-        var estado = resposta["state"] as JObject;
+        var estado = recibo;
         if ((string)estado?["last_save_id"] != pendente.Id || (long?)estado?["revision"] != pendente.Base + 1)
             throw new InvalidDataException("O estado remoto mudou antes da confirmacao.");
         var anterior = local.MarcoAnterior;
         CheckpointSincronizacao.Confirmar(local, pendente, (long)estado["revision"]);
         local.Atual = estado;
+        manifesto ??= estado["manifest"] as JObject;
         local.MarcoAnterior = null;
         local.Alterado = false;
         try { await Gravar(); }

@@ -458,6 +458,13 @@ public class InteracaoNPC : MonoBehaviour
         if (iniciandoInteracao != null || !PodeInteragir() || (GameProgress.EstaEmDialogo && !PodeIniciarComDialogo))
             return;
 
+#if UNITY_EDITOR
+        if (this is VisitorCenterNPC visitante && CheckpointDinamicoEditor.Ativo != null)
+        {
+            await visitante.ExecutarPilotoComDiagnostico();
+            return;
+        }
+#endif
         int visita = SessaoCenario.Atual.Versao;
         iniciandoInteracao = this;
         interagindo = true;
@@ -737,11 +744,14 @@ public class InteracaoNPC : MonoBehaviour
 
     internal void ValidarRoteiroCheckpoint(int visita) => ValidarVisita(visita);
 
-    internal async Task ExecutarRoteiroRetomado(int visita, System.Func<Task> executar)
+    internal async Task ExecutarRoteiroRetomado(int visita, System.Func<Task> executar,
+        System.Func<bool> atendimentoConcluido = null)
     {
         ValidarVisita(visita);
         if (interagindo)
             throw new System.InvalidOperationException("O NPC já está executando outra interação.");
+        if (atendimentoConcluido != null)
+            AtualizarVisita();
         interagindo = true;
         MostrarAviso(false);
         try { await executar(); }
@@ -749,7 +759,7 @@ public class InteracaoNPC : MonoBehaviour
         {
             interagindo = false;
             if (this != null && SessaoCenario.Atual.Permite(Cenario, visita))
-                interacaoConcluida = true;
+                interacaoConcluida = atendimentoConcluido?.Invoke() ?? true;
         }
     }
 
