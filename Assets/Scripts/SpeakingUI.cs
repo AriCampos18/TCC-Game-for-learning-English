@@ -457,7 +457,15 @@ public class SpeakingUI : MonoBehaviour
         {
             Debug.Log($"Resposta do Servidor recebida via BackendManager: {jsonResposta}");
             
-            SpeakingResult resultado = JsonUtility.FromJson<SpeakingResult>(jsonResposta);
+            SpeakingResult resultado;
+            try
+            {
+                resultado = JsonUtility.FromJson<SpeakingResult>(jsonResposta);
+            }
+            catch (ArgumentException)
+            {
+                resultado = null;
+            }
             if (resultado == null ||
                 (tipoSpeaking == TipoSpeaking.Livre && string.IsNullOrWhiteSpace(resultado.feedback)))
             {
@@ -467,6 +475,7 @@ public class SpeakingUI : MonoBehaviour
                 return null;
             }
 
+            statusGravacao.text = string.Empty;
             if (!bloqueado && botaoMicrofone != null)
                 botaoMicrofone.interactable = true;
             return resultado;

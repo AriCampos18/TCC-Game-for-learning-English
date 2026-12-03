@@ -194,10 +194,17 @@ public class RevisaoManager : MonoBehaviour
         return fila;
     }
 
-    internal async Task<bool> RestaurarFilaCheckpoint(string cenario, int visita, JArray fila, JArray revisados, CancellationToken token)
+    internal async Task<bool> RestaurarFilaCheckpoint(string cenario, int visita, JArray fila, JArray revisados,
+        CancellationToken token, bool agruparPorNpc = false)
     {
         var itens = new List<ExercicioRevisao>();
         var chaves = new HashSet<string>();
+        var catalogos = new Dictionary<string, ExerciseLoadResult>();
+        var npcsComVariosPontos = agruparPorNpc
+            ? fila.GroupBy(chave => (string)chave["npc_key"])
+                .Where(grupo => grupo.Select(chave => (string)chave["point_key"]).Distinct().Skip(1).Any())
+                .Select(grupo => grupo.Key).ToHashSet()
+            : new HashSet<string>();
         CheckpointJogo.Instance?.DiagnosticarEtapa($"review queue: {fila.Count} pending, {revisados.Count} completed");
         foreach (var chave in fila)
         {
@@ -216,8 +223,21 @@ public class RevisaoManager : MonoBehaviour
 
             string itemDiagnostico = cenario == "Restaurant" && nivel == "A2" && npcKey == "restaurant_waiter_npc"
                 && ponto == "bill_request" && ordem == 1 ? "Restaurant A2 bill_request/1" : $"item {itens.Count + 1}";
-            CheckpointJogo.Instance?.DiagnosticarEtapa($"review queue: load catalog for {itemDiagnostico}");
-            var catalogo = await ExerciseManager.Instance.LoadForPointAsync(npcKey, ponto, nivel, token);
+            ExerciseLoadResult catalogo = null;
+            if (npcsComVariosPontos.Contains(npcKey))
+            {
+                if (!catalogos.TryGetValue(npcKey, out catalogo))
+                {
+                    CheckpointJogo.Instance?.DiagnosticarEtapa($"review queue: load NPC catalog for {npcKey}");
+                    catalogo = await ExerciseManager.Instance.LoadForNpcAsync(npcKey, nivel, token);
+                    catalogos.Add(npcKey, catalogo);
+                }
+            }
+            if (catalogo == null || !catalogo.Success || !catalogo.ByPoint.ContainsKey(ponto))
+            {
+                CheckpointJogo.Instance?.DiagnosticarEtapa($"review queue: load catalog for {itemDiagnostico}");
+                catalogo = await ExerciseManager.Instance.LoadForPointAsync(npcKey, ponto, nivel, token);
+            }
             CheckpointJogo.Instance?.DiagnosticarEtapa($"review queue: validate {itemDiagnostico}, catalog success={catalogo.Success}");
             if (!SessaoCenario.Atual.Permite(cenario, visita) || token.IsCancellationRequested
                 || !catalogo.Success || !catalogo.ByPoint.TryGetValue(ponto, out var exercicios))

@@ -98,7 +98,7 @@ public class BotaoConfiguracoes : MonoBehaviour
         ordemAtual.Clear();
         painelSuperior = tecladoSuperior = null;
         Canvas frente = null;
-        void ElevarPainel(GameObject painel, int ordem)
+        void ElevarPainel(GameObject painel, int ordem, ModalGerenciarExercicios editor = null)
         {
             if (painel == null || !painel.activeInHierarchy) return;
             var canvas = painel == modalConfiguracoes ? canvasModal : PrepararCanvas(painel);
@@ -108,7 +108,8 @@ public class BotaoConfiguracoes : MonoBehaviour
             ordemAtual[raiz] = ordem;
             ordemAtual[canvas] = ordem + 2;
             foreach (var filho in canvas.GetComponentsInChildren<Canvas>(true))
-                if (filho != null && filho != canvas && filho.overrideSorting)
+                if (filho != null && filho != canvas && filho.overrideSorting
+                    && (editor == null || !editor.EhListaTemporariaDeFiltro(filho)))
                     ordemAtual[filho] = ordem + 2;
             frente = canvas;
             painelSuperior = painel.transform;
@@ -120,7 +121,7 @@ public class BotaoConfiguracoes : MonoBehaviour
         if (painelAdmin != null && painelAdmin.activeInHierarchy &&
             painelAdmin.TryGetComponent<ModalGerenciarExercicios>(out var admin) && admin != null)
         {
-            ElevarPainel(painelAdmin, 110);
+            ElevarPainel(painelAdmin, 110, admin);
             ElevarPainel(admin.SubmodalAberto, 120);
             if (admin.AvisoAberto == null && admin.SubmodalAberto != null && XRSettings.isDeviceActive)
             {

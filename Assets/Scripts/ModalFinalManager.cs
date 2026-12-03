@@ -550,14 +550,30 @@ public class ModalFinalManager : MonoBehaviour
             (string)decisao?["new_level"] ?? DadosJogador.nivelUsuario, avaliar);
     }
 
+    internal void MostrarResultadoModoLivre(int visitaOrigem, float desempenho)
+    {
+        ExibirResultado(visitaOrigem, "ModoLivre", null, null, avaliarAoContinuar: false, desempenho: desempenho);
+    }
+
+    internal static string MensagemDesempenhoModoLivre(float desempenho) =>
+        desempenho >= 75f ? "Excellent performance!" :
+        desempenho >= 50f ? "Good effort! Keep practicing." :
+        "Keep practicing! You can improve your performance.";
+
     private void ExibirResultado(int visitaOrigem, string resultado, string nivelAnterior, string nivelNovo,
-        bool avaliarAoContinuar)
+        bool avaliarAoContinuar, float desempenho = 0f)
     {
         visita = visitaOrigem;
         modoAtual = avaliarAoContinuar ? "ConclusaoCenario" : "FimCenario";
 
         switch (resultado)
         {
+            case "ModoLivre":
+                titulo.text = "Scenario Performance";
+                textoIngles.text = $"{desempenho:0.##}%\n{MensagemDesempenhoModoLivre(desempenho)}";
+                textoPortugues.text = "";
+                break;
+
             case "ContinuarCenarios":
                 titulo.text = "Great job!";
                 textoIngles.text =

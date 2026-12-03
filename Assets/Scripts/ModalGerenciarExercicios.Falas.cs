@@ -82,10 +82,11 @@ public sealed partial class ModalGerenciarExercicios
         var voltar = Filho<Button>(painel, "Voltar");
         if (fala == null || exercicio == null || voltar == null)
         {
-            Avisar("Seletor incompleto", "Confira FalaNPC, Exercicio e Voltar no ModalSelecionarExFala.");
+            Avisar("Seletor incompleto", "Os botões Fala, Exercício e Voltar precisam estar disponíveis.");
             return;
         }
         if (!AbrirSubmodal(painel)) return;
+        OrganizarFormulario(painel, 400f, 235f, voltar, seletor: true);
         var eventos = new List<Action>();
         limparSubmodal = () => eventos.ForEach(remover => remover());
         fala.interactable = AncoraFala(ancora);
@@ -141,19 +142,22 @@ public sealed partial class ModalGerenciarExercicios
         npc.AddOptions(new List<string> { alvo.Etapa.Npc });
         npc.SetValueWithoutNotify(0);
         npc.interactable = false;
+        entrada.lineType = TMP_InputField.LineType.MultiLineSubmit;
         entrada.SetTextWithoutNotify(editada?.FalaAtual ?? "");
         orientacao?.SetTextWithoutNotify("");
         Texto(painel, "Titulo", editada == null ? "Adicionar fala" : "Editar fala");
         Texto(painel, "TxtNomeCenario", CheckpointJogo.NomeCenario(filtro.cenario));
         Texto(painel, "TxtNivelEscolhido", filtro.nivel);
         int indice = roteiro.IndexOf(alvo);
-        var antes = roteiro.Take(indice).Where(r => r.Etapa.Tipo == TipoEtapaRoteiro.Fala && !r.Excluida)
-            .Reverse().Take(2).Reverse().ToArray();
+        bool ReferenciaValida(Linha linha) => linha.Etapa.Tipo == TipoEtapaRoteiro.Fala
+            && !linha.Excluida && !string.IsNullOrWhiteSpace(linha.FalaAtual);
+        var antes = roteiro.Take(indice).Where(ReferenciaValida).TakeLast(2).ToArray();
         var depois = roteiro.Skip(indice + (editada == null ? 0 : 1))
-            .Where(r => r.Etapa.Tipo == TipoEtapaRoteiro.Fala && !r.Excluida).Take(2).ToArray();
+            .Where(ReferenciaValida).Take(2).ToArray();
         string Referencias(IEnumerable<Linha> linhas) => string.Join("\n", linhas.Select(r => $"{r.Etapa.Npc}: {r.FalaAtual}"));
         Texto(painel, "FalaAnterior", Referencias(antes));
         Texto(painel, "ProximaFala", Referencias(depois));
+        OrganizarFormulario(painel, 750f, 690f, voltar);
         var rotulo = sugerir.GetComponentInChildren<TMP_Text>(true);
         var titulo = rotulo != null ? rotulo.text : "";
         sugerir.interactable = true;
@@ -216,9 +220,9 @@ public sealed partial class ModalGerenciarExercicios
                 var contexto = new
                 {
                     id_cenario = selecao.cenario, nivel = selecao.nivel, npc = alvo.Etapa.Npc,
-                    anchor = alvo.Chave, position = indice + 1,
-                    before = antes.Select(r => new { npc = r.Etapa.Npc, text = r.FalaAtual }).ToArray(),
-                    after = depois.Select(r => new { npc = r.Etapa.Npc, text = r.FalaAtual }).ToArray(),
+                    anchor = alvo.Chave, position = roteiro.Take(indice).Count(r => !r.Excluida) + 1,
+                    before = antes.Select(r => new { npc = r.Etapa.Npc, text = LimitarIA(r.FalaAtual, 1200) }).ToArray(),
+                    after = depois.Select(r => new { npc = r.Etapa.Npc, text = LimitarIA(r.FalaAtual, 1200) }).ToArray(),
                     exercises = ContextoProximo(indice, r => r.Exercicio != null, r => r.Exercicio.enunciado),
                     milestones = ContextoProximo(indice, r => r.Etapa.Tipo == TipoEtapaRoteiro.Marco,
                         r => r.Etapa.Texto ?? NomeMarco(r.Etapa.Chave)),
@@ -236,9 +240,9 @@ public sealed partial class ModalGerenciarExercicios
                     || (string)resposta?["data"]?["anchor"] != alvo.Chave
                     || (string)resposta?["data"]?["npc"] != alvo.Etapa.Npc
                     || editada != null && !editada.FalaNova && !FalaSocial.IsMatch(sugestao))
-                    Avisar("Sugestão indisponível", resposta?["error"]?["message"]?.ToString()
+                    Avisar("Sugestão indisponível", (string)resposta?["error"]?["message"]
                         ?? "A sugestão não é compatível com a âncora selecionada.");
-                else Avisar("Sugestao de fala", TextoSeguroIA(sugestao), () =>
+                else Avisar("Sugestão de fala", TextoSeguroIA(sugestao), () =>
                 {
                     if (Vigente() && entrada.text == textoOriginal && orientacao?.text == orientacaoOriginal)
                         entrada.text = sugestao;
@@ -247,7 +251,7 @@ public sealed partial class ModalGerenciarExercicios
             catch (Exception ex) when (ex is System.Net.Http.HttpRequestException || ex is Newtonsoft.Json.JsonException
                 || ex is InvalidOperationException || ex is ArgumentException || ex is OperationCanceledException)
             {
-                if (Vigente()) Avisar("Sugestão indisponível", "Não foi possível gerar uma fala. Tente novamente.");
+                if (Vigente()) Avisar("Sugestão indisponível", MensagemFalhaAssistencia(ex));
             }
             finally
             {

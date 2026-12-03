@@ -1,6 +1,6 @@
+using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
-using TMPro;
 
 public class HoverTooltipScript : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
 {
@@ -9,126 +9,88 @@ public class HoverTooltipScript : MonoBehaviour, IPointerEnterHandler, IPointerE
     public Color corDoTexto = Color.white;
     public bool usarTooltipGrande = false;
 
-    private string ultimoTextoOriginal = "";
     private TextMeshProUGUI textoLocal;
     private BackendManager backend;
-    private bool requisitando = false;
-    private bool mouseEmCima = false;
+    private string textoObservado;
+    private string traducaoEmCache;
+    private int versao;
+    private TooltipScript tooltipAtivo;
 
-    void Awake()
+    private void Awake()
     {
         textoLocal = GetComponent<TextMeshProUGUI>();
-        backend = new BackendManager();
     }
 
-    public async void OnPointerEnter(PointerEventData eventData)
+    public void OnPointerEnter(PointerEventData eventData)
     {
-        mouseEmCima = true;
-
-        if (TooltipScript.instance == null) return;
-
-        // CASO 1: já existe tradução preenchida manualmente
-        if (!string.IsNullOrEmpty(translation))
-        {
-            if (usarTooltipGrande)
-            {
-                TooltipScript.instance.ShowTooltipGrande(
-                    translation,
-                    corDoFundo,
-                    corDoTexto
-                );
-            }
-            else
-            {
-                TooltipScript.instance.Show(
-                    translation,
-                    corDoFundo,
-                    corDoTexto
-                );
-            }
-            return;
-        }
-
-        // CASO 2: tooltip baseado no texto do TMP
-        if (textoLocal == null || string.IsNullOrWhiteSpace(textoLocal.text))
+        tooltipAtivo = TooltipScript.instance;
+        if (tooltipAtivo == null)
             return;
 
-        if (requisitando) return;
-
-        string textoOriginal = textoLocal.text;
-
-        // usa cache local
-        if (!string.IsNullOrEmpty(ultimoTextoOriginal) &&
-            ultimoTextoOriginal == textoOriginal &&
-            !string.IsNullOrEmpty(translation))
-        {
-            if (usarTooltipGrande)
-            {
-                TooltipScript.instance.ShowTooltipGrande(
-                    translation,
-                    corDoFundo,
-                    corDoTexto
-                );
-            }
-            else
-            {
-                TooltipScript.instance.Show(
-                    translation,
-                    corDoFundo,
-                    corDoTexto
-                );
-            }
-            return;
-        }
-
-        requisitando = true;
-
-        string resultadoTraducao = await backend.TraduzirTextoDeepL(textoOriginal);
-
-        requisitando = false;
-
-        // evita tooltip fantasma
-        if (!mouseEmCima) return;
-        if (!gameObject.activeInHierarchy) return;
-        if (textoLocal == null || textoLocal.text != textoOriginal) return;
-
-        if (!string.IsNullOrEmpty(resultadoTraducao))
-        {
-            ultimoTextoOriginal = textoOriginal;
-            translation = resultadoTraducao;
-
-            if (usarTooltipGrande)
-            {
-                TooltipScript.instance.ShowTooltipGrande(
-                    translation,
-                    corDoFundo,
-                    corDoTexto
-                );
-            }
-            else
-            {
-                TooltipScript.instance.Show(
-                    translation,
-                    corDoFundo,
-                    corDoTexto
-                );
-            }
-        }
+        tooltipAtivo.Reservar(this);
+        AtualizarTooltip();
     }
 
-    public void OnPointerExit(PointerEventData eventData)
+    private void LateUpdate()
     {
-        mouseEmCima = false;
-
-        if (TooltipScript.instance != null)
-            TooltipScript.instance.Hide();
+        if (tooltipAtivo != null && tooltipAtivo.PertenceA(this) && TextoVisivel() != textoObservado)
+            AtualizarTooltip();
     }
+
+    private string TextoVisivel() =>
+        textoLocal != null && textoLocal.isActiveAndEnabled
+        && textoLocal.canvas != null && textoLocal.canvas.isActiveAndEnabled
+        && textoLocal.canvasRenderer.GetInheritedAlpha() > 0f ? textoLocal.text : null;
+
+    private async void AtualizarTooltip()
+    {
+        var tooltip = tooltipAtivo;
+        string texto = TextoVisivel();
+        int requisicao = ++versao;
+        if (texto != textoObservado)
+            traducaoEmCache = null;
+        textoObservado = texto;
+        tooltip.OcultarDe(this);
+
+        if (textoLocal != null && texto == null)
+            return;
+
+        string traducao = translation;
+        if (string.IsNullOrWhiteSpace(traducao))
+        {
+            if (string.IsNullOrWhiteSpace(texto))
+                return;
+            if (traducaoEmCache == null)
+            {
+                backend ??= new BackendManager();
+                traducao = await backend.TraduzirTextoDeepL(texto);
+                if (this == null || !isActiveAndEnabled || requisicao != versao
+                    || tooltip == null || !tooltip.PertenceA(this) || TextoVisivel() != texto)
+                    return;
+                traducaoEmCache = traducao;
+            }
+            else
+                traducao = traducaoEmCache;
+        }
+
+        if (!string.IsNullOrWhiteSpace(traducao))
+            tooltip.MostrarDe(this, traducao, corDoFundo, corDoTexto, usarTooltipGrande);
+    }
+
+    public void OnPointerExit(PointerEventData eventData) => LiberarTooltip();
 
     private void OnDisable()
     {
-        mouseEmCima = false;
+        LiberarTooltip();
+        textoObservado = null;
+        traducaoEmCache = null;
+    }
 
-        if (TooltipScript.instance != null)
-            TooltipScript.instance.Hide();
+    private void LiberarTooltip()
+    {
+        versao++;
+        if (tooltipAtivo != null)
+            tooltipAtivo.Liberar(this);
+        tooltipAtivo = null;
     }
 }

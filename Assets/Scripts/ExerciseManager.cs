@@ -267,7 +267,7 @@ public sealed class ExerciseManager : MonoBehaviour
     }
 
     internal async Task<Newtonsoft.Json.Linq.JObject> RequisitarRascunho(int cenario, string nivel, HttpMethod metodo,
-        Newtonsoft.Json.Linq.JObject dados, CancellationToken token, bool validar = false)
+        Newtonsoft.Json.Linq.JObject dados, CancellationToken token, bool validar = false, bool exigirBaseAdministrativa = false)
     {
         ResolveAuthenticationController();
         var auth = authenticationController;
@@ -278,14 +278,32 @@ public sealed class ExerciseManager : MonoBehaviour
         string rota = $"api/admin/scripts/{cenario}/{Uri.EscapeDataString(nivel)}/draft";
         if (validar) rota += "/validate";
         var url = new Uri(new Uri(auth.BackendBaseUrl.TrimEnd('/') + "/"), rota);
-        using var req = new HttpRequestMessage(metodo, url);
-        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", sessao.AccessToken);
-        if (dados != null) req.Content = new StringContent(dados.ToString(Formatting.None), System.Text.Encoding.UTF8, "application/json");
-        using var resposta = await httpClient.SendAsync(req, token);
-        string json = await resposta.Content.ReadAsStringAsync();
+        bool MesmaConta() => AuthenticationUIController.Instance?.Session == sessao
+            && sessao.AuthenticatedUserId == conta && sessao.IsAuthenticated && sessao.IsAdmin;
+        async Task<(System.Net.HttpStatusCode Status, string Json)> Enviar()
+        {
+            using var req = new HttpRequestMessage(metodo, url);
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", sessao.AccessToken);
+            if (dados != null) req.Content = new StringContent(dados.ToString(Formatting.None), System.Text.Encoding.UTF8, "application/json");
+            using var resposta = await httpClient.SendAsync(req, token);
+            return (resposta.StatusCode, await resposta.Content.ReadAsStringAsync());
+        }
+
+        var (status, json) = await Enviar();
         token.ThrowIfCancellationRequested();
-        return sessao.AuthenticatedUserId == conta && sessao.IsAuthenticated && sessao.IsAdmin
-            ? Newtonsoft.Json.Linq.JObject.Parse(json) : null;
+        if (exigirBaseAdministrativa && metodo == HttpMethod.Get && status == System.Net.HttpStatusCode.Unauthorized
+            && MesmaConta())
+        {
+            var renovacao = await sessao.RefreshAsync(token);
+            token.ThrowIfCancellationRequested();
+            if (renovacao.IsSuccess && MesmaConta())
+                (status, json) = await Enviar();
+        }
+        token.ThrowIfCancellationRequested();
+        if (!MesmaConta()) return null;
+        if (exigirBaseAdministrativa && ((int)status < 200 || (int)status >= 300))
+            throw new HttpRequestException($"Não foi possível obter a base administrativa (HTTP {(int)status}).");
+        return Newtonsoft.Json.Linq.JObject.Parse(json);
     }
 
     internal Task<Newtonsoft.Json.Linq.JObject> SugerirFalaAdministrativaAsync(object contexto, CancellationToken token) =>

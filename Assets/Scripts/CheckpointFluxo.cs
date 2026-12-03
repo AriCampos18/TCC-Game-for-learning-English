@@ -1297,7 +1297,8 @@ internal sealed partial class CheckpointJogo
                     if (restaurarFila) DiagnosticarEtapa("rebuild review queue");
                     if (restaurarFila && !await revisao.RestaurarFilaCheckpoint(
                         cenario, versao, (JArray)visita["review"]["queue"],
-                        (JArray)visita["review"]["completed"], vida.Token))
+                        (JArray)visita["review"]["completed"], vida.Token,
+                        agruparPorNpc: (bool?)progresso["free_mode_unlocked"] == true))
                     {
                         if (contexto.Corresponde(versao))
                         {

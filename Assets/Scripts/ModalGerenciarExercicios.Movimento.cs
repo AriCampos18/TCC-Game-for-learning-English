@@ -31,6 +31,9 @@ public sealed partial class ModalGerenciarExercicios
             return;
         }
 
+        if (seletorCenario.IsExpanded) seletorCenario.Hide();
+        if (seletorNivel.IsExpanded) seletorNivel.Hide();
+        botaoVoltar.interactable = true;
         movendo = row;
         cenarioHabilitado = seletorCenario.interactable;
         nivelHabilitado = seletorNivel.interactable;
@@ -44,7 +47,7 @@ public sealed partial class ModalGerenciarExercicios
         if (voltar != null)
         {
             textoVoltarAnterior = voltar.text;
-            voltar.text = "Cancelar movimento";
+            voltar.text = "Cancelar";
         }
         AtualizarModoMovimento(!visitor && row.Original != null ? "Validando as missões do cenário…" : null);
         if (visitor || row.Original == null)

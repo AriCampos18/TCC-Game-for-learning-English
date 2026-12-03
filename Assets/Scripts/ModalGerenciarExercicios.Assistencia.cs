@@ -21,6 +21,14 @@ public sealed partial class ModalGerenciarExercicios
     private static string TextoSeguroIA(string valor) =>
         (valor ?? "").Replace("<", "‹").Replace(">", "›");
 
+    private static string MensagemFalhaAssistencia(Exception erro) => erro switch
+    {
+        HttpRequestException => "Não foi possível conectar ao servidor. Verifique a conexão e tente novamente.",
+        OperationCanceledException => "O servidor demorou para responder. Tente novamente.",
+        Newtonsoft.Json.JsonException => "O servidor retornou uma resposta inválida para a assistência.",
+        _ => "A assistência está indisponível nesta sessão. Confira o acesso administrativo."
+    };
+
     private static string[] PassosParaIA(IEnumerable<Linha> linhas) => linhas.Where(r => !r.Excluida)
         .Select(r => LimitarIA($"{r.Etapa.Npc ?? "Marco"}: {r.Exercicio?.enunciado ?? r.FalaAtual ?? r.Etapa.Chave}", 400))
         .ToArray();
@@ -38,8 +46,9 @@ public sealed partial class ModalGerenciarExercicios
     private void PrepararBotaoAnalise()
     {
         if (botaoAnalisarRascunho == null)
-            botaoAnalisarRascunho = Filho<Button>(gameObject, "BtnAnalisarRascunho")
-                ?? BotaoAssistencia(botaoSalvar, "BtnAnalisarRascunho", "Analisar rascunho");
+            botaoAnalisarRascunho = Filho<Button>(gameObject, "BtnAnalisarRascunho");
+        if (botaoAnalisarRascunho == null)
+            botaoAnalisarRascunho = BotaoAssistencia(botaoSalvar, "BtnAnalisarRascunho", "Analisar rascunho");
         botaoValidarRascunho = Filho<Button>(gameObject, "BtnValidarRascunho");
         if (botaoValidarRascunho != null) botaoValidarRascunho.onClick.AddListener(ValidarRascunho);
         botaoAnalisarRascunho.onClick.AddListener(ValidarOuAnalisarRascunho);
@@ -119,7 +128,7 @@ public sealed partial class ModalGerenciarExercicios
         var administrador = conta;
         if (!revisoesRascunho.TryGetValue(selecao, out var revisao))
         {
-            Avisar("Analise indisponivel", "Este recorte precisa de uma linha de base carregada.");
+            Avisar("An?lise indispon?vel", "Este recorte precisa de uma linha de base carregada.");
             return;
         }
 
@@ -146,8 +155,8 @@ public sealed partial class ModalGerenciarExercicios
             }
             if (resposta?["data"]?["findings"] is not JArray observacoes)
             {
-                status.text = "Analise indisponivel.";
-                Avisar("Analise indisponivel", TextoSeguroIA((string)resposta?["error"]?["message"]
+                status.text = "An?lise indispon?vel.";
+                Avisar("An?lise indispon?vel", TextoSeguroIA((string)resposta?["error"]?["message"]
                     ?? "Tente novamente."));
                 return;
             }
@@ -163,17 +172,17 @@ public sealed partial class ModalGerenciarExercicios
                 var linha = posicao < 0 ? null : visiveis[posicao];
                 string etapa = LimitarIA(linha?.Exercicio?.enunciado ?? linha?.FalaAtual ?? id, 100);
                 string gravidade = (string)item["severity"] switch { "high" => "alta", "medium" => "media", _ => "baixa" };
-                Avisar($"Recomendacao {i+1}/{observacoes.Count} ({gravidade})",
+                Avisar($"Recomenda??o {i+1}/{observacoes.Count} ({gravidade})",
                     TextoSeguroIA($"Etapa {posicao+1} - {linha?.Etapa.Npc}: {etapa}\n\n{item["description"]}\n\nSugestao: {item["recommendation"]}"),
                     i + 1 < observacoes.Count ? () => Mostrar(i+1) : null);
             }
             if (observacoes.Count > 0) Mostrar(0);
-            else Avisar("Analise pedagogica", "Nenhuma inconsistencia foi apontada para as alteracoes deste recorte.");
+            else Avisar("An?lise pedag?gica", "Nenhuma inconsist?ncia foi apontada para as altera??es deste recorte.");
         }
         catch (Exception e) when (e is HttpRequestException or InvalidOperationException
             or Newtonsoft.Json.JsonException or OperationCanceledException)
         {
-            if (Vigente()) status.text = "Nao foi possivel analisar o rascunho. Tente novamente.";
+            if (Vigente()) status.text = "N?o foi poss?vel analisar o rascunho. Tente novamente.";
         }
         finally
         {
@@ -184,7 +193,7 @@ public sealed partial class ModalGerenciarExercicios
 
     private void ConfigurarDistratores(GameObject painel, Button salvar, Linha row, Linha ancora, int tipo,
         TMP_InputField enunciado, TMP_InputField frase, TMP_InputField respostas, TMP_InputField extras,
-        TMP_InputField[] opcoes, Toggle[] corretas, List<GameObject> temporarios, List<Action> remover)
+        TMP_InputField[] opcoes, int indiceCorreta, List<GameObject> temporarios, List<Action> remover)
     {
         var botao = Filho<Button>(painel, "GerarDistratores");
         if (botao == null)
@@ -210,27 +219,40 @@ public sealed partial class ModalGerenciarExercicios
             && !token.IsCancellationRequested;
         JObject Estado() => JObject.FromObject(new { prompt = enunciado.text, template = frase?.text ?? "",
             answers = respostas?.text ?? "", extras = extras?.text ?? "", count = quantidade?.text ?? "",
-            options = opcoes.Select(o => o.text).ToArray(), marks = corretas.Select(t => t.isOn).ToArray() });
+            options = opcoes.Select(o => o.text).ToArray() });
 
         LigarTemporario(botao, async () =>
         {
             if (!Vigente() || !botao.interactable || aviso != null || alvo == null) return;
             var estado = Estado();
             int posicao = roteiro.IndexOf(alvo);
-            var indices = Enumerable.Range(0, opcoes.Length).Where(i => !corretas[i].isOn).ToArray();
+            var indices = Enumerable.Range(0, opcoes.Length).Where(i => i != indiceCorreta).ToArray();
             var certas = tipo == 4 ? new List<string> { frase.text.Trim() } : tipo == 5 ? Linhas(respostas.text)
-                : Enumerable.Range(0, opcoes.Length).Where(i => corretas[i].isOn).Select(i => opcoes[i].text.Trim()).ToList();
+                : new List<string> { opcoes[indiceCorreta].text.Trim() };
             var existentes = tipo is 4 or 5 ? Linhas(extras.text) : indices.Select(i => opcoes[i].text.Trim())
                 .Where(o => o.Length > 0).ToList();
             int total = indices.Length;
             if (tipo is 4 or 5 && (!int.TryParse(quantidade?.text ?? "2", out total) || total is < 1 or > 6))
                 total = 0;
-            if (total == 0 || posicao < 0 || string.IsNullOrWhiteSpace(enunciado.text) || certas.Count == 0
-                || (tipo != 5 && certas.Count != 1) || certas.Any(string.IsNullOrWhiteSpace)
-                || (tipo == 5 && (frase.text.Split(new[] { "__" }, StringSplitOptions.None).Length != certas.Count+1
-                    || existentes.Concat(certas).Distinct(StringComparer.OrdinalIgnoreCase).Count()+total > 6)))
+            if (string.IsNullOrWhiteSpace(enunciado.text) || certas.Count == 0 || certas.Any(string.IsNullOrWhiteSpace))
             {
-                Avisar("Complete o formulario", "Informe o enunciado, a resposta correta e uma quantidade compativel de distratores.");
+                Avisar("Campos obrigatórios", "Informe o enunciado e a resposta correta para sugerir distratores.");
+                return;
+            }
+            if (tipo == 5 && frase.text.Split(new[] { "__" }, StringSplitOptions.None).Length != certas.Count + 1)
+            {
+                Avisar("Lacunas inválidas", "Use __ para marcar cada lacuna e informe uma resposta por linha.");
+                return;
+            }
+            if (total == 0 || tipo == 5 && existentes.Concat(certas)
+                .Distinct(StringComparer.OrdinalIgnoreCase).Count() + total > 6)
+            {
+                Avisar("Quantidade inválida", "Confira a quantidade de distratores e o limite de opções do exercício.");
+                return;
+            }
+            if (posicao < 0)
+            {
+                Avisar("Contexto inválido", "A posição do exercício não foi encontrada no rascunho.");
                 return;
             }
             botao.interactable = false;
@@ -240,18 +262,25 @@ public sealed partial class ModalGerenciarExercicios
                 var dados = new { id_cenario = selecao.cenario, nivel = selecao.nivel, npc = alvo.Etapa.Npc,
                     kind = tipo switch { 1 => "speaking_options", 3 => "multiple_choice", 4 => "word_order", _ => "phrase_completion" },
                     prompt = enunciado.text, template = frase?.text ?? "", correct = certas, avoid = existentes,
-                    count = total, position = posicao+1, before = PassosParaIA(roteiro.Take(posicao).TakeLast(5)),
+                    count = total, position = roteiro.Take(posicao).Count(r => !r.Excluida) + 1,
+                    before = PassosParaIA(roteiro.Take(posicao).Where(r => !r.Excluida).TakeLast(5)),
                     after = PassosParaIA(roteiro.Skip(posicao + (row == null ? 0 : 1)).Take(5)) };
                 var gerente = ExerciseManager.Instance ?? throw new InvalidOperationException();
                 var resposta = await gerente.RequisitarAssistenciaPedagogica("api/admin/exercises/distractors", dados, token);
                 if (!Vigente() || !JToken.DeepEquals(estado, Estado())) return;
                 if (resposta?["data"]?["distractors"] is not JArray sugestoes || sugestoes.Count != total)
                 {
-                    Avisar("Sugestoes indisponiveis", TextoSeguroIA((string)resposta?["error"]?["message"] ?? "Tente novamente."));
+                    Avisar("Sugestões indisponíveis", TextoSeguroIA((string)resposta?["error"]?["message"]
+                        ?? "A resposta não trouxe a quantidade solicitada de distratores válidos."));
                     return;
                 }
                 string[] valores = sugestoes.Values<string>().ToArray();
-                string acao = tipo is 4 or 5 ? "Aceitar e adicionar aos campos" : "Aceitar e substituir as opcoes incorretas";
+                if (tipo is 1 or 3 && (valores.Any(string.IsNullOrWhiteSpace) || OpcoesDuplicadas(certas.Concat(valores))))
+                {
+                    Avisar("Sugestões incompatíveis", "A IA retornou distratores repetidos ou iguais à resposta correta. Tente novamente.");
+                    return;
+                }
+                string acao = tipo is 4 or 5 ? "Aceitar e adicionar aos campos" : "Aceitar e substituir as opções incorretas";
                 Avisar("Distratores sugeridos", TextoSeguroIA(string.Join("\n", valores)) + "\n\n" + acao + "?",
                     () =>
                     {
@@ -270,7 +299,7 @@ public sealed partial class ModalGerenciarExercicios
             catch (Exception e) when (e is HttpRequestException or InvalidOperationException
                 or Newtonsoft.Json.JsonException or OperationCanceledException)
             {
-                if (Vigente()) Avisar("Sugestoes indisponiveis", "Nao foi possivel gerar distratores. Tente novamente.");
+                if (Vigente()) Avisar("Sugestões indisponíveis", MensagemFalhaAssistencia(e));
             }
             finally
             {

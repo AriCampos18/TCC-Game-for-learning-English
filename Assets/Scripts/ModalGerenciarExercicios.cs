@@ -76,6 +76,7 @@ public sealed partial class ModalGerenciarExercicios : MonoBehaviour
             botaoSalvar.onClick.AddListener(ResumirRascunho);
             PrepararBotaoAnalise();
         }
+        ConfigurarLayoutEditor();
     }
 
     private void Update()
@@ -113,6 +114,18 @@ public sealed partial class ModalGerenciarExercicios : MonoBehaviour
         SairDoEditor();
     }
 
+    internal bool EhListaTemporariaDeFiltro(Canvas canvas)
+    {
+        // O TMP cria a lista acima do seu bloqueador. Rebaixar apenas a lista
+        // deixa o bloqueador transparente receber o clique nas opções.
+        if (canvas.name != "Dropdown List") return false;
+        var pai = canvas.transform.parent;
+        return PertenceAoFiltro(seletorCenario) || PertenceAoFiltro(seletorNivel);
+
+        bool PertenceAoFiltro(TMP_Dropdown seletor) =>
+            seletor != null && seletor.template != null && pai == seletor.template.parent;
+    }
+
     private void SairDoEditor()
     {
         var origem = configuracoes;
@@ -124,22 +137,24 @@ public sealed partial class ModalGerenciarExercicios : MonoBehaviour
 
     private void SelecionarCenario(int valor)
     {
-        EncerrarMovimento(false);
-        CancelarConsulta();
-        seletorNivel.SetValueWithoutNotify(0);
+        if (valor == 0)
+            seletorNivel.SetValueWithoutNotify(0);
         seletorNivel.interactable = valor > 0;
-        LimparLinhas();
-        status.text = valor > 0 ? "Selecione o nível." : "Selecione o cenário.";
+        AtualizarSelecao(valor, seletorNivel.value);
     }
 
-    private void SelecionarNivel(int valor)
+    private void SelecionarNivel(int valor) => AtualizarSelecao(seletorCenario.value, valor);
+
+    private void AtualizarSelecao(int cenario, int valor)
     {
         EncerrarMovimento(false);
         CancelarConsulta();
         LimparLinhas();
-        int cenario = seletorCenario.value;
         if (valor <= 0 || valor > LinhaDoTempoExercicios.Niveis.Length || cenario <= 0 || !MesmaConta)
+        {
+            status.text = cenario > 0 ? "Selecione o nível." : "Selecione o cenário.";
             return;
+        }
         consulta = new CancellationTokenSource();
         _ = Carregar(cenario, LinhaDoTempoExercicios.Niveis[valor - 1], consulta);
     }
@@ -160,6 +175,28 @@ public sealed partial class ModalGerenciarExercicios : MonoBehaviour
         status.text = "Verificando a sessão administrativa…";
         try
         {
+            // TMP pode disparar ambos os eventos ao atualizar a seleção no mesmo quadro.
+            await Task.Yield();
+            if (!Vigente()) return;
+            var gerente = ExerciseManager.Instance;
+            if ((cenario, nivel) == (6, "A1"))
+            {
+                if (gerente == null)
+                    throw new InvalidOperationException("Catálogo administrativo indisponível.");
+                status.text = "Carregando a base administrativa…";
+                var respostaVisitor = await gerente.RequisitarRascunho(cenario, nivel, System.Net.Http.HttpMethod.Get,
+                    null, token, exigirBaseAdministrativa: true);
+                if (!Vigente()) return;
+                if (respostaVisitor?["data"] is not Newtonsoft.Json.Linq.JObject dados
+                    || (string)dados["manifest"]?["authoring_format"] != "visitor_a1")
+                    throw new InvalidOperationException("A base administrativa do Visitor Center A1 não foi retornada.");
+
+                ExibirBaseVisitor(dados);
+                if (!RascunhoPendente) status.text = $"Visitor Center A1 · base {dados["base_version_id"]}";
+                VoltarAoInicioDoRoteiro();
+                return;
+            }
+
             if (!await sessao.ConfirmarAdminAtualAsync(token))
             {
                 if (Vigente())
@@ -168,20 +205,6 @@ public sealed partial class ModalGerenciarExercicios : MonoBehaviour
             }
             if (!Vigente())
                 return;
-            var gerente = ExerciseManager.Instance;
-            if ((cenario, nivel) == (6, "A1") && gerente != null)
-            {
-                var candidato = await gerente.RequisitarRascunho(cenario, nivel, System.Net.Http.HttpMethod.Get, null, token);
-                if (!Vigente()) return;
-                if (candidato?["data"] is Newtonsoft.Json.Linq.JObject dados
-                    && (string)dados["manifest"]?["authoring_format"] == "visitor_a1")
-                {
-                    ExibirBaseVisitor(dados);
-                    if (rolagem != null) rolagem.verticalNormalizedPosition = 1f;
-                    if (!RascunhoPendente) status.text = "Visitor Center A1 · rascunho";
-                    return;
-                }
-            }
             status.text = "Consultando o catálogo…";
             string nome = CheckpointJogo.NomeCenario(cenario);
             var linha = LinhaDoTempoExercicios.Criar(nome, nivel);
@@ -200,16 +223,12 @@ public sealed partial class ModalGerenciarExercicios : MonoBehaviour
                 System.Net.Http.HttpMethod.Get, null, token);
             if (!Vigente()) return;
             ExibirRoteiro(cenario, nivel, linha, catalogos, resposta?["data"] as Newtonsoft.Json.Linq.JObject);
-            if (rolagem != null)
-            {
-                Canvas.ForceUpdateCanvases();
-                rolagem.verticalNormalizedPosition = 1f;
-            }
             if (!revisoesRascunho.ContainsKey((cenario, nivel)))
-                status.text = "Rascunho remoto indisponivel ou linha de base diferente. Alteracoes locais nao podem ser enviadas.";
+                status.text = "Rascunho remoto indisponível ou linha de base diferente. Alterações locais não podem ser enviadas.";
             else if (!RascunhoPendente) status.text = catalogos.Values.All(c => c.Success)
                 ? "Linha do tempo · alterações em rascunho"
                 : "Catálogo incompleto · confira os avisos na linha do tempo.";
+            VoltarAoInicioDoRoteiro();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception e) when (e is InvalidOperationException || e is ArgumentException
@@ -225,6 +244,14 @@ public sealed partial class ModalGerenciarExercicios : MonoBehaviour
                 consulta = null;
             atual.Dispose();
         }
+    }
+
+    private void VoltarAoInicioDoRoteiro()
+    {
+        rolagem.StopMovement();
+        LayoutRebuilder.ForceRebuildLayoutImmediate((RectTransform)transform);
+        Canvas.ForceUpdateCanvases();
+        rolagem.verticalNormalizedPosition = 1f;
     }
 
     private static string NomeMarco(string chave)

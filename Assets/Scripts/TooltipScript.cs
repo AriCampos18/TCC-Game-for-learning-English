@@ -16,6 +16,7 @@ public class TooltipScript : MonoBehaviour
     public static TooltipScript instance;
     private Canvas canvas;
     private Color corTextoPadrao;
+    private HoverTooltipScript origem;
 
     void Awake() => Inicializar();
 
@@ -29,6 +30,8 @@ public class TooltipScript : MonoBehaviour
     {
         instance = this;
         canvas = GetComponentInParent<Canvas>(true);
+        if (panelImage != null) panelImage.raycastTarget = false;
+        if (text != null) text.raycastTarget = false;
 
         if (panelRect != null)
         {
@@ -36,6 +39,45 @@ public class TooltipScript : MonoBehaviour
             if (panelImage != null) corPadrao = panelImage.color;
             if (text != null) corTextoPadrao = text.color;
         }
+    }
+
+    internal void Reservar(HoverTooltipScript novaOrigem)
+    {
+        if (origem == novaOrigem) return;
+        Hide();
+        origem = novaOrigem;
+    }
+
+    internal bool PertenceA(HoverTooltipScript fonte) => origem == fonte;
+
+    internal void OcultarDe(HoverTooltipScript fonte)
+    {
+        if (PertenceA(fonte)) Hide();
+    }
+
+    internal void Liberar(HoverTooltipScript fonte)
+    {
+        if (!PertenceA(fonte)) return;
+        Hide();
+        origem = null;
+    }
+
+    internal void MostrarDe(HoverTooltipScript fonte, string mensagem, Color fundo, Color cor, bool grande)
+    {
+        if (!PertenceA(fonte) || !isActiveAndEnabled || panelRect == null || text == null) return;
+        if (grande) ShowTooltipGrande(mensagem, fundo, cor);
+        else Show(mensagem, fundo, cor);
+    }
+
+    private void OnDisable()
+    {
+        Hide();
+        origem = null;
+    }
+
+    private void OnDestroy()
+    {
+        if (instance == this) instance = null;
     }
 
     void Update()

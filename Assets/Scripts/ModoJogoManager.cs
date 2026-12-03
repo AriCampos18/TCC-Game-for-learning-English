@@ -1464,11 +1464,12 @@ public class ModoJogoManager : MonoBehaviour
         // Cursor só existe no fluxo desktop.
         if (!ModoVR)
         {
-            Cursor.lockState = uiMode
+            bool cursorLivre = uiMode || SelecaoDeCenarioAberta;
+            Cursor.lockState = cursorLivre
                 ? CursorLockMode.None
                 : CursorLockMode.Locked;
 
-            Cursor.visible = uiMode;
+            Cursor.visible = cursorLivre;
         }
         InteracaoRestaurant.DiagnosticarChamadaCamera($"DefinirModoUI({ativar})");
     }

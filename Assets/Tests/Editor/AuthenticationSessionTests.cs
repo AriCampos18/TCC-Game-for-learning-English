@@ -55,6 +55,18 @@ public sealed class ProgressaoRegressionTests
     private const BindingFlags Interno = BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic;
     private static readonly System.Type Gerenciador = typeof(GerenciadorProgressao);
 
+    [TestCase(0f, "Keep practicing! You can improve your performance.")]
+    [TestCase(49.99f, "Keep practicing! You can improve your performance.")]
+    [TestCase(50f, "Good effort! Keep practicing.")]
+    [TestCase(74.99f, "Good effort! Keep practicing.")]
+    [TestCase(75f, "Excellent performance!")]
+    [TestCase(100f, "Excellent performance!")]
+    public void ResultadoModoLivreUsaFaixasDeDesempenho(float percentual, string esperado)
+    {
+        var mensagem = typeof(ModalFinalManager).GetMethod("MensagemDesempenhoModoLivre", Interno);
+        Assert.That(mensagem.Invoke(null, new object[] { percentual }), Is.EqualTo(esperado));
+    }
+
     [TestCase("A1", 0, false, false)]
     [TestCase("A1", 1, false, true)]
     [TestCase("A1-A2", 0, false, true)]

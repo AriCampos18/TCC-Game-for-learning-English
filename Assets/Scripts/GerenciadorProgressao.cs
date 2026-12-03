@@ -395,9 +395,9 @@ public class GerenciadorProgressao : MonoBehaviour
 
         if (ModoLivre)
         {
+            float desempenho = Aproveitamento;
             cenarioFinalizado = true;
-            ModoJogoManager.Instance?.DefinirModoUI(true);
-            AbrirSelecaoCenario();
+            modalFinalManager.MostrarResultadoModoLivre(visitaCenario, desempenho);
             return "ModoLivre";
         }
 

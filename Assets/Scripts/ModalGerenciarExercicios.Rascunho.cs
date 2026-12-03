@@ -85,6 +85,100 @@ public sealed partial class ModalGerenciarExercicios
         linhasGeradas.Clear();
     }
 
+    private static LayoutElement ElementoLayout(Component componente) =>
+        componente.TryGetComponent<LayoutElement>(out var elemento)
+            ? elemento : componente.gameObject.AddComponent<LayoutElement>();
+
+    private static void DimensionarFaixa(Component componente, float altura, float flexivel = 0f)
+    {
+        var elemento = ElementoLayout(componente);
+        elemento.minHeight = altura;
+        elemento.preferredHeight = altura;
+        elemento.flexibleHeight = flexivel;
+    }
+
+    private static void ConfigurarGrupoVertical(VerticalLayoutGroup grupo, RectOffset margem, float espacamento)
+    {
+        grupo.padding = margem;
+        grupo.spacing = espacamento;
+        grupo.childAlignment = TextAnchor.UpperLeft;
+        grupo.childControlWidth = grupo.childControlHeight = true;
+        grupo.childForceExpandWidth = true;
+        grupo.childForceExpandHeight = false;
+    }
+
+    private void ConfigurarLayoutEditor()
+    {
+        status.textWrappingMode = TextWrappingModes.Normal;
+        status.raycastTarget = false;
+        var rodape = botaoVoltar.transform.parent.GetComponent<HorizontalLayoutGroup>();
+        if (rodape != null)
+        {
+            rodape.childAlignment = TextAnchor.MiddleCenter;
+            rodape.spacing = 12f;
+            rodape.childForceExpandWidth = false;
+            rodape.childControlWidth = true;
+            foreach (Transform filho in rodape.transform)
+            {
+                if (!filho.TryGetComponent<Button>(out var botao)) continue;
+                var texto = botao.GetComponentInChildren<TMP_Text>(true);
+                var elemento = ElementoLayout(botao);
+                elemento.preferredWidth = Mathf.Max(100f, (texto != null ? texto.preferredWidth : 0f) + 24f);
+            }
+        }
+
+        rolagem.horizontal = false;
+        if (rolagem.horizontalScrollbar != null)
+        {
+            rolagem.horizontalScrollbar.gameObject.SetActive(false);
+            rolagem.horizontalScrollbar = null;
+        }
+        rolagem.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHideAndExpandViewport;
+        rolagem.verticalScrollbarSpacing = 5f;
+        rolagem.scrollSensitivity = 24f;
+        if (rolagem.content.TryGetComponent<VerticalLayoutGroup>(out var lista))
+            ConfigurarGrupoVertical(lista, new RectOffset(8, 8, 8, 8), 8f);
+        if (rolagem.content.TryGetComponent<ContentSizeFitter>(out var alturaConteudo))
+            alturaConteudo.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+        rolagem.content.anchorMin = new Vector2(0f, 1f);
+        rolagem.content.anchorMax = new Vector2(1f, 1f);
+        rolagem.content.pivot = new Vector2(0.5f, 1f);
+    }
+
+    private static void ConfigurarBloco(GameObject bloco, bool insercao)
+    {
+        if (!bloco.TryGetComponent<VerticalLayoutGroup>(out var grupo))
+            return;
+        ConfigurarGrupoVertical(grupo, insercao ? new RectOffset(0, 0, 0, 0) : new RectOffset(12, 12, 8, 8), 5f);
+
+        if (insercao)
+        {
+            var adicionar = Filho<Button>(bloco, "AdicionarExercicio");
+            if (adicionar != null) DimensionarFaixa(adicionar, 32f);
+            return;
+        }
+
+        if (!bloco.TryGetComponent<Image>(out var fundo))
+            fundo = bloco.AddComponent<Image>();
+        fundo.color = new Color(0f, 0f, 0f, 0.06f);
+        fundo.raycastTarget = false;
+        foreach (Transform filho in bloco.transform)
+        {
+            if (filho.TryGetComponent<TMP_Text>(out var texto))
+            {
+                texto.textWrappingMode = TextWrappingModes.Normal;
+                texto.overflowMode = TextOverflowModes.Overflow;
+            }
+        }
+        var botoes = Filho<HorizontalLayoutGroup>(bloco, "Botoes");
+        if (botoes != null)
+        {
+            botoes.childForceExpandWidth = false;
+            botoes.childAlignment = TextAnchor.MiddleLeft;
+            botoes.spacing = 8f;
+        }
+    }
+
     private void ExibirRoteiro(int cenario, string nivel, LinhaDoTempoExercicios linha, Dictionary<string, ExerciseLoadResult> catalogos, JObject remoto)
     {
         filtro = (cenario, nivel);
@@ -137,13 +231,14 @@ public sealed partial class ModalGerenciarExercicios
         if (localAlterado.Contains(filtro) && rascunhos.TryGetValue(filtro, out roteiro))
         {
             if (!revisoesRascunho.TryGetValue(filtro, out var original) || original.Base != versao)
-                throw new InvalidOperationException("A base mudou enquanto havia alteracoes locais.");
+                throw new InvalidOperationException("A base mudou enquanto havia altera??es locais.");
             Renderizar();
             return;
         }
         roteiro = new List<Linha>();
         string trecho = "inicio";
-        foreach (JObject passo in (JArray)remoto["manifest"]["steps"])
+        var passos = (JArray)remoto["manifest"]["steps"];
+        foreach (JObject passo in passos)
         {
             string id = (string)passo["id"], npc = (string)passo["npc"];
             bool protegida = (bool)passo["protected"];
@@ -167,12 +262,33 @@ public sealed partial class ModalGerenciarExercicios
         if (remoto["steps"] is JArray salvo) AplicarRascunhoSalvo(salvo);
         rascunhos[filtro] = roteiro;
         Renderizar();
+        var linhasExibidas = linhasGeradas.Keys.ToArray();
+#if UNITY_EDITOR
+        foreach (var item in linhasExibidas)
+        {
+            var fala = Filho<TMP_Text>(item, "FalaNPC");
+            if (fala == null) continue;
+            var linha = linhasGeradas[item].linha;
+            var recebido = passos.OfType<JObject>()
+                .FirstOrDefault(passo => (string)passo["id"] == linha.IdBase);
+            var nome = Filho<TMP_Text>(item, "NomeNPC");
+            Debug.Log($"[Roteiro administrativo/Fala] {linha.Chave}: "
+                + $"API={(string)recebido?["text"] ?? "<sem fala na base>"}; "
+                + $"NomeNPC={nome?.text}; FalaNPC={fala.text}; profundidade={item.transform.localPosition.z}.", item);
+        }
+#endif
+        Debug.Log($"[Roteiro administrativo] Visitor Center A1 base {versao}: "
+            + $"manifesto {passos.Count(p => (string)p["kind"] == "line")} falas, "
+            + $"{passos.Count(p => (string)p["kind"] == "exercise")} exercícios; "
+            + $"interface {linhasExibidas.Count(o => Filho<TMP_Text>(o, "FalaNPC") != null)} falas, "
+            + $"{linhasExibidas.Count(o => Filho<TMP_Text>(o, "Enunciado") != null)} exercícios.", this);
     }
 
     private GameObject Instanciar(GameObject modelo, Linha linha)
     {
         var objeto = Instantiate(modelo, rolagem.content, false);
         linhasGeradas.Add(objeto, (linha, filtro.cenario, filtro.nivel));
+        ConfigurarBloco(objeto, modelo == itemAdicionar);
         objeto.SetActive(true);
         return objeto;
     }
@@ -221,6 +337,11 @@ public sealed partial class ModalGerenciarExercicios
                 VinculosModaisTcc.Texto(identificacao, $"{row.Posicao.Npc} · {filtro.nivel} · {row.Posicao.Ponto}/{row.Posicao.Ordem} · "
                     + (row.Original == null && ex != null ? "Novo rascunho" : $"ID {ex?.idExercise}")
                     + (row == movendo ? " · em movimentação" : row.Destino != null ? " · movido no rascunho" : ""));
+                if (identificacao != null)
+                {
+                    identificacao.transform.SetSiblingIndex(2);
+                    identificacao.alpha = 0.75f;
+                }
                 Texto(item, "TipoEx", ex == null ? "" : NomeTipo(ex));
                 Texto(item, "Enunciado", (ex?.enunciado ?? "") + (row.aviso == null ? "" : "\n" + row.aviso));
                 VincularAcao(item, "Editar", ex != null && !row.Protegida && !row.SomenteMover, () => AbrirFormulario(row, null, Tipo(ex)));
@@ -278,7 +399,7 @@ public sealed partial class ModalGerenciarExercicios
         string resumoFalas = $"Falas: {falas.Count(r => r.FalaNova)} novas, {falas.Count(r => !r.Excluida && !r.FalaNova && r.Mudou)} editadas, "
             + $"{falas.Count(r => !r.Excluida && r.FalaMovida)} movidas e {falas.Count(r => r.Excluida)} excluídas.";
         Avisar("Resumo do rascunho", $"{novos} novos, {editados} editados e {movidos} movidos em {rascunhos.Count} filtros. "
-            + resumoFalas + " Salvar as alteracoes de rascunho?", () => _ = SalvarRascunhos());
+            + resumoFalas + " Salvar as altera??es do rascunho?", () => _ = SalvarRascunhos());
     }
 
     internal static JObject ManifestoBase(int cenario, string nivel, LinhaDoTempoExercicios linha)
@@ -503,7 +624,7 @@ public sealed partial class ModalGerenciarExercicios
     {
         if (!MesmaConta || painel == null || aviso != null) return false;
         FecharSubmodal();
-        bloqueio = gameObject.GetComponent<CanvasGroup>() ?? gameObject.AddComponent<CanvasGroup>();
+        bloqueio = ObterGrupoDeInteracao(gameObject);
         interagiaAntes = bloqueio.interactable;
         bloqueavaAntes = bloqueio.blocksRaycasts;
         bloqueio.interactable = false;
@@ -536,24 +657,41 @@ public sealed partial class ModalGerenciarExercicios
 
     private Action fecharAviso;
 
+    private static CanvasGroup ObterGrupoDeInteracao(GameObject painel)
+    {
+        var grupo = painel.GetComponent<CanvasGroup>();
+        if (grupo == null)
+            grupo = painel.AddComponent<CanvasGroup>();
+        return grupo;
+    }
+
     private void Avisar(string titulo, string mensagem, Action confirmar = null)
     {
         if (aviso != null) return;
-        GameObject painel = VinculosModaisTcc.Painel(gameObject, "ModalErroAviso");
+        if (painelAvisoAdministrativo == null)
+        {
+            var modelo = VinculosModaisTcc.Painel(gameObject, "ModalErroAviso");
+            if (modelo != null)
+            {
+                painelAvisoAdministrativo = Instantiate(modelo, modelo.transform.parent, false);
+                painelAvisoAdministrativo.name = "ModalAvisoAdministrativo";
+                painelAvisoAdministrativo.SetActive(false);
+            }
+        }
+        GameObject painel = painelAvisoAdministrativo;
         var ok = Filho<Button>(painel, "Ok");
         if (painel == null || ok == null || ok.onClick.GetPersistentEventCount() != 0)
         {
             status.text = titulo + " · " + mensagem;
             return;
         }
-        AvisoCompacto.EncerrarNoPainel(painel);
         aviso = painel;
         int indiceAviso = painel.transform.GetSiblingIndex();
         painel.transform.SetAsLastSibling();
         Texto(painel, "Titulo", titulo);
         Texto(painel, "MsgErroAviso", mensagem);
         var fundo = submodal != null ? submodal : gameObject;
-        var grupo = fundo.GetComponent<CanvasGroup>() ?? fundo.AddComponent<CanvasGroup>();
+        var grupo = ObterGrupoDeInteracao(fundo);
         bool interagia = grupo.interactable, bloqueava = grupo.blocksRaycasts;
         grupo.interactable = grupo.blocksRaycasts = false;
         Button cancelar = null;
@@ -561,12 +699,18 @@ public sealed partial class ModalGerenciarExercicios
         UnityEngine.Events.UnityAction aceitar = () => { fechar(); if (MesmaConta) confirmar?.Invoke(); };
         fecharAviso = () =>
         {
-            ok.onClick.RemoveListener(aceitar);
+            if (ok != null) ok.onClick.RemoveListener(aceitar);
             if (cancelar != null) { cancelar.gameObject.SetActive(false); Destroy(cancelar.gameObject); }
-            painel.SetActive(false);
-            painel.transform.SetSiblingIndex(indiceAviso);
-            grupo.interactable = interagia;
-            grupo.blocksRaycasts = bloqueava;
+            if (painel != null)
+            {
+                painel.SetActive(false);
+                painel.transform.SetSiblingIndex(indiceAviso);
+            }
+            if (grupo != null)
+            {
+                grupo.interactable = interagia;
+                grupo.blocksRaycasts = bloqueava;
+            }
             aviso = null;
             fecharAviso = null;
         };
@@ -578,5 +722,11 @@ public sealed partial class ModalGerenciarExercicios
         }
         ok.onClick.AddListener(aceitar);
         painel.SetActive(true);
+        OrganizarAviso(painel, ok, cancelar);
+    }
+
+    private void OnDestroy()
+    {
+        if (painelAvisoAdministrativo != null) Destroy(painelAvisoAdministrativo);
     }
 }

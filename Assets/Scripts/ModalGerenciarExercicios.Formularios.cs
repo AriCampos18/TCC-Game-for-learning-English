@@ -15,10 +15,12 @@ public sealed partial class ModalGerenciarExercicios
         ExercicioAssociacao => 6, _ => -1
     };
 
-    private static string NomeTipo(ExercicioBase ex) => Tipo(ex) switch
+    private static string NomeTipo(ExercicioBase ex) => NomeTipo(Tipo(ex), ex.nomeTipoBanco);
+
+    private static string NomeTipo(int tipo, string fallback = "") => tipo switch
     {
         0 => "Writing", 1 => "Speaking com opções", 2 => "Speaking livre", 3 => "Alternativas",
-        4 => "Criar frase", 5 => "Completar frase", 6 => "Associação", _ => ex.nomeTipoBanco
+        4 => "Criar frase", 5 => "Completar frase", 6 => "Associação", _ => fallback
     };
 
     private void EscolherTipo(Linha ancora, bool daSelecao = false)
@@ -26,6 +28,8 @@ public sealed partial class ModalGerenciarExercicios
         if ((!daSelecao && submodal != null) || aviso != null || !MesmaConta || !ancora.Ancora) return;
         var painel = VinculosModaisTcc.Painel(gameObject, "ModalSelecionarTipoEx");
         if (!AbrirSubmodal(painel)) { Avisar("Seletor indisponível", "O modal de tipos não foi localizado."); return; }
+        var voltar = Filho<Button>(painel, "BotaoVoltar");
+        if (voltar != null) OrganizarFormulario(painel, 440f, 415f, voltar, seletor: true);
         var remocoes = new List<Action>();
         limparSubmodal = () => { foreach (var remover in remocoes) remover(); };
         for (int i = 0; i < botoesTipos.Length; i++)
@@ -33,7 +37,7 @@ public sealed partial class ModalGerenciarExercicios
             int tipo = i;
             LigarTemporario(Filho<Button>(painel, botoesTipos[i]), () => AbrirFormulario(null, ancora, tipo), remocoes);
         }
-        LigarTemporario(Filho<Button>(painel, "BotaoVoltar"), () =>
+        LigarTemporario(voltar, () =>
         {
             FecharSubmodal();
             if (daSelecao) EscolherInsercao(ancora);
@@ -97,46 +101,56 @@ public sealed partial class ModalGerenciarExercicios
             return;
         }
         enunciado.SetTextWithoutNotify(atual?.enunciado ?? "");
-        Texto(painel, "Titulo", (row == null ? "Criar" : "Editar") + (tipo == 2 ? " · Speaking livre" : ""));
+        enunciado.lineType = TMP_InputField.LineType.MultiLineSubmit;
+        string nomeTipo = tipo == 4 ? "Ordenação de palavras" : NomeTipo(tipo);
+        Texto(painel, "Titulo", (row == null ? "Criar" : "Editar") + " · " + nomeTipo);
+        var tituloOpcoes = Filho<TMP_Text>(painel, "TxtOpcoes");
+        if (tituloOpcoes != null) tituloOpcoes.gameObject.SetActive(tipo != 2);
+        var tituloDistratores = Filho<TMP_Text>(painel, "TituloDistratores");
+        if (tituloDistratores != null) tituloDistratores.gameObject.SetActive(tipo != 2);
         TMP_InputField respostas = null, frase = null, opcoesExtras = null;
         TMP_InputField[] opcoes = Array.Empty<TMP_InputField>();
-        Toggle[] corretas = Array.Empty<Toggle>();
+        int indiceCorreta = 0;
         var pares = new List<(TMP_InputField pt, TMP_InputField en)>();
         bool completo = true;
 
-        if (tipo == 0 || tipo == 2)
-            respostas = CampoExtra("Respostas esperadas (uma por linha, opcional)", Juntar(atual?.respostasEsperadas));
         if (tipo == 1 || tipo == 2 || tipo == 3)
         {
             int qtd = tipo == 3 ? 4 : 3;
-            var grupo = Filho<ToggleGroup>(painel, "GrupoRespostasCorretas");
             var dados = (atual as ExercicioSpeaking)?.opcoesFala ?? (atual as ExercicioAlternativas)?.alternativas;
-            int correta = (atual as ExercicioSpeaking)?.respostaCorreta ?? (atual as ExercicioAlternativas)?.alternativaCorreta ?? -1;
-            if (tipo == 1 && (dados?.Count ?? 0) > qtd || tipo == 3 && atual != null && dados?.Count != qtd)
+            indiceCorreta = (atual as ExercicioSpeaking)?.respostaCorreta ?? (atual as ExercicioAlternativas)?.alternativaCorreta ?? 0;
+            if (tipo != 2 && atual != null && (dados == null || dados.Count > qtd
+                || indiceCorreta < 0 || indiceCorreta >= dados.Count))
             {
                 completo = false;
                 Avisar("Quantidade incompatível", "O formulário atual não representa todas as opções cadastradas com fidelidade.");
             }
-            if (grupo != null) grupo.allowSwitchOff = true;
             opcoes = new TMP_InputField[qtd];
-            corretas = new Toggle[qtd];
             for (int i = 0; i < qtd; i++)
             {
                 var linha = Filho<HorizontalLayoutGroup>(painel, "Opcao" + (i + 1));
                 if (linha == null) { completo = false; continue; }
                 linha.gameObject.SetActive(tipo != 2);
+                if (tipo == 2) continue;
                 opcoes[i] = Filho<TMP_InputField>(linha.gameObject, "InputOpcao" + (i + 1));
-                corretas[i] = Filho<Toggle>(linha.gameObject, "Toggle");
-                if (opcoes[i] == null || corretas[i] == null || grupo == null) { completo = false; continue; }
+                var alternador = Filho<Toggle>(linha.gameObject, "Toggle");
+                if (alternador != null) alternador.gameObject.SetActive(false);
+                if (opcoes[i] == null) { completo = false; continue; }
                 opcoes[i].SetTextWithoutNotify(i < (dados?.Count ?? 0) ? dados[i] : "");
-                corretas[i].group = grupo;
-                corretas[i].SetIsOnWithoutNotify(i == correta);
+                if (opcoes[i].placeholder is TMP_Text rotulo)
+                    rotulo.text = i == indiceCorreta ? "Digite a resposta correta" : "Digite um distrator";
             }
-            if (grupo != null) grupo.allowSwitchOff = false;
         }
 
         if (tipo == 4 || tipo == 5)
         {
+            foreach (string nome in tipo == 4
+                ? new[] { "TxtBlocosCorretos", "BlocosResposta", "BlocosBlocosDistratores" }
+                : new[] { "Blocos" })
+            {
+                var visual = Filho<RectTransform>(painel, nome);
+                if (visual != null) visual.gameObject.SetActive(false);
+            }
             frase = Campo("InputFraseEsperada");
             if (tipo == 4)
             {
@@ -170,6 +184,9 @@ public sealed partial class ModalGerenciarExercicios
                 {
                     var objeto = Instantiate(linhaPar, lista.transform, false);
                     temporarios.Add(objeto);
+                    DimensionarFaixa(objeto.transform, 40f);
+                    if (objeto.TryGetComponent<HorizontalLayoutGroup>(out var colunas))
+                        AjustarLinhaHorizontal(colunas);
                     objeto.SetActive(true);
                     var inputPt = Filho<TMP_InputField>(objeto, "PalavraPortugues");
                     var inputEn = Filho<TMP_InputField>(objeto, "PalavraIngles");
@@ -195,7 +212,12 @@ public sealed partial class ModalGerenciarExercicios
         salvar.interactable = completo;
         if (completo && tipo is 1 or 3 or 4 or 5)
             ConfigurarDistratores(painel, salvar, row, ancora, tipo, enunciado, frase, respostas, opcoesExtras,
-                opcoes, corretas, temporarios, remo);
+                opcoes, indiceCorreta, temporarios, remo);
+        var altura = tipo switch { 0 or 2 => 300f, 1 or 3 => 470f, 6 => 560f, _ => 620f };
+        OrganizarFormulario(painel, tipo == 6 ? 690f : 650f, altura,
+            voltar, opcoesExtras, tipo == 6 ? enunciado : null);
+        if (completo && tipo is 1 or 3 && tituloOpcoes != null)
+            OrganizarGabarito(tituloOpcoes, opcoes, indiceCorreta);
 
         LigarTemporario(voltar, () =>
         {
@@ -216,25 +238,14 @@ public sealed partial class ModalGerenciarExercicios
                     ex = tipo == 0 ? new ExercicioWriting() : new ExercicioSpeaking { modoLivre = true };
                 else if (tipo == 1 || tipo == 3)
                 {
-                    var dados = new List<string>();
-                    int certa = -1, marcadas = 0;
-                    for (int i = 0; i < opcoes.Length; i++)
-                    {
-                        string valor = opcoes[i].text.Trim();
-                        if (corretas[i].isOn)
-                        {
-                            if (valor.Length == 0) throw new ArgumentException("A opção correta está vazia.");
-                            marcadas++;
-                            certa = dados.Count;
-                        }
-                        if (valor.Length > 0) dados.Add(valor);
-                    }
-                    if (tipo == 3 && dados.Count != 4)
-                        throw new ArgumentException("Preencha exatamente quatro alternativas.");
-                    if (marcadas != 1 || dados.Count == 0 || Duplicadas(dados))
-                        throw new ArgumentException("Preencha as opções sem duplicatas e marque uma única resposta correta.");
-                    ex = tipo == 1 ? new ExercicioSpeaking { opcoesFala = dados, respostaCorreta = certa }
-                        : new ExercicioAlternativas { alternativas = dados, alternativaCorreta = certa };
+                    TextoObrigatorio(opcoes[indiceCorreta]);
+                    var dados = opcoes.Select(campo => campo.text.Trim()).ToList();
+                    if (dados.Any(string.IsNullOrEmpty))
+                        throw new ArgumentException($"Preencha a resposta correta e os {opcoes.Length - 1} distratores.");
+                    if (OpcoesDuplicadas(dados))
+                        throw new ArgumentException("A resposta correta e os distratores devem ser diferentes.");
+                    ex = tipo == 1 ? new ExercicioSpeaking { opcoesFala = dados, respostaCorreta = indiceCorreta }
+                        : new ExercicioAlternativas { alternativas = dados, alternativaCorreta = indiceCorreta };
                 }
                 else if (tipo == 4)
                 {
@@ -291,7 +302,7 @@ public sealed partial class ModalGerenciarExercicios
                         ancora.Etapa.Npc, null, ancora.Etapa.Ponto ?? destino.Chave, 1, ex);
                 }
                 ex.enunciado = texto;
-                ex.respostasEsperadas = (tipo == 0 || tipo == 2 || tipo == 4) ? referencias
+                ex.respostasEsperadas = tipo == 4 ? referencias
                     : atual?.respostasEsperadas ?? new List<string>();
                 ex.idExercise = atual?.idExercise ?? 0;
                 ex.idTipoBanco = atual?.idTipoBanco ?? 0;
@@ -315,4 +326,7 @@ public sealed partial class ModalGerenciarExercicios
         .Where(x => x.Length > 0).ToList();
     private static string Juntar(IEnumerable<string> dados) => dados == null ? "" : string.Join("\n", dados);
     private static bool Duplicadas(IEnumerable<string> dados) => dados.GroupBy(x => x, StringComparer.OrdinalIgnoreCase).Any(g => g.Count() > 1);
+
+    private static bool OpcoesDuplicadas(IEnumerable<string> dados) =>
+        Duplicadas(dados.Select(texto => Regex.Replace(texto.Trim(), @"\s+", " ")));
 }
