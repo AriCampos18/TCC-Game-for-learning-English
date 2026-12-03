@@ -1670,7 +1670,15 @@ else if (nivelAtual == "A2-B1")
         nivelAtual = SessaoCenario.Atual.Nivel;
         cumprimento = RoteiroNpcCheckpoint.SaudacaoSalva(visita);
         InicializarConteudosPorNivel();
-        var cursor = CriarRoteiro(versao).Validar(visita);
+        var roteiro = CriarRoteiro(versao);
+        var cursor = nivelAtual switch
+        {
+            "A1-A2" => roteiro.ValidarComRoteiroAnterior(visita, () => CriarRoteiro(versao, formatoAnterior: true),
+                0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12),
+            "A2-B1" => roteiro.ValidarComRoteiroAnterior(visita, () => CriarRoteiro(versao, formatoAnterior: true),
+                0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14),
+            _ => roteiro.Validar(visita)
+        };
         if (cursor.Situacao.Length != 3 || !System.Text.RegularExpressions.Regex.IsMatch(cursor.Situacao[1],
             @"\Atotal\.[0-9]{1,8}(?:(?:\.|-comma-)[0-9]{1,2})?\z")
             || (cursor.Situacao[2] != "chocolate.hidden" && cursor.Situacao[2] != "chocolate.visible"))
@@ -1703,7 +1711,8 @@ else if (nivelAtual == "A2-B1")
         return CriarRoteiro(0, conteudo, nivel);
     }
 
-    private RoteiroNpcCheckpoint CriarRoteiro(int visita, ConteudoRoteiro descricao = null, string nivelDescricao = null)
+    private RoteiroNpcCheckpoint CriarRoteiro(int visita, ConteudoRoteiro descricao = null,
+        string nivelDescricao = null, bool formatoAnterior = false)
     {
         string nivelAtual = nivelDescricao ?? this.nivelAtual;
         var dialogoAtual = descricao?.Falas ?? this.dialogoAtual;
@@ -1772,6 +1781,7 @@ else if (nivelAtual == "A2-B1")
                 Exercicio("payment_method", 1, exerciciosSpeaking[2]);
                 Fala(4, mostrarLegenda: true);
                 Exercicio("receipt_choice", 1, exerciciosAlternativas[1]);
+                if (!formatoAnterior) Fala(5);
                 break;
             case "A2-B1":
                 Fala(0, mostrarLegenda: true);
@@ -1787,6 +1797,7 @@ else if (nivelAtual == "A2-B1")
                 Exercicio("receipt_choice", 1, exerciciosAlternativas[1]);
                 Fala(5, mostrarLegenda: true);
                 Exercicio("payment_and_receipt", 1, exerciciosCompletarFrase[0]);
+                if (!formatoAnterior) Fala(6);
                 break;
         }
         return roteiro;

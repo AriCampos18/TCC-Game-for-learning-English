@@ -66,6 +66,13 @@ internal sealed class CatalogoMissoes
                 throw new InvalidOperationException("Regra ou ordem inválida em " + d.mission_key);
             anteriores.Add(d.mission_key);
         }
+
+        if (nomeCenario == "Airport" && nivel == "A2")
+        {
+            var primeira = Definicoes.Single(d => d.mission_key == MissoesLocaisMarketAirport.PrimeiraMissaoAirportA2);
+            primeira.texto = MissoesLocaisMarketAirport.OrientacaoAirportA2;
+            primeira.traducao = MissoesLocaisMarketAirport.TraducaoAirportA2;
+        }
     }
 
     internal static bool ChaveDoCenario(string nome, string nivel, string chave) =>

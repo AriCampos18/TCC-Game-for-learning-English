@@ -155,6 +155,60 @@ public sealed class ProgressaoRegressionTests
         Assert.That(Confere(1), Is.False);
     }
 
+    [TestCase("A2-B1", "scenario_active", 7, "null", false, false,
+        TestName = "CheckpointRevisao195_VisitaAtivaComDecisaoJsonNull")]
+    [TestCase("A1-A2", "scenario_selection", 0, "null", false, false,
+        TestName = "CheckpointRevisao141_SelecaoComDecisaoJsonNull")]
+    [TestCase("B1", "scenario_selection", 0, null, false, false)]
+    [TestCase("B1", "progression_result", 0, "{\"kind\":\"maintain\"}", false, false)]
+    [TestCase("B1", "progression_result", 0, "{\"kind\":\"complete\"}", false, true)]
+    [TestCase("A2", "progression_result", 0, "{\"kind\":\"complete\"}", false, false)]
+    [TestCase("A1", "scenario_selection", 0, "null", true, true)]
+    public void CheckpointRestauraModoLivre(string nivel, string fase, int planejados,
+        string decisaoJson, bool desbloqueioSalvo, bool desbloqueioEsperado)
+    {
+        var objeto = new GameObject("Restauracao do modo livre");
+        string nivelAnterior = DadosJogador.nivelUsuario;
+        try
+        {
+            objeto.SetActive(false);
+            DadosJogador.nivelUsuario = nivel;
+            var gerenciador = objeto.AddComponent<GerenciadorProgressao>();
+            var progresso = JObject.Parse(@"{
+                ""cycle_id"": ""ciclo-teste"", ""completed_visit_ids"": [],
+                ""cycle_totals"": {""graded"": 0, ""correct"": 0},
+                ""visit_totals"": {""graded"": 0, ""correct"": 0},
+                ""extra_pending"": false, ""recent_scenario_ids"": [], ""bar_correct_keys"": [],
+                ""evaluation"": {""completed"": [], ""recovered"": []}}");
+            progresso["initial_scenario_count"] = nivel.Contains("-") ? 1 : 2;
+            progresso["evaluation"]["planned"] = planejados;
+            if (decisaoJson != null)
+                progresso["decision"] = JToken.Parse(decisaoJson);
+            if (desbloqueioSalvo)
+                progresso["free_mode_unlocked"] = true;
+            var visita = fase == "scenario_selection" ? null : new JObject
+            {
+                ["scenario_id"] = 6,
+                ["level"] = nivel
+            };
+
+            Gerenciador.GetMethod("RestaurarCheckpoint", Interno).Invoke(gerenciador, new object[]
+                { progresso, new JArray(), fase != "scenario_active", visita });
+            Assert.That(Gerenciador.GetProperty("ModoLivre", Interno).GetValue(gerenciador),
+                Is.EqualTo(desbloqueioEsperado));
+
+            var salvo = (JObject)Gerenciador.GetMethod("CapturarProgressaoCheckpoint", Interno)
+                .Invoke(gerenciador, new object[] { true, null, new JArray() });
+            Assert.That((bool?)salvo["free_mode_unlocked"], Is.EqualTo(desbloqueioEsperado ? (bool?)true : null));
+            Assert.That((int)salvo["evaluation"]["planned"], Is.EqualTo(planejados));
+        }
+        finally
+        {
+            DadosJogador.nivelUsuario = nivelAnterior;
+            UnityEngine.Object.DestroyImmediate(objeto);
+        }
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public void CheckpointMantemResultadoDaVisitaAoAbrirCicloExtra(bool avaliacaoSalva)

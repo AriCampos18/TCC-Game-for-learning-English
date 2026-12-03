@@ -279,7 +279,8 @@ public class InteracaoNPC : MonoBehaviour
             if (avisoAvanco != null)
                 avisoAvanco.gameObject.SetActive(false);
             if (exibirLegenda && legenda != null)
-                legenda.GetComponent<ModalLegenda>().MostrarLegenda(nome, fala);
+                legenda.GetComponent<ModalLegenda>().MostrarLegenda(nome, fala,
+                    aguardarAvanco || clip == null ? avisoAvanco : null);
 
             if (clip != null)
             {

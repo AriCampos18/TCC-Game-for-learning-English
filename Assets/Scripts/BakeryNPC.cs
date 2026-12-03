@@ -1245,7 +1245,16 @@ public class BakeryNPC : InteracaoNPC, IRoteiroNpcCheckpoint
         AtualizarVisita();
         nivelAtual = SessaoCenario.Atual.Nivel;
         InicializarConteudosPorNivel();
-        var cursor = CriarRoteiro(versao).Validar(visita);
+        var roteiro = CriarRoteiro(versao);
+        var cursor = nivelAtual switch
+        {
+            // Retoma na oferta, na pergunta ou na entrega compatível com o pedido registrado.
+            "A1-A2" => roteiro.ValidarComRoteiroAnterior(visita, () => CriarRoteiro(versao, formatoAnterior: true),
+                0, 1, 2, 3, 4, 5, 7, 8, 8, 10, 12, 13, 13, 15, 16),
+            "A2-B1" => roteiro.ValidarComRoteiroAnterior(visita, () => CriarRoteiro(versao, formatoAnterior: true),
+                0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 17, 20),
+            _ => roteiro.Validar(visita)
+        };
         var produtos = new[] { breadLoaf, cake, sandwich, sourdough };
         var chaves = new[] { "bread", "cake", "sandwich", "sourdough" };
         if (cursor.Situacao.Length != produtos.Length)
@@ -1275,7 +1284,8 @@ public class BakeryNPC : InteracaoNPC, IRoteiroNpcCheckpoint
         return CriarRoteiro(0, conteudo, nivel);
     }
 
-    private RoteiroNpcCheckpoint CriarRoteiro(int visita, ConteudoRoteiro descricao = null, string nivelDescricao = null)
+    private RoteiroNpcCheckpoint CriarRoteiro(int visita, ConteudoRoteiro descricao = null,
+        string nivelDescricao = null, bool formatoAnterior = false)
     {
         string nivelAtual = nivelDescricao ?? this.nivelAtual;
         var dialogoAtual = descricao?.Falas ?? this.dialogoAtual;
@@ -1343,15 +1353,17 @@ public class BakeryNPC : InteracaoNPC, IRoteiroNpcCheckpoint
                 Fala(1);
                 Exercicio("product_comprehension", 1, exerciciosAlternativas[0]);
                 Fala(2);
+                if (!formatoAnterior) Fala(3);
                 Exercicio("product_selection", 1, exerciciosSpeaking[1]);
                 Exercicio("product_selection", 2, exerciciosCriarFrases[0]);
-                Fala(3);
+                Fala(formatoAnterior ? 3 : 4);
                 Exercicio("additional_item_request", 1, exerciciosSpeaking[2]);
+                if (!formatoAnterior) Fala(5);
                 roteiro.Acao("PegarProduto.cake", () => PegarProduto(cake, falar: true));
                 roteiro.Acao("PegarProduto.sandwich", () => PegarProduto(sandwich, falar: false));
-                Fala(4);
+                Fala(formatoAnterior ? 4 : 6);
                 Exercicio("anything_else_response", 1, exerciciosAlternativas[1]);
-                Fala(5);
+                Fala(formatoAnterior ? 5 : 7);
                 break;
             case "A2-B1":
                 Fala(0);
@@ -1371,8 +1383,13 @@ public class BakeryNPC : InteracaoNPC, IRoteiroNpcCheckpoint
                 roteiro.Acao("PegarProduto.sourdough", () => PegarProduto(sourdough, falar: false));
                 Fala(6);
                 Exercicio("anything_else_response", 1, exerciciosCriarFrases[1]);
-                Fala(7);
+                if (formatoAnterior) Fala(7);
                 Exercicio("order_completion", 1, exerciciosSpeaking[4]);
+                if (!formatoAnterior)
+                {
+                    Fala(7);
+                    Fala(8);
+                }
                 break;
         }
         return roteiro;

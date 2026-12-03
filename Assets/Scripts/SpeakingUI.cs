@@ -42,6 +42,12 @@ public class SpeakingUI : MonoBehaviour
     private int tentativesRestantes = 3;
     private ExercicioSpeaking dadosExercicioAtual;
     private bool bloqueado = false;
+    private RectTransform areaOpcoes;
+    private ScrollRect rolagemOpcoes;
+    private RectTransform janelaOpcoes;
+    private Image alvoRolagemOpcoes;
+    private readonly Vector3[] cantosLayout = new Vector3[4];
+    private float alturaOpcoes;
 
     void Start()
     {
@@ -181,6 +187,17 @@ public class SpeakingUI : MonoBehaviour
         if (pularEx != null)
             pularEx.interactable = true;
 
+        if (tipoSpeaking == TipoSpeaking.ComOpcoes && modalExercicio != null
+            && textosOpcoesFala != null && textosOpcoesFala.Length > 0 && textosOpcoesFala[0] != null
+            && ex.opcoesFala != null && ex.opcoesFala.Count > textosOpcoesFala.Length)
+        {
+            var modelo = textosOpcoesFala[0];
+            int quantidadeAnterior = textosOpcoesFala.Length;
+            Array.Resize(ref textosOpcoesFala, ex.opcoesFala.Count);
+            for (int i = quantidadeAnterior; i < textosOpcoesFala.Length; i++)
+                textosOpcoesFala[i] = Instantiate(modelo, modelo.transform.parent, false);
+        }
+
         if (textosOpcoesFala != null)
         {
             for (int i = 0; i < textosOpcoesFala.Length; i++)
@@ -204,6 +221,104 @@ public class SpeakingUI : MonoBehaviour
         }
 
         AtualizarVisibilidadeContainerOpcoes(tipoSpeaking == TipoSpeaking.ComOpcoes);
+        if (tipoSpeaking == TipoSpeaking.ComOpcoes)
+            PrepararLayoutOpcoes();
+    }
+
+    private void PrepararLayoutOpcoes()
+    {
+        if (modalExercicio == null || modalExercicio.enunciado == null || botaoMicrofone == null
+            || textosOpcoesFala == null || textosOpcoesFala.Length == 0 || textosOpcoesFala[0] == null)
+            return;
+
+        if (janelaOpcoes == null)
+        {
+            if (textosOpcoesFala[0].transform.parent is not RectTransform area
+                || area.parent is not RectTransform painel)
+                return;
+            foreach (var opcao in textosOpcoesFala)
+                if (opcao == null || opcao.transform.parent != area)
+                    return;
+
+            areaOpcoes = area;
+            var janela = new GameObject("Área visível das opções", typeof(RectTransform),
+                typeof(LayoutElement), typeof(Image), typeof(RectMask2D), typeof(ScrollRect));
+            janela.layer = area.gameObject.layer;
+            janelaOpcoes = (RectTransform)janela.transform;
+            janelaOpcoes.SetParent(painel, false);
+            janelaOpcoes.SetSiblingIndex(area.GetSiblingIndex());
+            janelaOpcoes.anchorMin = janelaOpcoes.anchorMax = janelaOpcoes.pivot = new Vector2(0.5f, 1f);
+            janelaOpcoes.localPosition = new Vector3(janelaOpcoes.localPosition.x,
+                janelaOpcoes.localPosition.y, area.localPosition.z);
+            janela.GetComponent<LayoutElement>().ignoreLayout = true;
+            alvoRolagemOpcoes = janela.GetComponent<Image>();
+            alvoRolagemOpcoes.color = Color.clear;
+            if (area.TryGetComponent<LayoutGroup>(out var layout))
+                layout.enabled = false;
+            area.SetParent(janelaOpcoes, false);
+            area.anchorMin = area.anchorMax = area.pivot = new Vector2(0.5f, 1f);
+            area.localPosition = Vector3.zero;
+
+            rolagemOpcoes = janela.GetComponent<ScrollRect>();
+            rolagemOpcoes.viewport = janelaOpcoes;
+            rolagemOpcoes.content = area;
+            rolagemOpcoes.horizontal = false;
+            rolagemOpcoes.movementType = ScrollRect.MovementType.Clamped;
+            rolagemOpcoes.scrollSensitivity = 30f;
+        }
+
+        const float margem = 12f;
+        const float espacoEntreOpcoes = 8f;
+        janelaOpcoes.gameObject.SetActive(true);
+        float largura = ((RectTransform)janelaOpcoes.parent).rect.width;
+        janelaOpcoes.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, largura);
+        areaOpcoes.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, largura);
+        alturaOpcoes = margem;
+        foreach (var opcao in textosOpcoesFala)
+        {
+            if (opcao == null || !opcao.gameObject.activeSelf)
+                continue;
+            opcao.textWrappingMode = TextWrappingModes.Normal;
+            var rect = opcao.rectTransform;
+            rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0.5f, 1f);
+            float larguraTexto = Mathf.Max(1f, largura - 2f * margem);
+            float altura = Mathf.Ceil(opcao.GetPreferredValues(opcao.text, larguraTexto, 0f).y) + 2f;
+            rect.sizeDelta = new Vector2(larguraTexto, altura);
+            rect.anchoredPosition = new Vector2(0f, -alturaOpcoes);
+            alturaOpcoes += altura + espacoEntreOpcoes;
+        }
+        alturaOpcoes += margem - espacoEntreOpcoes;
+        areaOpcoes.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, alturaOpcoes);
+        modalExercicio.enunciado.ForceMeshUpdate();
+        AjustarJanelaOpcoes();
+        rolagemOpcoes.StopMovement();
+        areaOpcoes.anchoredPosition = Vector2.zero;
+    }
+
+    private void LateUpdate()
+    {
+        if (janelaOpcoes != null && janelaOpcoes.gameObject.activeSelf)
+            AjustarJanelaOpcoes();
+    }
+
+    private void AjustarJanelaOpcoes()
+    {
+        const float separacao = 14f;
+        var painel = (RectTransform)janelaOpcoes.parent;
+        var enunciado = modalExercicio.enunciado;
+        float topo = painel.InverseTransformPoint(enunciado.transform.TransformPoint(enunciado.textBounds.min)).y
+            - separacao;
+        ((RectTransform)botaoMicrofone.transform).GetWorldCorners(cantosLayout);
+        float baseJanela = painel.InverseTransformPoint(cantosLayout[1]).y + separacao;
+        float altura = Mathf.Min(alturaOpcoes, Mathf.Max(0f, topo - baseJanela));
+        if (!Mathf.Approximately(janelaOpcoes.rect.height, altura))
+            janelaOpcoes.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, altura);
+        janelaOpcoes.anchoredPosition = new Vector2(0f, topo - painel.rect.yMax);
+        bool precisaRolar = altura > 0f && altura < alturaOpcoes;
+        rolagemOpcoes.vertical = precisaRolar;
+        alvoRolagemOpcoes.raycastTarget = precisaRolar;
+        if (!precisaRolar)
+            areaOpcoes.anchoredPosition = Vector2.zero;
     }
 
     private void AtualizarVisibilidadeContainerOpcoes(bool ativo)
@@ -222,6 +337,8 @@ public class SpeakingUI : MonoBehaviour
         }
 
         container.gameObject.SetActive(ativo);
+        if (janelaOpcoes != null)
+            janelaOpcoes.gameObject.SetActive(ativo);
     }
 
     public void PrepararParaNivelamento()

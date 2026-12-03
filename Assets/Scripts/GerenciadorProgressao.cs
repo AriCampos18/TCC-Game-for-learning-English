@@ -130,7 +130,8 @@ public class GerenciadorProgressao : MonoBehaviour
     internal void RestaurarCheckpoint(JObject progresso, JArray resultados, bool jaFinalizado, JObject visita)
     {
         ModoLivre = (bool?)progresso["free_mode_unlocked"] == true
-            || ((string)progresso["decision"]?["kind"] == "complete" && DadosJogador.nivelUsuario == "B1");
+            || (progresso["decision"] is JObject decisaoSalva
+                && (string)decisaoSalva["kind"] == "complete" && DadosJogador.nivelUsuario == "B1");
         nivelAtual = DadosJogador.nivelUsuario;
         cicloInicializado = true;
         checkpointCiclo = (string)progresso["cycle_id"];

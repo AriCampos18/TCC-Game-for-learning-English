@@ -2,6 +2,9 @@ using System.Collections.Generic;
 
 internal static class MissoesLocaisMarketAirport
 {
+    internal const string PrimeiraMissaoAirportA2 = "aeroporto_a2_1";
+    internal const string OrientacaoAirportA2 = "Ask the airport information attendant for directions, then go to the check-in desk.";
+    internal const string TraducaoAirportA2 = "Peça orientações ao atendente de informações do aeroporto e depois vá ao balcão de check-in.";
     internal static CatalogoMissoes Criar(string cenario, string nivel)
     {
         var missoes = new List<CatalogoMissoes.Definicao>();
@@ -212,8 +215,7 @@ internal static class MissoesLocaisMarketAirport
                     Regra(("cartao_embarque_consultado", "cartao_embarque"), ("permanencia_confirmada", "portao_18")));
                 break;
             case ("Airport", "A2"):
-                Adicionar("aeroporto_a2_1", "Arrive at the airport and find the check-in desk",
-                    "Chegue ao aeroporto e procure o balcão de check-in",
+                Adicionar(PrimeiraMissaoAirportA2, OrientacaoAirportA2, TraducaoAirportA2,
                     Regra(("cenario_iniciado", "Airport")),
                     Regra(("npc_interagido", "checkin_npc")));
                 Adicionar("aeroporto_a2_2", "Tell the airport employee your destination",

@@ -156,6 +156,27 @@ internal sealed partial class RoteiroNpcCheckpoint
         return assinatura == Assinatura || (!versaoManifesto.HasValue && assinatura == AssinaturaLegada);
     }
 
+    internal (int Indice, string[] Situacao) ValidarComRoteiroAnterior(JObject estado,
+        Func<RoteiroNpcCheckpoint> criarAnterior, params int[] destinos)
+    {
+        if (CorrespondeAssinatura(estado))
+            return Validar(estado);
+
+        var anterior = criarAnterior();
+        var cursor = anterior.Validar(estado);
+        if (destinos.Length != anterior.QuantidadeEtapas + 1)
+            throw new InvalidDataException("Mapa de retomada incompleto.");
+        int destino = destinos[cursor.Indice];
+        if (destino < 0 || destino > QuantidadeEtapas)
+            throw new InvalidDataException("Destino de retomada fora do roteiro.");
+        // O mapa pode reposicionar falas, mas deve preservar todas as ações e exercícios já percorridos.
+        var etapasConcluidas = anterior.etapas.Take(cursor.Indice).Where(e => e.Fala == null).Select(e => e.Chave);
+        var etapasNoDestino = etapas.Take(destino).Where(e => e.Fala == null).Select(e => e.Chave);
+        if (!etapasConcluidas.SequenceEqual(etapasNoDestino))
+            throw new InvalidDataException("O destino de retomada diverge das ações ou dos exercícios concluídos.");
+        return (destino, cursor.Situacao);
+    }
+
     internal (int Indice, string[] Situacao) Validar(JObject estado)
     {
         var dados = (estado["safe_steps"] as JArray)?.Values<string>().ToArray();

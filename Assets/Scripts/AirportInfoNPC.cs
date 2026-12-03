@@ -1002,7 +1002,15 @@ else if (nivelAtual == "A2-B1")
         nivelAtual = SessaoCenario.Atual.Nivel;
         cumprimento = RoteiroNpcCheckpoint.SaudacaoSalva(visita);
         InicializarConteudosPorNivel();
-        var cursor = CriarRoteiro(versao).Validar(visita);
+        var roteiro = CriarRoteiro(versao);
+        var cursor = nivelAtual switch
+        {
+            "A2" => roteiro.ValidarComRoteiroAnterior(visita, () => CriarRoteiro(versao, formatoAnterior: true),
+                0, 1, 2, 3, 4, 5, 7),
+            "B1" => roteiro.ValidarComRoteiroAnterior(visita, () => CriarRoteiro(versao, formatoAnterior: true),
+                0, 1, 2, 3, 4, 5, 6, 7, 8, 8, 10),
+            _ => roteiro.Validar(visita)
+        };
         await RoteiroNpcCheckpoint.ExigirCatalogo(this, versao, token);
         return async () =>
         {
@@ -1028,7 +1036,8 @@ else if (nivelAtual == "A2-B1")
         return CriarRoteiro(0, conteudo, nivel);
     }
 
-    private RoteiroNpcCheckpoint CriarRoteiro(int visita, ConteudoRoteiro descricao = null, string nivelDescricao = null)
+    private RoteiroNpcCheckpoint CriarRoteiro(int visita, ConteudoRoteiro descricao = null,
+        string nivelDescricao = null, bool formatoAnterior = false)
     {
         string nivelAtual = nivelDescricao ?? this.nivelAtual;
         var dialogoAtual = descricao?.Falas ?? this.dialogoAtual;
@@ -1058,6 +1067,7 @@ else if (nivelAtual == "A2-B1")
                 Exercicio("checkin_directions", 1, exerciciosSpeaking[1]);
                 Exercicio("walking_time", 1, exerciciosWriting[0]);
                 Fala(2);
+                if (!formatoAnterior) Fala(3);
                 break;
             case "B1":
                 Fala(0);
@@ -1068,8 +1078,9 @@ else if (nivelAtual == "A2-B1")
                 Fala(2);
                 Exercicio("walking_time", 1, exerciciosSpeaking[1]);
                 Fala(3);
-                Fala(4);
+                if (formatoAnterior) Fala(4);
                 Exercicio("further_assistance", 1, exerciciosSpeaking[2]);
+                if (!formatoAnterior) Fala(4);
                 break;
             case "A1-A2":
                 Fala(0);

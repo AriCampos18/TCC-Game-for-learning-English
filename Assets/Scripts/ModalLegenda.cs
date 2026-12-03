@@ -7,21 +7,54 @@ public class ModalLegenda : MonoBehaviour
     public ModalExercicio modalExercicio; 
 
     private RectTransform rect;
+    private TextMeshProUGUI textoAvanco;
 
     void Awake()
     {
         rect = GetComponent<RectTransform>();
     }
 
-    public void MostrarLegenda(string fonte, string texto)
+    public void MostrarLegenda(string fonte, string texto, TextMeshProUGUI avisoAvanco = null)
     {
         fonteLegenda.text = fonte;
         textoLegenda.text = texto;
+        textoAvanco = avisoAvanco != null && avisoAvanco.transform.parent == transform ? avisoAvanco : null;
 
         // Executa a verificação de posição baseada no estado real do jogo
         AjustarPosicaoPeloEstadoDoJogo();
+        AjustarAltura();
 
         gameObject.SetActive(true);
+    }
+
+    private void AjustarAltura()
+    {
+        const float margemHorizontal = 36f;
+        const float margemVertical = 16f;
+        const float espaco = 10f;
+        float largura = Mathf.Max(1f, rect.rect.width - 2f * margemHorizontal);
+        float topo = margemVertical;
+        fonteLegenda.textWrappingMode = TextWrappingModes.NoWrap;
+        textoLegenda.textWrappingMode = TextWrappingModes.Normal;
+        PosicionarLinha(fonteLegenda, largura, ref topo);
+        topo += espaco;
+        PosicionarLinha(textoLegenda, largura, ref topo);
+        if (textoAvanco != null)
+        {
+            topo += espaco;
+            PosicionarLinha(textoAvanco, largura, ref topo);
+        }
+        rect.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, topo + margemVertical);
+    }
+
+    private static void PosicionarLinha(TextMeshProUGUI texto, float largura, ref float topo)
+    {
+        float altura = Mathf.Ceil(texto.GetPreferredValues(texto.text, largura, 0f).y) + 2f;
+        var linha = texto.rectTransform;
+        linha.anchorMin = linha.anchorMax = linha.pivot = new Vector2(0.5f, 1f);
+        linha.sizeDelta = new Vector2(largura, altura);
+        linha.anchoredPosition = new Vector2(0f, -topo);
+        topo += altura;
     }
 
     public void AjustarPosicaoPeloEstadoDoJogo()

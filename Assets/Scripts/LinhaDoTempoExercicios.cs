@@ -166,7 +166,7 @@ internal sealed class LinhaDoTempoExercicios
         {
             case "Airport":
                 if (nivel == "A2")
-                    Nota("Atendimento de informações exibido separadamente. O check-in A2 tem liberação própria.");
+                    Marco("Concluir o atendimento de informações antes de interagir no balcão de check-in.");
                 Bloco<AirportInfoNPC>("Informações do aeroporto", npc => npc.DescreverRoteiro(nivel));
                 Bloco<checkinNPC>("Check-in", npc => npc.DescreverRoteiro(nivel));
                 Marco(nivel == "A1" || nivel == "A1-A2" || nivel == "A2-B1"

@@ -2103,6 +2103,17 @@ else if (nivelAtual == "A2-B1")
         if ((nivelAtual != "A1-A2" && nivelAtual != "A2-B1") || roteiro.CorrespondeAssinatura(visita))
             return roteiro.Validar(visita);
 
+        if (nivelAtual == "A2-B1")
+        {
+            var antesDaInversao = CriarRoteiro(versao, respostaAntesDaPergunta: true);
+            if (antesDaInversao.CorrespondeAssinatura(visita))
+            {
+                var cursor = antesDaInversao.Validar(visita);
+                // Se a pergunta ainda não foi respondida, apresenta o exercício antes da resposta.
+                return (cursor.Indice == 12 ? 11 : cursor.Indice, cursor.Situacao);
+            }
+        }
+
         var anterior = CriarRoteiro(versao, formatoAnterior: true).Validar(visita);
         int indice = anterior.Indice;
         if (nivelAtual == "A1-A2")
@@ -2116,6 +2127,7 @@ else if (nivelAtual == "A2-B1")
             repetirDirecoes = true;
             indice = indice switch
             {
+                11 => 11,
                 12 or 13 => 13,
                 _ => indice + 1
             };
@@ -2125,7 +2137,7 @@ else if (nivelAtual == "A2-B1")
     }
 
     private RoteiroNpcCheckpoint CriarRoteiro(int visita, ConteudoRoteiro descricao = null,
-        string nivelDescricao = null, bool formatoAnterior = false)
+        string nivelDescricao = null, bool formatoAnterior = false, bool respostaAntesDaPergunta = false)
     {
         string nivelAtual = nivelDescricao ?? this.nivelAtual;
         var dialogoAtual = descricao?.Falas ?? this.dialogoAtual;
@@ -2217,8 +2229,11 @@ else if (nivelAtual == "A2-B1")
                 if (!formatoAnterior)
                     Fala(3);
                 Exercicio("directions_confirmation", 2, exerciciosAlternativas[0]);
-                Fala(4);
+                if (formatoAnterior || respostaAntesDaPergunta)
+                    Fala(4);
                 Exercicio("transportation", 1, exerciciosSpeaking[2]);
+                if (!formatoAnterior && !respostaAntesDaPergunta)
+                    Fala(4);
                 if (!formatoAnterior)
                     Fala(5);
                 Evento("exercise.transportation.1.event", "exercicio_encerrado", MissoesVisitorCenter.AlvoExercicio("transportation", 1));
