@@ -31,7 +31,7 @@ public class GerenciadorProgressao : MonoBehaviour
     private readonly Dictionary<string, JObject> recuperados = new Dictionary<string, JObject>();
 
     internal float Aproveitamento => CalcularAproveitamento(
-        quantidadeCenariosIniciais, cenarioExtraSolicitado,
+        quantidadeCenariosIniciais, cenarioExtraSolicitado || ModoLivre,
         cenariosAvaliados.Sum(t => Fracao((int)t["correct"], (int)t["graded"])),
         cenarioFinalizado ? 0f
             : Fracao(exerciciosAcertados + recuperados.Count, totalAvaliavel));
@@ -60,6 +60,20 @@ public class GerenciadorProgressao : MonoBehaviour
 
     private void AtualizarBarra() => ProgressoNivelManager.Instance?.AtualizarVisual(Aproveitamento);
 
+    internal bool ModoLivre { get; private set; }
+
+    internal bool EscolherNivelLivre(string nivel)
+    {
+        if (!ModoLivre || !NivelValido(nivel) || SessaoCenario.Atual.EmJogo
+            || !CheckpointJogo.PodeAvancar || DadosJogador.nivelUsuario == nivel)
+            return false;
+        AtualizarNivelGlobal(nivel);
+        LimparAvaliacaoDaVisita();
+        IniciarCiclo();
+        CheckpointJogo.Instance?.Selecionando();
+        return true;
+    }
+
     private bool cenarioFinalizado;
     private int visitaCenario;
     private string checkpointCiclo;
@@ -70,7 +84,7 @@ public class GerenciadorProgressao : MonoBehaviour
     {
         if (!cicloInicializado)
             IniciarCiclo();
-        return new JObject
+        var estado = new JObject
         {
             ["cycle_id"] = checkpointCiclo,
             ["completed_visit_ids"] = new JArray(visitasContabilizadas),
@@ -89,6 +103,8 @@ public class GerenciadorProgressao : MonoBehaviour
             ["decision"] = decisao == null ? JValue.CreateNull() : (JToken)decisao.DeepClone(),
             ["processed_decision_ids"] = processadas.DeepClone()
         };
+        if (ModoLivre) estado["free_mode_unlocked"] = true;
+        return estado;
     }
 
     private static JObject Totais(int total, int acertos) => new JObject { ["graded"] = total, ["correct"] = acertos };
@@ -113,6 +129,8 @@ public class GerenciadorProgressao : MonoBehaviour
 
     internal void RestaurarCheckpoint(JObject progresso, JArray resultados, bool jaFinalizado, JObject visita)
     {
+        ModoLivre = (bool?)progresso["free_mode_unlocked"] == true
+            || ((string)progresso["decision"]?["kind"] == "complete" && DadosJogador.nivelUsuario == "B1");
         nivelAtual = DadosJogador.nivelUsuario;
         cicloInicializado = true;
         checkpointCiclo = (string)progresso["cycle_id"];
@@ -340,7 +358,7 @@ public class GerenciadorProgressao : MonoBehaviour
     public float CalcularAcuracia() => Aproveitamento;
 
     internal bool DeveExibirDecisaoDiretamente =>
-        PodeFinalizarVisita && totalExercicios > 0 && totalAvaliavel > 0
+        !ModoLivre && PodeFinalizarVisita && totalExercicios > 0 && totalAvaliavel > 0
         && (cenarioExtraSolicitado || cenariosConcluidos + 1 >= quantidadeCenariosIniciais);
 
     private bool PodeFinalizarVisita =>
@@ -350,6 +368,14 @@ public class GerenciadorProgressao : MonoBehaviour
     {
         if (!PodeFinalizarVisita)
             return "CenarioJaFinalizado";
+
+        if (ModoLivre)
+        {
+            cenarioFinalizado = true;
+            ModoJogoManager.Instance?.DefinirModoUI(true);
+            AbrirSelecaoCenario();
+            return "ModoLivre";
+        }
 
         float aproveitamentoExtra = cenarioExtraSolicitado ? Aproveitamento : 0f;
         cenarioFinalizado = true;
@@ -484,6 +510,7 @@ public class GerenciadorProgressao : MonoBehaviour
         }
         else if (nivelAtual == "B1")
         {
+            ModoLivre = true;
             // O usuário concluiu o nível final.
             MostrarResultado(
                 "Concluido",

@@ -520,6 +520,11 @@ public class ModalFinalManager : MonoBehaviour
         {
             bool decidir = progressao != null && progressao.DeveExibirDecisaoDiretamente;
             CheckpointJogo.Instance?.Resultado(salvarResultadoVisita: !decidir);
+            if (progressao?.ModoLivre == true)
+            {
+                progressao.FinalizarCenario();
+                return;
+            }
             if (decidir)
             {
                 progressao.FinalizarCenario();
@@ -610,10 +615,10 @@ public class ModalFinalManager : MonoBehaviour
                 titulo.text = "Congratulations!";
                 textoIngles.text =
                     "You have completed all English levels! "
-                    + "Choose any scenario to keep practicing.";
+                    + "Choose a level and a scenario to keep practicing.";
                 textoPortugues.text =
                     "Parabéns! Você concluiu todos os níveis "
-                    + "de inglês! Escolha qualquer cenário "
+                    + "de inglês! Escolha um nível e um cenário "
                     + "para continuar praticando.";
                 break;
             case "Teste":

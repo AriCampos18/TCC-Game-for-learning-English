@@ -178,6 +178,10 @@ public class ModalSelecaoCenario : MonoBehaviour
     private Vector2 ancoraMinContentVR, ancoraMaxContentVR, pivoContentVR;
     private Vector2 posicaoContentVR, tamanhoContentVR, tamanhoScrollVR;
     private bool layoutDesktop;
+    private static readonly string[] NiveisLivres = { "A1", "A1-A2", "A2", "A2-B1", "B1" };
+    private TMP_Dropdown seletorNivelLivre;
+    private bool espacoNivelReservado;
+    private const float EspacoSeletorNivel = 64f;
     private bool layoutRV;
     private Vector2 ancoraMinPainelRV, ancoraMaxPainelRV, pivoPainelRV, tamanhoPainelRV;
     private Vector3 posicaoPainelRV, escalaPainelRV;
@@ -212,6 +216,7 @@ public class ModalSelecaoCenario : MonoBehaviour
             return;
         }
 
+        AtualizarSeletorNivelLivre();
         AtualizarCards();
         MostrarStatus(tituloOriginal);
         if (layoutDesktop)
@@ -219,11 +224,82 @@ public class ModalSelecaoCenario : MonoBehaviour
         CheckpointJogo.Instance?.Selecionando();
     }
 
+    private void AtualizarSeletorNivelLivre()
+    {
+        bool livre = GerenciadorProgressao.Instance?.ModoLivre == true;
+        if (livre && seletorNivelLivre == null)
+        {
+            var admin = FindAnyObjectByType<ModalGerenciarExercicios>(FindObjectsInactive.Include);
+            TMP_Dropdown modelo = null;
+            if (admin != null)
+                foreach (var seletor in admin.GetComponentsInChildren<TMP_Dropdown>(true))
+                    if (seletor.name == "DropdownNivel")
+                    {
+                        modelo = seletor;
+                        break;
+                    }
+
+            if (modelo == null)
+            {
+                Debug.LogError("Modo livre: modelo DropdownNivel nao encontrado.", this);
+                return;
+            }
+
+            seletorNivelLivre = Instantiate(modelo, transform, false);
+            seletorNivelLivre.name = "DropdownNivelLivre";
+            seletorNivelLivre.interactable = true;
+            seletorNivelLivre.onValueChanged = new TMP_Dropdown.DropdownEvent();
+            seletorNivelLivre.ClearOptions();
+            seletorNivelLivre.AddOptions(new System.Collections.Generic.List<string>(NiveisLivres));
+            var area = (RectTransform)seletorNivelLivre.transform;
+            area.anchorMin = area.anchorMax = area.pivot = Vector2.one * 0.5f;
+            area.sizeDelta = new Vector2(220f, 38f);
+            area.anchoredPosition3D = new Vector3(0f, 182f, 0f);
+            area.localRotation = Quaternion.identity;
+            area.localScale = Vector3.one;
+            area.SetAsLastSibling();
+            seletorNivelLivre.onValueChanged.AddListener(SelecionarNivelLivre);
+        }
+
+        if (seletorNivelLivre == null) return;
+        seletorNivelLivre.gameObject.SetActive(livre);
+        if (livre) SincronizarNivelLivre();
+        ReservarEspacoNivel(livre);
+    }
+
+    private void SelecionarNivelLivre(int indice)
+    {
+        if (!preparando && indice >= 0 && indice < NiveisLivres.Length
+            && GerenciadorProgressao.Instance?.EscolherNivelLivre(NiveisLivres[indice]) == true)
+            AtualizarCards();
+        SincronizarNivelLivre();
+    }
+
+    private void SincronizarNivelLivre()
+    {
+        int indice = Array.IndexOf(NiveisLivres, DadosJogador.nivelUsuario);
+        seletorNivelLivre.SetValueWithoutNotify(Mathf.Max(0, indice));
+    }
+
+    private void ReservarEspacoNivel(bool reservar)
+    {
+        if (espacoNivelReservado == reservar) return;
+        if (rolagem == null) rolagem = GetComponentInChildren<ScrollRect>(true);
+        if (rolagem == null) return;
+        var area = (RectTransform)rolagem.transform;
+        float delta = reservar ? EspacoSeletorNivel : -EspacoSeletorNivel;
+        area.sizeDelta -= Vector2.up * delta;
+        area.anchoredPosition -= Vector2.up * (delta / 2f);
+        espacoNivelReservado = reservar;
+    }
+
     internal void DefinirLayoutRV(bool ativo)
     {
         if (layoutRV == ativo || transform is not RectTransform painel) return;
         if (rolagem == null) rolagem = GetComponentInChildren<ScrollRect>(true);
         if (rolagem == null || rolagem.content == null) return;
+        bool reservarNivel = espacoNivelReservado;
+        ReservarEspacoNivel(false);
         var cards = rolagem.content;
         if (ativo)
         {
@@ -264,6 +340,7 @@ public class ModalSelecaoCenario : MonoBehaviour
             cards.anchoredPosition = posicaoCardsRV;
         }
         layoutRV = ativo;
+        ReservarEspacoNivel(reservarNivel);
     }
 
     internal void DefinirLayoutDesktop(bool desktop)
@@ -273,6 +350,8 @@ public class ModalSelecaoCenario : MonoBehaviour
         if (rolagem == null || rolagem.content == null || layoutDesktop == desktop)
             return;
 
+        bool reservarNivel = espacoNivelReservado;
+        ReservarEspacoNivel(false);
         var painel = (RectTransform)rolagem.transform;
         var content = rolagem.content;
         if (desktop)
@@ -302,6 +381,7 @@ public class ModalSelecaoCenario : MonoBehaviour
             content.anchoredPosition = posicaoContentVR;
         }
         layoutDesktop = desktop;
+        ReservarEspacoNivel(reservarNivel);
     }
 
     private void VoltarAoTopo()
