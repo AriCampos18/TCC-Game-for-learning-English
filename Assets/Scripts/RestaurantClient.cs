@@ -675,7 +675,7 @@ public class RestaurantClient : InteracaoNPC, IRoteiroNpcCheckpoint
                 enunciado = "Respond to the customer’s question by sharing your experience and how you feel about the place",
                 opcoesFala = new List<string>()
                 {
-                    "Yes, I ordered a hamburger and it’s already arriving \n",
+                    "I'd like to check in for my flight, please.\n",
                     "No, I’d like to pay by card\n",
                     "Yes, it is. I’m enjoying the atmosphere\n"
                 },
@@ -700,7 +700,7 @@ public class RestaurantClient : InteracaoNPC, IRoteiroNpcCheckpoint
         exerciciosCriarFrases.Add(
                 new ExercicioBlocos()
                 {
-                    enunciado= "Arrange the words to form the correct sentence in english: Não, obrigado. Você diria que vale a pena experimentar o hambúrguer?",
+                    enunciado= "Arrange the words to form the correct sentence in english: Você diria que vale a pena experimentar o hambúrguer?",
                     blocosPalavras = new List<string>
                     {
                         "trying",

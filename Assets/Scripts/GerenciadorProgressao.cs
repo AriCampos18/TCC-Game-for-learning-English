@@ -25,6 +25,27 @@ public class GerenciadorProgressao : MonoBehaviour
     private int totalExerciciosCiclo;
     private int exerciciosAcertadosCiclo;
     private int totalAvaliavel;
+    private const int PlanoMarketA2B1Anterior = 25;
+    private const int PlanoMarketA2B1Atual = 23;
+
+    internal bool MarketA2B1ComCaixaAnterior =>
+        SessaoCenario.Atual.Nome == "Market" && SessaoCenario.Atual.Nivel == "A2-B1"
+        && totalAvaliavel == PlanoMarketA2B1Anterior;
+
+    internal void PreservarPlanoCaixaMarketAnterior()
+    {
+        if (SessaoCenario.Atual.Nome != "Market" || SessaoCenario.Atual.Nivel != "A2-B1"
+            || (totalAvaliavel != PlanoMarketA2B1Atual && totalAvaliavel != PlanoMarketA2B1Anterior))
+            return;
+
+        planoVisita.Add(("cashier_npc", "payment_method", 1));
+        planoVisita.Add(("cashier_npc", "receipt_choice", 1));
+        if (totalAvaliavel == PlanoMarketA2B1Atual)
+        {
+            totalAvaliavel = PlanoMarketA2B1Anterior;
+            AtualizarBarra();
+        }
+    }
     private HashSet<(string Npc, string Ponto, int Ordem)> planoVisita = new();
     private readonly JArray cenariosAvaliados = new JArray();
     private JArray acertosBarraLegada = new JArray();
@@ -181,6 +202,8 @@ public class GerenciadorProgressao : MonoBehaviour
                 planoVisita = SessaoCenario.Atual.Roteiro?.Plano.ToHashSet()
                     ?? LinhaDoTempoExercicios.PlanejarExercicios(cenario, nivelVisita);
             planoVisita.UnionWith(resultados.Select(r => EtapaDaChave((JObject)r["key"])));
+            if (MarketA2B1ComCaixaAnterior)
+                PreservarPlanoCaixaMarketAnterior();
             if (totalAvaliavel == 0 && (visitaCenario != 0 || resultados.Count > 0))
             {
                 totalAvaliavel = planoVisita.Count;

@@ -945,7 +945,8 @@ public class CashierNPC : InteracaoNPC, IRoteiroNpcCheckpoint
         }
     }
 
-    private void InicializarConteudosPorNivel(ConteudoRoteiro descricao = null, string nivelDescricao = null)
+    private void InicializarConteudosPorNivel(ConteudoRoteiro descricao = null, string nivelDescricao = null,
+        bool incluirExerciciosRetirados = false)
     {
         string nivelAtual = nivelDescricao ?? this.nivelAtual;
         var dialogoAtual = this.dialogoAtual;
@@ -1464,30 +1465,33 @@ else if (nivelAtual == "A2-B1")
             respostaCorreta = 2
         });
 
-        exerciciosCriarFrases.Add(new ExercicioBlocos()
+        if (incluirExerciciosRetirados)
         {
-            enunciado = "Arrange the words to form the correct sentence in English: Eu prefiro pagar com cartão de débito, se possível.",
-            blocosPalavras = new List<string>()
+            exerciciosCriarFrases.Add(new ExercicioBlocos()
             {
-                "I'd", "prefer", "to", "pay", "with", "my",
-                "debit", "card", "if", "possible", "please",
-                "cash", "instead"
-            },
-            respostaCorreta = "I'd prefer to pay with my debit card, if possible."
-        });
+                enunciado = "Arrange the words to form the correct sentence in English: Eu prefiro pagar com cartão de débito, se possível.",
+                blocosPalavras = new List<string>()
+                {
+                    "I'd", "prefer", "to", "pay", "with", "my",
+                    "debit", "card", "if", "possible", "please",
+                    "cash", "instead"
+                },
+                respostaCorreta = "I'd prefer to pay with my debit card, if possible."
+            });
 
-        exerciciosAlternativas.Add(new ExercicioAlternativas()
-        {
-            enunciado = "The cashier offers you a printed or digital receipt. Which response requests a digital receipt?",
-            alternativas = new List<string>()
+            exerciciosAlternativas.Add(new ExercicioAlternativas()
             {
-                "I brought my own shopping bag.",
-                "Could you show me the cereal aisle?",
-                "A digital receipt would be great, thank you.",
-                "I'd like to pay in cash."
-            },
-            alternativaCorreta = 2
-        });
+                enunciado = "The cashier offers you a printed or digital receipt. Which response requests a digital receipt?",
+                alternativas = new List<string>()
+                {
+                    "I brought my own shopping bag.",
+                    "Could you show me the cereal aisle?",
+                    "A digital receipt would be great, thank you.",
+                    "I'd like to pay in cash."
+                },
+                alternativaCorreta = 2
+            });
+        }
 
         exerciciosCompletarFrase.Add(new ExercicioCompletarFrase()
         {
@@ -1501,7 +1505,7 @@ else if (nivelAtual == "A2-B1")
             respostasCorretas = new List<string> { "debit", "receipt" },
             opcoes = new List<string>()
             {
-                "credit", "cash", "receipt", "bag",
+                "cash", "receipt", "bag",
                 "money", "paper", "card", "payment",
                 "change", "total", "debit"
             }
@@ -1581,7 +1585,8 @@ else if (nivelAtual == "A2-B1")
 
     protected override Task IniciarInteracao() => ExecutarAtendimento(0);
 
-    private async Task ExecutarAtendimento(int inicio, string total = null, bool sacolaJaColetada = false)
+    private async Task ExecutarAtendimento(int inicio, string total = null, bool sacolaJaColetada = false,
+        bool? incluirExerciciosRetirados = null)
     {
         int versao = SessaoCenario.Atual.Versao;
         if (total != null || GameProgress.Instance.PodeFalarComCaixa())
@@ -1593,7 +1598,11 @@ else if (nivelAtual == "A2-B1")
             if (total == null && intermediario)
                 MissionManager.Instance?.ConcluirMissaoMarket("falar_caixa", "npc_interagido", "cashier_npc");
 
-            InicializarConteudosPorNivel();
+            bool roteiroAnterior = nivelAtual == "A2-B1" && (incluirExerciciosRetirados
+                ?? GerenciadorProgressao.Instance?.MarketA2B1ComCaixaAnterior == true);
+            if (roteiroAnterior)
+                GerenciadorProgressao.Instance?.PreservarPlanoCaixaMarketAnterior();
+            InicializarConteudosPorNivel(incluirExerciciosRetirados: roteiroAnterior);
 
             totalDoRoteiro = total ?? valorTotal.ToString();
             if (total == null)
@@ -1610,7 +1619,7 @@ else if (nivelAtual == "A2-B1")
                 Debug.LogWarning("CashierNPC: usando exerc?cios locais. " + catalogoExercicios.Error);
 
             ValidarVisita(versao);
-            await CriarRoteiro(versao).Executar(inicio);
+            await CriarRoteiro(versao, incluirExerciciosRetirados: roteiroAnterior).Executar(inicio);
 
             if (!intermediario)
                 MissionManager.Instance.ConcluirMissaoMarket("falar_caixa", "conversa_encerrada", "cashier_npc");
@@ -1669,13 +1678,15 @@ else if (nivelAtual == "A2-B1")
         AtualizarVisita();
         nivelAtual = SessaoCenario.Atual.Nivel;
         cumprimento = RoteiroNpcCheckpoint.SaudacaoSalva(visita);
-        InicializarConteudosPorNivel();
+        InicializarConteudosPorNivel(incluirExerciciosRetirados: nivelAtual == "A2-B1");
         var roteiro = CriarRoteiro(versao);
+        bool roteiroAnterior = nivelAtual == "A2-B1" && !roteiro.CorrespondeAssinatura(visita);
         var cursor = nivelAtual switch
         {
             "A1-A2" => roteiro.ValidarComRoteiroAnterior(visita, () => CriarRoteiro(versao, formatoAnterior: true),
                 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12),
-            "A2-B1" => roteiro.ValidarComRoteiroAnterior(visita, () => CriarRoteiro(versao, formatoAnterior: true),
+            "A2-B1" when roteiroAnterior => CriarRoteiro(versao, incluirExerciciosRetirados: true)
+                .ValidarComRoteiroAnterior(visita, () => CriarRoteiro(versao, formatoAnterior: true, incluirExerciciosRetirados: true),
                 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14),
             _ => roteiro.Validar(visita)
         };
@@ -1698,7 +1709,7 @@ else if (nivelAtual == "A2-B1")
                 chocolateFoiOcultado = true;
                 produtoChocolate.SetActive(false);
             }
-            await ExecutarAtendimento(cursor.Indice, total, sacolaJaColetada);
+            await ExecutarAtendimento(cursor.Indice, total, sacolaJaColetada, roteiroAnterior);
             if (saiuDoMarket && SessaoCenario.Atual.Permite("Market", versao))
                 await ExecutarAtividadesAposSaida();
         };
@@ -1712,7 +1723,7 @@ else if (nivelAtual == "A2-B1")
     }
 
     private RoteiroNpcCheckpoint CriarRoteiro(int visita, ConteudoRoteiro descricao = null,
-        string nivelDescricao = null, bool formatoAnterior = false)
+        string nivelDescricao = null, bool formatoAnterior = false, bool incluirExerciciosRetirados = false)
     {
         string nivelAtual = nivelDescricao ?? this.nivelAtual;
         var dialogoAtual = descricao?.Falas ?? this.dialogoAtual;
@@ -1792,9 +1803,11 @@ else if (nivelAtual == "A2-B1")
                 Fala(2, mostrarLegenda: true);
                 Exercicio("bag_choice", 1, exerciciosSpeaking[2]);
                 Fala(3, mostrarLegenda: true);
-                Exercicio("payment_method", 1, exerciciosCriarFrases[0]);
+                if (incluirExerciciosRetirados)
+                    Exercicio("payment_method", 1, exerciciosCriarFrases[0]);
                 Fala(4, mostrarLegenda: true);
-                Exercicio("receipt_choice", 1, exerciciosAlternativas[1]);
+                if (incluirExerciciosRetirados)
+                    Exercicio("receipt_choice", 1, exerciciosAlternativas[1]);
                 Fala(5, mostrarLegenda: true);
                 Exercicio("payment_and_receipt", 1, exerciciosCompletarFrase[0]);
                 if (!formatoAnterior) Fala(6);

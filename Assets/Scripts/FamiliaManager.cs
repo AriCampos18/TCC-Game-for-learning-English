@@ -170,7 +170,11 @@ public class FamiliaManager : MonoBehaviour
         token.ThrowIfCancellationRequested();
         mae.ValidarRoteiroCheckpoint(versao);
         var roteiro = CriarRoteiro(nivel, versao, mae, pai, irmao, this);
-        var cursor = roteiro.Validar(visita);
+        var cursor = nivel == "A1-A2"
+            ? roteiro.ValidarComRoteiroAnterior(visita,
+                () => CriarRoteiro(nivel, versao, mae, pai, irmao, this, formatoAnterior: true),
+                "action.event.marco_fluxo.pai_fala_1", DestinosA1A2Anterior)
+            : roteiro.Validar(visita);
         if (cursor.Situacao.Length != 0)
             throw new System.IO.InvalidDataException("Estado inesperado no roteiro da família.");
 
@@ -207,8 +211,11 @@ public class FamiliaManager : MonoBehaviour
     internal static RoteiroNpcCheckpoint DescreverRoteiro(string nivel, motherNPC mae, fatherNPC pai, brotherNPC irmao) =>
         CriarRoteiro(nivel, 0, mae, pai, irmao, null);
 
+    private static readonly int[] DestinosA1A2Anterior =
+        { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 15, 15, 18, 19, 19, 21, 21, 23, 24, 25, 26, 27, 28, 29 };
+
     private static RoteiroNpcCheckpoint CriarRoteiro(string nivel, int visita, motherNPC mae, fatherNPC pai,
-        brotherNPC irmao, FamiliaManager origem)
+        brotherNPC irmao, FamiliaManager origem, bool formatoAnterior = false)
     {
         var roteiro = new RoteiroNpcCheckpoint(mae, visita);
         var maeDescricao = origem == null ? mae.DescreverConteudo(nivel) : null;
@@ -275,14 +282,23 @@ public class FamiliaManager : MonoBehaviour
                 ExercicioMae("work_conversation", 5, (maeDescricao?.exerciciosSpeaking ?? mae.exerciciosSpeaking)[2]);
                 FalaMae(3);
                 Evento("marco_fluxo", "mae_fala_3");
-                FalaPai(1);
-                Evento("marco_fluxo", "pai_fala_1");
+                if (formatoAnterior)
+                {
+                    FalaPai(1);
+                    Evento("marco_fluxo", "pai_fala_1");
+                }
                 ExercicioPai("work_conversation", 7, (paiDescricao?.exerciciosSpeaking ?? pai.exerciciosSpeaking)[0]);
+                if (!formatoAnterior)
+                {
+                    FalaPai(1);
+                    Evento("marco_fluxo", "pai_fala_1");
+                }
                 ExercicioIrmao("school_and_dog", 8, (irmaoDescricao?.exerciciosSpeaking ?? irmao.exerciciosSpeaking)[0]);
-                FalaIrmao(1);
+                if (formatoAnterior) FalaIrmao(1);
                 ExercicioIrmao("school_and_dog", 9, (irmaoDescricao?.exerciciosSpeaking ?? irmao.exerciciosSpeaking)[1]);
-                FalaIrmao(2);
+                FalaIrmao(formatoAnterior ? 2 : 1);
                 ExercicioIrmao("school_and_dog", 10, (irmaoDescricao?.exerciciosSpeaking ?? irmao.exerciciosSpeaking)[2]);
+                if (!formatoAnterior) FalaIrmao(2);
                 ExercicioIrmao("school_and_dog", 11, (irmaoDescricao?.exerciciosAlternativas ?? irmao.exerciciosAlternativas)[0]);
                 Evento("conversa_encerrada", "brother_npc");
                 FalaMae(4);

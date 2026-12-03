@@ -1024,7 +1024,11 @@ else if (nivelAtual == "A2-B1")
         nivelAtual = SessaoCenario.Atual.Nivel;
         cumprimento = RoteiroNpcCheckpoint.SaudacaoSalva(visita);
         InicializarConteudosPorNivel();
-        var cursor = CriarRoteiro(versao).Validar(visita);
+        var roteiro = CriarRoteiro(versao);
+        var cursor = nivelAtual == "A1-A2"
+            ? roteiro.ValidarComRoteiroAnterior(visita, () => CriarRoteiro(versao, formatoAnterior: true),
+                0, 1, 2, 3, 4, 5, 6, 9, 10, 11)
+            : roteiro.Validar(visita);
         if (cursor.Situacao.Length != 1)
             throw new System.IO.InvalidDataException("Estado do roteiro da recepção inválido.");
         await RoteiroNpcCheckpoint.ExigirCatalogo(this, versao, token);
@@ -1072,7 +1076,8 @@ else if (nivelAtual == "A2-B1")
         return CriarRoteiro(0, conteudo, nivel);
     }
 
-    private RoteiroNpcCheckpoint CriarRoteiro(int visita, ConteudoRoteiro descricao = null, string nivelDescricao = null)
+    private RoteiroNpcCheckpoint CriarRoteiro(int visita, ConteudoRoteiro descricao = null,
+        string nivelDescricao = null, bool formatoAnterior = false)
     {
         string nivelAtual = nivelDescricao ?? this.nivelAtual;
         var dialogoAtual = descricao?.Falas ?? this.dialogoAtual;
@@ -1123,6 +1128,11 @@ else if (nivelAtual == "A2-B1")
                 Exercicio("office_location", 1, exerciciosCriarFrases[0]);
                 Fala(2);
                 Exercicio("directions_clarification", 1, exerciciosSpeaking[1]);
+                if (!formatoAnterior)
+                {
+                    Fala(1);
+                    Fala(2);
+                }
                 Exercicio("office_location", 2, exerciciosAlternativas[0]);
                 Fala(3);
                 Exercicio("closing", 1, exerciciosSpeaking[2]);

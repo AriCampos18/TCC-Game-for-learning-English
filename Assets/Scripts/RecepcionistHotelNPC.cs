@@ -1973,7 +1973,7 @@ else if (nivelAtual == "A2-B1")
         "Certainly. Could you tell me the name the reservation is under?",
         "I found your booking. You reserved a double room for seven nights, including breakfast. Is everything correct?",
         "Great. Would you prefer to pay for your stay now or when you check out?",
-        "Your room is 308, on the third floor. Here is your room key card. You can pick it up from the counter. The Wi-Fi password is written on it.",
+        InfoQuartoA2B1 + " " + InfoCartaoA2B1,
         "The elevator is around the corner, next to the restaurant.",
         "Breakfast is served from 6:30 a.m. to 10:00 a.m. You can also request room service if you prefer to eat in your room.",
         "Is there anything else you would like to know about your stay?",
@@ -2305,7 +2305,11 @@ else if (nivelAtual == "A2-B1")
         string saudacao = RoteiroNpcCheckpoint.SaudacaoSalva(visita);
         RestaurarSaudacaoCheckpoint(saudacao);
         InicializarConteudosPorNivel();
-        var cursor = CriarRoteiro(versao).Validar(visita);
+        var roteiro = CriarRoteiro(versao);
+        var cursor = nivelAtual == "A2-B1"
+            ? roteiro.ValidarComRoteiroAnterior(visita, () => CriarRoteiro(versao, formatoAnterior: true),
+                DestinosHotelA2B1Anterior)
+            : roteiro.Validar(visita);
         if (cursor.Situacao.Length != 1)
             throw new System.IO.InvalidDataException("Estado do roteiro do Hotel inválido.");
         await RoteiroNpcCheckpoint.ExigirCatalogo(this, versao, token);
@@ -2428,10 +2432,16 @@ else if (nivelAtual == "A2-B1")
         return MontarRoteiro(0, nivel, null, conteudo);
     }
 
-    private RoteiroNpcCheckpoint CriarRoteiro(int visita) => MontarRoteiro(visita, nivelAtual, this);
+    private static readonly int[] DestinosHotelA2B1Anterior =
+        { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 11, 12, 14, 15, 16, 17, 18, 19, 20, 20, 23, 24 };
+    private const string InfoQuartoA2B1 = "Your room is 308, on the third floor.";
+    private const string InfoCartaoA2B1 = "Here is your room key card. You can pick it up from the counter. The Wi-Fi password is written on it.";
+
+    private RoteiroNpcCheckpoint CriarRoteiro(int visita, bool formatoAnterior = false) =>
+        MontarRoteiro(visita, nivelAtual, this, formatoAnterior: formatoAnterior);
 
     private static RoteiroNpcCheckpoint MontarRoteiro(int visita, string nivelAtual, RecepcionistHotelNPC npc,
-        ConteudoRoteiro descricao = null)
+        ConteudoRoteiro descricao = null, bool formatoAnterior = false)
     {
         var dialogoAtual = descricao?.Falas ?? npc.dialogoAtual;
         var exerciciosCompletarFrase = descricao?.exerciciosCompletarFrase ?? npc.exerciciosCompletarFrase;
@@ -2444,6 +2454,7 @@ else if (nivelAtual == "A2-B1")
         var roteiro = npc == null ? new RoteiroNpcCheckpoint(NpcKey)
             : new RoteiroNpcCheckpoint(npc, visita, () => new[] { RoteiroNpcCheckpoint.ChaveSaudacao(npc.cumprimento) });
         void Fala(int indice) => roteiro.Fala(dialogoAtual[indice], () => npc.PlayAudioETexto(indice));
+        void FalaTexto(string texto) => roteiro.Fala(texto, () => npc.PlayAudioETexto(texto));
         void Exercicio(string ponto, int ordem, ExercicioBase fallback) =>
             roteiro.Exercicio(ponto, ordem, () => npc.AbrirExercicioDoPonto(ponto, ordem, fallback), modelo: fallback);
 
@@ -2537,19 +2548,30 @@ else if (nivelAtual == "A2-B1")
                 Exercicio("reservation", 2, exerciciosSpeaking[1]);
                 Fala(3);
                 Exercicio("payment", 1, exerciciosAlternativas[0]);
-                Fala(4);
+                if (formatoAnterior)
+                    Fala(4);
+                else
+                    FalaTexto(InfoQuartoA2B1);
                 Exercicio("room_key", 1, exerciciosSpeaking[2]);
-                Fala(5);
+                if (formatoAnterior)
+                    Fala(5);
+                else
+                    FalaTexto(InfoCartaoA2B1);
                 Exercicio("wifi", 1, exerciciosCriarFrases[0]);
                 Exercicio("elevator", 1, exerciciosSpeaking[3]);
+                if (!formatoAnterior) Fala(5);
                 Fala(6);
                 Exercicio("breakfast", 1, exerciciosWriting[1]);
                 Fala(7);
                 Exercicio("breakfast", 2, exerciciosAlternativas[1]);
                 Fala(8);
                 Exercicio("checkout", 1, exerciciosWriting[2]);
-                Fala(9);
+                if (formatoAnterior)
+                    Fala(9);
+                else
+                    FalaTexto("Late checkout depends on availability.");
                 Exercicio("checkout", 2, exerciciosSpeaking[4]);
+                if (!formatoAnterior) Fala(9);
                 Exercicio("checkout", 3, exerciciosCompletarFrase[0]);
                 break;
         }
@@ -2662,9 +2684,11 @@ else if (nivelAtual == "A2-B1")
         }
     }
 
-    private async Task PlayAudioETexto(int i)
+    private Task PlayAudioETexto(int i) => PlayAudioETexto(dialogoAtual[i]);
+
+    private async Task PlayAudioETexto(string texto)
     {
-        ultimaFraseDita = dialogoAtual[i];
+        ultimaFraseDita = texto;
         await ApresentarFalaDoRoteiro(backendManagerComum, audioSourceComum, idNpcParaVoz,
             nomeExibicaoLegenda, ultimaFraseDita, modalLegenda, textoPularDialogo);
     }

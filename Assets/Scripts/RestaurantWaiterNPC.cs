@@ -1734,7 +1734,7 @@ public class RestaurantWaiterNPC : InteracaoNPC, IRoteiroNpcCheckpoint
                         "juice",
                         "order",
                         "the",
-                        "an",
+                        "a",
                         "accompanied",
                         "drink",
                         "a",
@@ -1742,7 +1742,7 @@ public class RestaurantWaiterNPC : InteracaoNPC, IRoteiroNpcCheckpoint
                         "Could",
                         "with"
                     },
-                    respostaCorreta = "I would like to order a hamburger, accompanied by an lemon juice, please.\n"
+                    respostaCorreta = "I would like to order a hamburger, accompanied by a lemon juice, please.\n"
                 }
             );
 
@@ -2516,7 +2516,15 @@ else if (nivelAtual == "A2-B1")
                 : new[] { saudacao, mesa, posicao, marcoParada };
         });
         void Fala(int indice, string textoIdentidade = null) =>
-            roteiro.Fala(dialogoAtual[indice], () => PlayAudioETexto(indice), textoIdentidade: textoIdentidade);
+            roteiro.Fala(dialogoAtual[indice], async () =>
+            {
+                await PlayAudioETexto(indice);
+                if (nivelAtual == "A2-B1" && indice == 3)
+                {
+                    ValidarVisita(visita);
+                    Emitir("exercicio_encerrado", $"{NpcKey}/meal_order/1");
+                }
+            }, textoIdentidade: textoIdentidade);
         void Exercicio(string ponto, int ordem, ExercicioBase fallback) =>
             roteiro.Exercicio(ponto, ordem, () => AbrirExercicioDoPonto(ponto, ordem, fallback), modelo: fallback);
         int saidaCliente = -1, retornoCliente = -1;
@@ -2767,7 +2775,9 @@ else if (nivelAtual == "A2-B1")
         }
 
         ValidarVisita(visita);
-        Emitir("exercicio_encerrado", $"{NpcKey}/{pointKey}/{ordem}");
+        // No A2-B1 a missão de conversar com o cliente só é liberada após a fala de preparo.
+        if (nivelAtual != "A2-B1" || pointKey != "meal_order" || ordem != 1)
+            Emitir("exercicio_encerrado", $"{NpcKey}/{pointKey}/{ordem}");
     }
 
     public async Task AbrirExercicio(TipoExercicio tipo, ExercicioBase ex)

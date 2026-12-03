@@ -2327,7 +2327,8 @@ respostaCorreta = 2
         cumprimento = RoteiroNpcCheckpoint.SaudacaoSalva(visita);
         InicializarConteudosPorNivel();
         var roteiro = CriarRoteiro(versao);
-        var cursor = roteiro.Validar(visita);
+        var cursor = roteiro.ValidarComRoteiroAnterior(visita, () => CriarRoteiro(versao, formatoAnterior: true),
+            "action.fitting.wait", DestinosRoteiroAnterior(nivelAtual));
         if (cursor.Situacao.Length > 2 || (cursor.Situacao.Length == 2
             && cursor.Situacao[1] != "fitting.ready" && cursor.Situacao[1] != "fitting.done"))
             throw new System.IO.InvalidDataException("Estado do provador inválido.");
@@ -2376,6 +2377,16 @@ respostaCorreta = 2
 
     private RoteiroNpcCheckpoint roteiroAtual;
 
+    private static int[] DestinosRoteiroAnterior(string nivel) => nivel switch
+    {
+        "A1" => new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 13, 14, 15, 16, 17, 18, 20 },
+        "A1-A2" => new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 13, 14, 16, 16, 18, 18, 20 },
+        "A2" => new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 16, 17, 18, 19, 20, 21, 22, 23, 24 },
+        "A2-B1" => new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 16, 18, 18, 18, 20, 20, 22, 22, 24, 24, 26 },
+        "B1" => new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 19, 20, 21, 22, 22, 23, 24, 25, 26, 27, 28, 29 },
+        _ => throw new System.IO.InvalidDataException("Nível sem roteiro anterior da Clothing Store.")
+    };
+
     private async Task ExecutarRoteiro(RoteiroNpcCheckpoint roteiro, int inicio = 0)
     {
         roteiroAtual = roteiro;
@@ -2390,7 +2401,8 @@ respostaCorreta = 2
         return CriarRoteiro(0, conteudo, nivel);
     }
 
-    private RoteiroNpcCheckpoint CriarRoteiro(int visita, ConteudoRoteiro descricao = null, string nivelDescricao = null)
+    private RoteiroNpcCheckpoint CriarRoteiro(int visita, ConteudoRoteiro descricao = null,
+        string nivelDescricao = null, bool formatoAnterior = false)
     {
         string nivelAtual = nivelDescricao ?? this.nivelAtual;
         var dialogoAtual = descricao?.Falas ?? this.dialogoAtual;
@@ -2414,7 +2426,12 @@ respostaCorreta = 2
         void Exercicio(string ponto, int ordem, ExercicioBase fallback) =>
             roteiro.Exercicio(ponto, ordem, () => AbrirExercicioDoPonto(ponto, ordem, fallback), modelo: fallback);
         void Abrir() => roteiro.Acao("fitting.open", () => { AbrirProvador(); return Task.CompletedTask; });
-        void Aguardar() => roteiro.Acao("fitting.wait", AguardarProvaSeNecessario);
+        int indiceProva = -1;
+        void Aguardar()
+        {
+            indiceProva = roteiro.QuantidadeEtapas;
+            roteiro.Acao("fitting.wait", AguardarProvaSeNecessario);
+        }
 
         switch (nivelAtual)
         {
@@ -2430,13 +2447,15 @@ respostaCorreta = 2
                 Exercicio("fitting", 1, exerciciosSpeaking[1]);
                 Abrir();
                 Fala(5);
+                if (!formatoAnterior) Aguardar();
                 Exercicio("fit_feedback", 1, exerciciosSpeaking[2]);
-                Aguardar();
+                if (formatoAnterior) Aguardar();
                 Fala(6);
                 Fala(7);
                 Exercicio("purchase", 1, exerciciosCriarFrases[0]);
                 Fala(8);
                 Exercicio("bag_choice", 1, exerciciosSpeaking[3]);
+                if (!formatoAnterior) Fala(9);
                 Exercicio("clothing_vocabulary", 1, exerciciosAssociacao[0]);
                 break;
             case "A2":
@@ -2454,8 +2473,9 @@ respostaCorreta = 2
                 Abrir();
                 Fala(5);
                 Fala(6);
+                if (!formatoAnterior) Aguardar();
                 Exercicio("fit_feedback", 1, exerciciosWriting[0]);
-                Aguardar();
+                if (formatoAnterior) Aguardar();
                 Fala(7);
                 Exercicio("fit_feedback", 2, exerciciosCompletarFrase[0]);
                 Fala(8);
@@ -2483,11 +2503,12 @@ respostaCorreta = 2
                 Exercicio("fitting", 1, exerciciosSpeaking[3]);
                 Abrir();
                 Fala(7);
+                if (!formatoAnterior) Aguardar();
                 Exercicio("fit_feedback", 1, exerciciosSpeaking[4]);
                 Fala(8);
                 Fala(9);
                 Exercicio("fit_feedback", 2, exerciciosCompletarFrase[0]);
-                Aguardar();
+                if (formatoAnterior) Aguardar();
                 Fala(10);
                 Exercicio("purchase", 2, exerciciosSpeaking[5]);
                 Fala(11);
@@ -2507,14 +2528,16 @@ respostaCorreta = 2
                 Exercicio("fitting", 1, exerciciosSpeaking[0]);
                 Abrir();
                 Fala(4);
+                if (!formatoAnterior) Aguardar();
                 Exercicio("fit_feedback", 1, exerciciosCompletarFrase[0]);
                 Exercicio("fit_feedback", 2, exerciciosCriarFrases[0]);
-                Aguardar();
+                if (formatoAnterior) Aguardar();
                 Fala(5);
+                if (!formatoAnterior) Fala(6);
                 Exercicio("purchase", 1, exerciciosSpeaking[1]);
-                Fala(6);
+                Fala(formatoAnterior ? 6 : 7);
                 Exercicio("payment", 1, exerciciosAlternativas[2]);
-                Fala(7);
+                Fala(formatoAnterior ? 7 : 8);
                 Exercicio("clothing_vocabulary", 1, exerciciosAssociacao[0]);
                 break;
             case "A2-B1":
@@ -2530,21 +2553,32 @@ respostaCorreta = 2
                 Fala(4);
                 Exercicio("price", 1, exerciciosSpeaking[2]);
                 Fala(5);
+                if (!formatoAnterior) Fala(6);
                 Exercicio("fitting", 1, exerciciosSpeaking[3]);
                 Abrir();
-                Fala(6);
+                Fala(formatoAnterior ? 6 : 7);
+                if (!formatoAnterior) Aguardar();
                 Exercicio("fit_feedback", 1, exerciciosSpeaking[4]);
-                Aguardar();
-                Fala(7);
+                if (formatoAnterior)
+                {
+                    Aguardar();
+                    Fala(7);
+                }
+                else
+                    Fala(8);
                 Exercicio("fit_feedback", 2, exerciciosCompletarFrase[0]);
-                Fala(8);
+                Fala(formatoAnterior ? 8 : 9);
                 Exercicio("purchase", 1, exerciciosAlternativas[2]);
-                Fala(9);
+                Fala(formatoAnterior ? 9 : 10);
                 Exercicio("payment", 1, exerciciosSpeaking[5]);
-                Fala(10);
+                Fala(formatoAnterior ? 10 : 11);
                 Exercicio("clothing_vocabulary", 1, exerciciosAssociacao[0]);
                 break;
         }
+        // Nos checkpoints anteriores, o jogador podia ter um resultado de feedback com a prova ainda pendente.
+        if (!formatoAnterior && indiceProva >= 0)
+            roteiro.AntesDaEtapa = indice => indice > indiceProva && !roupaExperimentada
+                ? AguardarProvaSeNecessario() : Task.CompletedTask;
         return roteiro;
     }
 
@@ -2612,17 +2646,19 @@ respostaCorreta = 2
 
         CursorLockMode cursorAnterior = Cursor.lockState;
         bool cursorVisivel = Cursor.visible;
+        int visita = SessaoCenario.Atual.Versao;
         try
         {
             DefinirCursorDesktop(true);
-            if (await provador.AguardarEscolha(false))
+            if (await provador.AguardarEscolha(false, () => ValidarVisita(visita)))
                 await ExperimentarRoupa();
+            ValidarVisita(visita);
             if (!roupaExperimentada)
                 throw new InvalidOperationException("A prova de roupa não foi concluída.");
         }
         finally
         {
-            if (!ModoVR)
+            if (!ModoVR && SessaoCenario.Atual.Permite(Cenario, visita))
             {
                 Cursor.lockState = cursorAnterior;
                 Cursor.visible = cursorVisivel;

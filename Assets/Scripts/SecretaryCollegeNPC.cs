@@ -1615,7 +1615,7 @@ else if (nivelAtual == "A2-B1")
         "Before I finalize your enrollment, I'd like to confirm that all your information is correct.",
         "Everything is confirmed. Your enrollment is now complete. The tuition fee is R$500 per month.",
         "The semester begins on February fifteenth. Your first class will take place in room 325.",
-        "Room 325 is on the third floor. Go up the stairs and follow the signs along the hallway.",
+        Sala325Andar + " " + Sala325Trajeto,
         "Do you have any other questions about your enrollment or class schedule?"
     };
 
@@ -1802,7 +1802,8 @@ else if (nivelAtual == "A2-B1")
 
     protected override Task IniciarInteracao() => ExecutarAtendimento(0);
 
-    private async Task ExecutarAtendimento(int inicio, string estadoDocumento = null)
+    private async Task ExecutarAtendimento(int inicio, string estadoDocumento = null,
+        Newtonsoft.Json.Linq.JArray cursorAnteriorAssociacao = null)
     {
         int versao = SessaoCenario.Atual.Versao;
         ultimaVisitaCollege = VisitaAtual;
@@ -1830,7 +1831,7 @@ else if (nivelAtual == "A2-B1")
             var roteiro = CriarRoteiro(versao);
             if (documentoCurso != null)
                 documentoCurso.ConsultaConfirmada += roteiro.AtualizarCursor;
-            try { await roteiro.Executar(inicio); }
+            try { await roteiro.Executar(inicio, cursorAnteriorAssociacao: cursorAnteriorAssociacao); }
             finally
             {
                 if (documentoCurso != null)
@@ -1896,7 +1897,20 @@ else if (nivelAtual == "A2-B1")
         nivelAtual = SessaoCenario.Atual.Nivel;
         cumprimento = RoteiroNpcCheckpoint.SaudacaoSalva(visita);
         InicializarConteudosPorNivel();
-        var cursor = CriarRoteiro(versao).Validar(visita);
+        var roteiro = CriarRoteiro(versao);
+        var cursor = nivelAtual switch
+        {
+            "A1-A2" => roteiro.ValidarComRoteiroAnterior(visita, () => CriarRoteiro(versao, formatoAnterior: true),
+                0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 12, 13, 15, 16),
+            "A2-B1" => roteiro.ValidarComRoteiroAnterior(visita, () => CriarRoteiro(versao, formatoAnterior: true),
+                0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 11, 11, 14, 14, 15, 18, 19, 20),
+            _ => roteiro.Validar(visita)
+        };
+        // Autoriza somente a primeira captura do cursor que acabou de ser validado e mapeado.
+        var cursorAnteriorAssociacao = (nivelAtual == "A1-A2" || nivelAtual == "A2-B1")
+            && !roteiro.CorrespondeAssinatura(visita)
+            && CheckpointJogo.AssociacaoRespondidaNoMarco(visita, NpcKey, "enrollment_vocabulary", 1)
+            ? (Newtonsoft.Json.Linq.JArray)visita["safe_steps"].DeepClone() : null;
         if (cursor.Situacao.Length != 2 || (cursor.Situacao[1] != "document.unavailable"
             && cursor.Situacao[1] != "document.available" && cursor.Situacao[1] != "document.read"))
             throw new System.IO.InvalidDataException("Estado do documento do College inválido.");
@@ -1908,7 +1922,7 @@ else if (nivelAtual == "A2-B1")
         {
             ValidarVisita(versao);
             TravarControlePlayer();
-            await ExecutarAtendimento(cursor.Indice, cursor.Situacao[1]);
+            await ExecutarAtendimento(cursor.Indice, cursor.Situacao[1], cursorAnteriorAssociacao);
         };
     }
 
@@ -1919,7 +1933,11 @@ else if (nivelAtual == "A2-B1")
         return CriarRoteiro(0, conteudo, nivel);
     }
 
-    private RoteiroNpcCheckpoint CriarRoteiro(int visita, ConteudoRoteiro descricao = null, string nivelDescricao = null)
+    private const string Sala325Andar = "Room 325 is on the third floor.";
+    private const string Sala325Trajeto = "Go up the stairs and follow the signs along the hallway.";
+
+    private RoteiroNpcCheckpoint CriarRoteiro(int visita, ConteudoRoteiro descricao = null,
+        string nivelDescricao = null, bool formatoAnterior = false)
     {
         string nivelAtual = nivelDescricao ?? this.nivelAtual;
         var dialogoAtual = descricao?.Falas ?? this.dialogoAtual;
@@ -1936,6 +1954,7 @@ else if (nivelAtual == "A2-B1")
         void Fala(int indice, bool apresentarDocumento = false) =>
             roteiro.Fala(dialogoAtual[indice], () => PlayAudioETexto(indice, apresentarDocumento),
                 anotacao: apresentarDocumento ? "Disponibilizar a consulta ao documento do curso." : null);
+        void FalaTexto(string texto) => roteiro.Fala(texto, () => PlayAudioETexto(texto));
         void Exercicio(string ponto, int ordem, ExercicioBase fallback) =>
             roteiro.Exercicio(ponto, ordem, () => AbrirExercicioDoPonto(ponto, ordem, fallback), modelo: fallback);
 
@@ -2009,9 +2028,10 @@ else if (nivelAtual == "A2-B1")
                 Exercicio("tuition", 1, exerciciosAlternativas[0]);
                 Fala(5);
                 Exercicio("class_start", 1, exerciciosSpeaking[2]);
-                Fala(6, apresentarDocumento: true);
+                if (formatoAnterior) Fala(6, apresentarDocumento: true);
                 Exercicio("class_start", 2, exerciciosAlternativas[1]);
                 Exercicio("classroom", 1, exerciciosSpeaking[3]);
+                if (!formatoAnterior) Fala(6, apresentarDocumento: true);
                 Exercicio("enrollment_vocabulary", 1, exerciciosAssociacao[0]);
                 break;
             case "A2-B1":
@@ -2025,13 +2045,24 @@ else if (nivelAtual == "A2-B1")
                 Exercicio("enrollment_confirmation", 1, exerciciosCompletarFrase[0]);
                 Fala(4);
                 Exercicio("enrollment_confirmation", 2, exerciciosWriting[1]);
-                Fala(5, apresentarDocumento: true);
+                if (formatoAnterior) Fala(5, apresentarDocumento: true);
                 Exercicio("tuition", 1, exerciciosAlternativas[0]);
-                Fala(6);
+                if (formatoAnterior) Fala(6);
                 Exercicio("class_start", 1, exerciciosSpeaking[2]);
-                Fala(7);
+                if (formatoAnterior)
+                    Fala(7);
+                else
+                {
+                    Fala(5, apresentarDocumento: true);
+                    FalaTexto(Sala325Andar);
+                }
                 Exercicio("classroom", 1, exerciciosAlternativas[1]);
                 Exercicio("classroom", 2, exerciciosWriting[2]);
+                if (!formatoAnterior)
+                {
+                    FalaTexto(Sala325Trajeto);
+                    Fala(7);
+                }
                 Exercicio("classroom", 3, exerciciosSpeaking[3]);
                 Exercicio("enrollment_vocabulary", 1, exerciciosAssociacao[0]);
                 break;
@@ -2128,7 +2159,8 @@ else if (nivelAtual == "A2-B1")
     private async Task AguardarAvancoComDocumento(bool apresentarDocumento)
     {
         int visita = SessaoCenario.Atual.Versao;
-        if (apresentarDocumento && (documentoCurso == null || !documentoCurso.Disponibilizar(nivelAtual)))
+        if (apresentarDocumento && (documentoCurso == null
+            || (!documentoCurso.Disponivel && !documentoCurso.Disponibilizar(nivelAtual))))
             Debug.LogWarning("SecretaryCollegeNPC: configure o documento do curso para completar esta missão.", this);
 
         if (documentoCurso == null || !documentoCurso.Disponivel)
@@ -2206,9 +2238,12 @@ else if (nivelAtual == "A2-B1")
         }
     }
 
-    private async Task PlayAudioETexto(int i, bool apresentarDocumento = false)
+    private Task PlayAudioETexto(int i, bool apresentarDocumento = false) =>
+        PlayAudioETexto(dialogoAtual[i], apresentarDocumento);
+
+    private async Task PlayAudioETexto(string texto, bool apresentarDocumento = false)
     {
-        ultimaFraseDita = dialogoAtual[i];
+        ultimaFraseDita = texto;
         await ApresentarFalaDoRoteiro(backendManagerComum, audioSourceComum, idNpcParaVoz,
             nomeExibicaoLegenda, ultimaFraseDita, modalLegenda, textoPularDialogo, avancar: () => AguardarAvancoComDocumento(apresentarDocumento));
     }

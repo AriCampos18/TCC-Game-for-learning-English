@@ -999,7 +999,7 @@ public class BakeryNPC : InteracaoNPC, IRoteiroNpcCheckpoint
         "The chicken sandwich comes with lettuce and tomato. We also have a cheese sandwich if you prefer a vegetarian option.",
         "Would you like to have a drink with your order?",
         "We have fresh orange juice and bottled water. The juice is made here every morning.",
-        "That sounds good! Would you like anything else?",
+        "Would you like anything else?",
         "Certainly. I'll prepare your order now.",
         "Here you are. I hope you enjoy everything!"
     };
@@ -1300,7 +1300,8 @@ public class BakeryNPC : InteracaoNPC, IRoteiroNpcCheckpoint
             produtosExibidos.Contains(sandwich) ? "sandwich.hidden" : "sandwich.visible",
             produtosExibidos.Contains(sourdough) ? "sourdough.hidden" : "sourdough.visible"
         });
-        void Fala(int indice) => roteiro.Fala(dialogoAtual[indice], () => PlayAudioETexto(indice));
+        void Fala(int indice) => roteiro.Fala(dialogoAtual[indice], () => PlayAudioETexto(indice),
+            textoIdentidade: nivelAtual == "A2-B1" && indice == 6 ? "That sounds good! Would you like anything else?" : null);
         void Exercicio(string ponto, int ordem, ExercicioBase fallback) =>
             roteiro.Exercicio(ponto, ordem, () => AbrirExercicioDoPonto(ponto, ordem, fallback), modelo: fallback);
 

@@ -162,7 +162,11 @@ public class ShelfNPC : InteracaoNPC, IRoteiroNpcCheckpoint
         AtualizarVisita();
         nivelAtual = SessaoCenario.Atual.Nivel;
         InicializarConteudosPorNivel();
-        var cursor = CriarRoteiro(versao).Validar(visita);
+        var roteiro = CriarRoteiro(versao);
+        var cursor = nivelAtual == "A2-B1"
+            ? roteiro.ValidarComRoteiroAnterior(visita, () => CriarRoteiro(versao, formatoAnterior: true),
+                0, 1, 2, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19)
+            : roteiro.Validar(visita);
         var rota = RotaPrateleiras();
         if (cursor.Situacao.Length != 2 || !cursor.Situacao[0].StartsWith("route.")
             || !cursor.Situacao[1].StartsWith("stops.")
@@ -266,7 +270,8 @@ public class ShelfNPC : InteracaoNPC, IRoteiroNpcCheckpoint
         return CriarRoteiro(0, conteudo, nivel);
     }
 
-    private RoteiroNpcCheckpoint CriarRoteiro(int visita, ConteudoRoteiro descricao = null, string nivelDescricao = null)
+    private RoteiroNpcCheckpoint CriarRoteiro(int visita, ConteudoRoteiro descricao = null,
+        string nivelDescricao = null, bool formatoAnterior = false)
     {
         string nivelAtual = nivelDescricao ?? this.nivelAtual;
         var dialogoAtual = descricao?.Falas ?? this.dialogoAtual;
@@ -342,24 +347,28 @@ public class ShelfNPC : InteracaoNPC, IRoteiroNpcCheckpoint
             case "A2-B1":
                 Fala(0);
                 Exercicio("shopping_request", 1, exerciciosSpeaking[0]);
+                if (formatoAnterior)
+                {
+                    const string falaRemovida = "Certainly. Which products are you planning to buy?";
+                    roteiro.Fala(falaRemovida, () => PlayAudioETexto(falaRemovida));
+                }
                 Fala(1);
-                Fala(2);
                 roteiro.Acao("shelf.route.1", SeguirRoteiro);
-                Fala(3);
+                Fala(2);
                 Exercicio("milk_preference", 1, exerciciosAlternativas[0]);
-                Fala(4);
+                Fala(3);
                 Exercicio("discounts", 1, exerciciosSpeaking[1]);
                 Exercicio("cereal_preference", 1, exerciciosCriarFrases[0]);
-                Fala(5);
+                Fala(4);
                 Exercicio("cereal_preference", 2, exerciciosAlternativas[1]);
-                Fala(6);
+                Fala(5);
                 roteiro.Acao("shelf.route.2", SeguirRoteiro);
-                Fala(7);
+                Fala(6);
                 Exercicio("discounts", 2, exerciciosSpeaking[2]);
                 Exercicio("discounts", 3, exerciciosCriarFrases[1]);
-                Fala(8);
+                Fala(7);
                 Exercicio("shopping_complete", 1, exerciciosSpeaking[3]);
-                Fala(9);
+                Fala(8);
                 break;
         }
         return roteiro;
@@ -749,7 +758,6 @@ else if (nivelAtual == "A2-B1")
     dialogoAtual = new List<string>()
     {
         "Hi! Are you looking for anything in particular, or would you like some recommendations?",
-        "Certainly. Which products are you planning to buy?",
         "Follow me, please. I'll show you where the dairy products are.",
         "Here is the milk section. We have whole, semi-skimmed, and lactose-free options. Do you have a preference?",
         "The cereal aisle is just ahead. Some brands are currently discounted.",
@@ -861,9 +869,12 @@ else if (nivelAtual == "A2-B1")
         throw new InvalidOperationException("Tipo de exercício não suportado: " + exercicio.GetType().Name);
     }
 
-    private async Task PlayAudioETexto(int i, bool mostrarLegenda = true)
+    private Task PlayAudioETexto(int i, bool mostrarLegenda = true) =>
+        PlayAudioETexto(dialogoAtual[i], mostrarLegenda);
+
+    private async Task PlayAudioETexto(string texto, bool mostrarLegenda = true)
     {
-        ultimaFraseDita = dialogoAtual[i];
+        ultimaFraseDita = texto;
         await ApresentarFalaDoRoteiro(backendManager, audioSource, CodigoVoz,
             nomeExibicaoLegenda, ultimaFraseDita, modalLegenda, textoPularDialogo,
             mostrarLegenda: mostrarLegenda);

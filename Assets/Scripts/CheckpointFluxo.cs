@@ -157,7 +157,11 @@ internal sealed partial class RoteiroNpcCheckpoint
     }
 
     internal (int Indice, string[] Situacao) ValidarComRoteiroAnterior(JObject estado,
-        Func<RoteiroNpcCheckpoint> criarAnterior, params int[] destinos)
+        Func<RoteiroNpcCheckpoint> criarAnterior, params int[] destinos) =>
+        ValidarComRoteiroAnterior(estado, criarAnterior, null, destinos);
+
+    internal (int Indice, string[] Situacao) ValidarComRoteiroAnterior(JObject estado,
+        Func<RoteiroNpcCheckpoint> criarAnterior, string acaoReposicionada, params int[] destinos)
     {
         if (CorrespondeAssinatura(estado))
             return Validar(estado);
@@ -169,9 +173,10 @@ internal sealed partial class RoteiroNpcCheckpoint
         int destino = destinos[cursor.Indice];
         if (destino < 0 || destino > QuantidadeEtapas)
             throw new InvalidDataException("Destino de retomada fora do roteiro.");
-        // O mapa pode reposicionar falas, mas deve preservar todas as ações e exercícios já percorridos.
-        var etapasConcluidas = anterior.etapas.Take(cursor.Indice).Where(e => e.Fala == null).Select(e => e.Chave);
-        var etapasNoDestino = etapas.Take(destino).Where(e => e.Fala == null).Select(e => e.Chave);
+        // A ação reposicionada tem seu próprio estado persistido e é verificada pelo roteiro que a moveu.
+        bool EtapaObrigatoria(Etapa e) => e.Fala == null && e.Chave != acaoReposicionada;
+        var etapasConcluidas = anterior.etapas.Take(cursor.Indice).Where(EtapaObrigatoria).Select(e => e.Chave);
+        var etapasNoDestino = etapas.Take(destino).Where(EtapaObrigatoria).Select(e => e.Chave);
         if (!etapasConcluidas.SequenceEqual(etapasNoDestino))
             throw new InvalidDataException("O destino de retomada diverge das ações ou dos exercícios concluídos.");
         return (destino, cursor.Situacao);
@@ -254,7 +259,7 @@ internal sealed partial class RoteiroNpcCheckpoint
             CapturarCursor(indiceEmExecucao + 1);
     }
 
-    private void CapturarCursor(int indice)
+    private void CapturarCursor(int indice, JArray cursorAnteriorAssociacao = null)
     {
         if (indice < 0)
             return;
@@ -290,10 +295,11 @@ internal sealed partial class RoteiroNpcCheckpoint
         foreach (var marco in marcos)
             dados.Add(marco);
         CheckpointJogo.Instance?.CapturarEtapaNpc(npc, visita, dados, etapa.Fala != null ? etapa.ChaveCheckpoint : null,
-            etapa.Ponto, etapa.Ordem, etapa.Ator.CheckpointNpcKey);
+            etapa.Ponto, etapa.Ordem, etapa.Ator.CheckpointNpcKey,
+            etapa.Modelo is ExercicioAssociacao ? cursorAnteriorAssociacao : null);
     }
 
-    internal async Task Executar(int inicio = 0, bool recuperarVisitorA1 = false)
+    internal async Task Executar(int inicio = 0, bool recuperarVisitorA1 = false, JArray cursorAnteriorAssociacao = null)
     {
         if (visita == 0)
             throw new InvalidOperationException("Uma descrição administrativa não pode executar o roteiro.");
@@ -310,7 +316,7 @@ internal sealed partial class RoteiroNpcCheckpoint
             {
                 indiceEmExecucao = indice;
                 PrepararEtapa?.Invoke(indice);
-                AtualizarCursor();
+                CapturarCursor(indice, indice == inicio ? cursorAnteriorAssociacao : null);
                 if (AntesDaEtapa != null)
                     await AntesDaEtapa(indice);
                 var etapa = etapas[indice];
@@ -780,7 +786,8 @@ internal sealed partial class CheckpointJogo
     internal void CapturarCaminhoAirport(string missaoAtiva) =>
         CapturarMarcoInterno("Airport", AirportAguardandoPortao, missaoAtiva);
 
-    internal void CapturarEtapaNpc(InteracaoNPC npc, int versao, JArray cursor, string linha, string ponto, int ordem, string npcExercicio)
+    internal void CapturarEtapaNpc(InteracaoNPC npc, int versao, JArray cursor, string linha, string ponto, int ordem,
+        string npcExercicio, JArray cursorAnteriorAssociacao = null)
     {
         if (!SessaoCenario.Atual.Permite(npc.Cenario, versao))
         {
@@ -789,12 +796,13 @@ internal sealed partial class CheckpointJogo
             return;
         }
         CapturarMarcoInterno(npc.Cenario, RoteiroNpcCheckpoint.Passo, npcRoteiro: npc.CheckpointNpcKey,
-            cursor: cursor, linha: linha, ponto: ponto, ordem: ordem, npcExercicio: npcExercicio);
+            cursor: cursor, linha: linha, ponto: ponto, ordem: ordem, npcExercicio: npcExercicio,
+            cursorAnteriorAssociacao: cursorAnteriorAssociacao);
     }
 
     private void CapturarMarcoInterno(string cenario, string passo, string missaoAtiva = null,
         string npcRoteiro = null, JArray cursor = null, string linha = null, string ponto = null, int ordem = 0,
-        string npcExercicio = null)
+        string npcExercicio = null, JArray cursorAnteriorAssociacao = null)
     {
         var contexto = SessaoCenario.Atual;
         void Descarte(string motivo)
@@ -910,7 +918,9 @@ internal sealed partial class CheckpointJogo
                 bool mesmoCursor = (string)visitaAnterior?["visit_id"] == VisitaId
                     && (string)visitaAnterior?["npc_key"] == npcRoteiro
                     && visitaAnterior?["safe_steps"] is JArray etapasAnteriores
-                    && etapasAnteriores.Take(2).Values<string>().SequenceEqual(cursor.Take(2).Values<string>());
+                    && (etapasAnteriores.Take(2).Values<string>().SequenceEqual(cursor.Take(2).Values<string>())
+                        || (cursorAnteriorAssociacao != null && JToken.DeepEquals(etapasAnteriores, cursorAnteriorAssociacao)
+                            && (string)etapasAnteriores[1] == (string)cursor[1]));
                 if (mesmoCursor && AssociacaoRespondidaNoMarco(visitaAnterior, npcExercicio, ponto, ordem))
                     inicios.Add(MarcoAssociacaoRespondida);
                 else
