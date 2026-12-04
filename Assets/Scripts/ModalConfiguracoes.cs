@@ -11,16 +11,18 @@ public class ModalConfiguracoes : MonoBehaviour
     public Button botaoLogout, botaoInstrucoes, botaoSave, botaoSairJogo;
     public Button botaoGerenciarExs, botaoFecharConfig;
 
+    [SerializeField] private GameObject modalCreditos;
+    [SerializeField] private Button botaoCreditos, botaoVoltarCreditos;
+    [SerializeField] private ScrollRect scrollCreditos;
     [SerializeField] private GameObject areaTurn;
+
+    internal GameObject PainelCreditos => modalCreditos;
+    private bool creditosPreparados;
+    private bool layoutAplicado, layoutVR, layoutAdmin;
     [SerializeField] private SnapTurnProvider snapTurn;
     [SerializeField] private ContinuousTurnProvider smoothTurn;
 
     private TMP_Text statusSave;
-    private readonly System.Collections.Generic.Dictionary<RectTransform, (Vector2 min, Vector2 max,
-        Vector2 tamanho, Vector2 posicao)> posicoesOriginais = new();
-    private bool layoutDesktop;
-    private GameObject rotuloTurn;
-    private bool rotuloTurnOriginal;
     private BotaoConfiguracoes abertura;
 
     private void Awake()
@@ -60,7 +62,72 @@ public class ModalConfiguracoes : MonoBehaviour
     {
         if (modalGerenciarExs == null)
             modalGerenciarExs = VinculosModaisTcc.Painel(gameObject, "ModalGerenciarExercicios");
+        InicializarCreditos();
         AtualizarBotoes();
+    }
+
+    internal void InicializarCreditos()
+    {
+        if (modalCreditos == null)
+            modalCreditos = VinculosModaisTcc.Painel(gameObject, "ModalCr\u00e9ditos");
+        if (modalCreditos == null)
+            modalCreditos = VinculosModaisTcc.Painel(gameObject, "ModalCreditos");
+        if (modalCreditos != null && modalCreditos != gameObject && !transform.IsChildOf(modalCreditos.transform))
+            modalCreditos.SetActive(false);
+        if (botaoCreditos == null)
+            botaoCreditos = ModalCreditosUI.EncontrarBotao(gameObject, "Cr\u00e9ditos");
+        ModalCreditosUI.Ligar(botaoCreditos, AbrirCreditos);
+    }
+
+    public void AbrirCreditos()
+    {
+        if (!isActiveAndEnabled || modalCreditos == null || modalCreditos == gameObject
+            || transform.IsChildOf(modalCreditos.transform) || modalCreditos.transform is not RectTransform painel)
+        {
+            Debug.LogWarning("Configura\u00e7\u00f5es: vincule o ModalCr\u00e9ditos.", this);
+            return;
+        }
+        if (!creditosPreparados)
+        {
+            if (scrollCreditos == null)
+                scrollCreditos = modalCreditos.GetComponentInChildren<ScrollRect>(true);
+            var modelo = botaoCreditos != null ? botaoCreditos.GetComponentInChildren<TMP_Text>(true) : null;
+            if (scrollCreditos == null || !scrollCreditos.transform.IsChildOf(painel) || modelo == null)
+            {
+                Debug.LogWarning("Cr\u00e9ditos: vincule a ScrollView do painel e um bot\u00e3o com r\u00f3tulo TextMeshPro.", this);
+                return;
+            }
+            if (botaoVoltarCreditos == null)
+                botaoVoltarCreditos = ModalCreditosUI.EncontrarBotao(modalCreditos, "Voltar");
+            if (botaoVoltarCreditos == null)
+                botaoVoltarCreditos = ModalCreditosUI.CriarBotao(painel, modelo, "Voltar");
+            if (!botaoVoltarCreditos.transform.IsChildOf(painel)
+                || !ModalCreditosUI.Ligar(botaoVoltarCreditos, VoltarDosCreditos))
+                return;
+            if (painel.IsChildOf(transform))
+                painel.SetParent(transform.parent, true);
+            ModalCreditosUI.Preparar(scrollCreditos, painel, botaoVoltarCreditos, modelo);
+            creditosPreparados = true;
+        }
+
+        gameObject.SetActive(false);
+        modalCreditos.SetActive(true);
+        ModalCreditosUI.IrAoInicio(scrollCreditos);
+        abertura?.AtualizarNavegacao();
+    }
+
+    public void VoltarDosCreditos()
+    {
+        if (modalCreditos == null || !modalCreditos.activeInHierarchy) return;
+        modalCreditos.SetActive(false);
+        gameObject.SetActive(true);
+        abertura?.AtualizarNavegacao();
+    }
+
+    private void OnDestroy()
+    {
+        if (botaoCreditos != null) botaoCreditos.onClick.RemoveListener(AbrirCreditos);
+        if (botaoVoltarCreditos != null) botaoVoltarCreditos.onClick.RemoveListener(VoltarDosCreditos);
     }
 
     internal void VincularAbertura(BotaoConfiguracoes origem) => abertura = origem;
@@ -124,15 +191,7 @@ public class ModalConfiguracoes : MonoBehaviour
         }
 
         bool vr = XRSettings.isDeviceActive;
-        AplicarLayoutDesktop(!vr);
-        if (statusSave != null && botaoSave != null && botaoSave.transform is RectTransform salvar)
-        {
-            var status = statusSave.rectTransform;
-            status.anchorMin = salvar.anchorMin;
-            status.anchorMax = salvar.anchorMax;
-            status.sizeDelta = new Vector2(Mathf.Max(278f, salvar.rect.width), 30f);
-            status.anchoredPosition = salvar.anchoredPosition + Vector2.down * (salvar.rect.height / 2f + 17f);
-        }
+        AplicarLayout(vr, botaoGerenciarExs != null && botaoGerenciarExs.gameObject.activeSelf);
         if (areaTurn != null && areaTurn.activeSelf != vr)
             areaTurn.SetActive(vr);
 
@@ -144,47 +203,76 @@ public class ModalConfiguracoes : MonoBehaviour
             AtualizarBotaoTurn(botaoSmooth, vr && (smooth || botaoSnap == null), disponivel);
     }
 
-    private void AplicarLayoutDesktop(bool desktop)
+    private void AplicarLayout(bool vr, bool admin)
     {
-        if (layoutDesktop == desktop) return;
-        layoutDesktop = desktop;
-        if (!desktop)
+        if (layoutAplicado && layoutVR == vr && layoutAdmin == admin) return;
+        var grupo = GetComponent<LayoutGroup>();
+        if (grupo != null) grupo.enabled = false;
+        layoutAplicado = true;
+        layoutVR = vr;
+        layoutAdmin = admin;
+
+        var rotuloTurn = transform.Find("TurnType");
+        if (rotuloTurn != null) rotuloTurn.gameObject.SetActive(vr);
+        var botoes = new System.Collections.Generic.List<Button>();
+        if (botaoInstrucoes != null) botoes.Add(botaoInstrucoes);
+        if (admin && botaoGerenciarExs != null) botoes.Add(botaoGerenciarExs);
+        if (botaoCreditos != null) botoes.Add(botaoCreditos);
+
+        float topo = vr ? .65f : .84f;
+        if (vr)
         {
-            foreach (var item in posicoesOriginais)
+            if (rotuloTurn is RectTransform rotulo && rotulo.parent == transform)
+                ModalCreditosUI.Posicionar(rotulo, .18f, .82f, .85f, .94f);
+            if (areaTurn != null && areaTurn.transform is RectTransform area && area.parent == transform)
+                ModalCreditosUI.Posicionar(area, .18f, .82f, .70f, .84f);
+            Posicionar(botaoSnap, .18f, .82f, .70f, .83f);
+            Posicionar(botaoSmooth, .18f, .82f, .70f, .83f);
+            if (areaTurn != null)
             {
-                if (item.Key == null) continue;
-                item.Key.anchorMin = item.Value.min;
-                item.Key.anchorMax = item.Value.max;
-                item.Key.sizeDelta = item.Value.tamanho;
-                item.Key.anchoredPosition = item.Value.posicao;
+                PosicionarTurn(botaoSnap);
+                PosicionarTurn(botaoSmooth);
             }
-            posicoesOriginais.Clear();
-            if (rotuloTurn != null) rotuloTurn.SetActive(rotuloTurnOriginal);
-            return;
         }
-
-        rotuloTurn = transform.Find("TurnType")?.gameObject;
-        if (rotuloTurn != null)
+        if (botaoSave != null) botoes.Add(botaoSave);
+        float pitch = Mathf.Min(.125f, (topo - .29f) / Mathf.Max(1, botoes.Count));
+        foreach (var botao in botoes)
         {
-            rotuloTurnOriginal = rotuloTurn.activeSelf;
-            rotuloTurn.SetActive(false);
+            Posicionar(botao, .18f, .82f, topo - pitch * .84f, topo);
+            topo -= pitch;
         }
-
-        Posicionar(botaoFecharConfig, new Vector2(195f, -42f), 44f);
-        Posicionar(botaoInstrucoes, new Vector2(0f, -105f), 320f);
-        Posicionar(botaoGerenciarExs, new Vector2(0f, -164f), 320f);
-        Posicionar(botaoSave, new Vector2(0f, -247f), 320f);
-        Posicionar(botaoLogout, new Vector2(-84f, -380f), 152f);
-        Posicionar(botaoSairJogo, new Vector2(84f, -380f), 152f);
+        if (statusSave != null)
+            ModalCreditosUI.Posicionar(statusSave.rectTransform, .08f, .92f, .155f, .265f);
+        Posicionar(botaoLogout, .18f, .485f, .035f, .145f);
+        Posicionar(botaoSairJogo, .515f, .82f, .035f, .145f);
+        Posicionar(botaoFecharConfig, .86f, .96f, .865f, .97f, false);
     }
 
-    private void Posicionar(Button botao, Vector2 posicao, float largura)
+    private void PosicionarTurn(Button botao)
+    {
+        if (botao != null && botao.transform is RectTransform rect && rect.parent == areaTurn.transform)
+            ModalCreditosUI.Posicionar(rect, 0f, 1f, 0f, 1f);
+    }
+
+    private void Posicionar(Button botao, float esquerda, float direita, float baixo, float alto, bool padronizar = true)
     {
         if (botao == null || botao.transform is not RectTransform rect || rect.parent != transform) return;
-        posicoesOriginais.Add(rect, (rect.anchorMin, rect.anchorMax, rect.sizeDelta, rect.anchoredPosition));
-        rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 1f);
-        rect.sizeDelta = new Vector2(largura, 44f);
-        rect.anchoredPosition = posicao;
+        ModalCreditosUI.Posicionar(rect, esquerda, direita, baixo, alto);
+        if (!padronizar) return;
+        if (botaoInstrucoes != null && botao != botaoInstrucoes)
+        {
+            botao.colors = botaoInstrucoes.colors;
+            if (botao.targetGraphic != null && botaoInstrucoes.targetGraphic != null)
+                botao.targetGraphic.color = botaoInstrucoes.targetGraphic.color;
+        }
+        var texto = botao.GetComponentInChildren<TMP_Text>(true);
+        if (texto != null)
+        {
+            texto.alignment = TextAlignmentOptions.Center;
+            texto.enableAutoSizing = true;
+            texto.fontSizeMin = Mathf.Min(texto.fontSize, 12f);
+            texto.fontSizeMax = Mathf.Max(texto.fontSizeMin, texto.fontSize);
+        }
     }
 
     private static void AtualizarBotaoTurn(Button botao, bool visivel, bool habilitado)

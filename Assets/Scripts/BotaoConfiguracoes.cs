@@ -73,6 +73,8 @@ public class BotaoConfiguracoes : MonoBehaviour
     {
         if (botaoConfiguracoes != null)
             botaoConfiguracoes.onClick.AddListener(AbrirConfiguracoes);
+        if (modalConfiguracoes != null && modalConfiguracoes.TryGetComponent<ModalConfiguracoes>(out var modal))
+            modal.InicializarCreditos();
     }
 
     internal void AtualizarVisibilidade(bool interfaceDisponivel)
@@ -91,6 +93,13 @@ public class BotaoConfiguracoes : MonoBehaviour
             }
             catch (Exception erro) { CancelarAbertura(erro); }
         }
+    }
+
+    internal void AtualizarNavegacao()
+    {
+        if (!aberto) return;
+        try { AtualizarPrimeiroPlano(); }
+        catch (Exception erro) { CancelarAbertura(erro); }
     }
 
     private void AtualizarPrimeiroPlano()
@@ -117,6 +126,7 @@ public class BotaoConfiguracoes : MonoBehaviour
 
         ElevarPainel(modalConfiguracoes, 100);
         ElevarPainel(controladorModal.modalInstrucoes, 110);
+        ElevarPainel(controladorModal.PainelCreditos, 110);
         var painelAdmin = controladorModal.modalGerenciarExs;
         if (painelAdmin != null && painelAdmin.activeInHierarchy &&
             painelAdmin.TryGetComponent<ModalGerenciarExercicios>(out var admin) && admin != null)
@@ -309,6 +319,8 @@ public class BotaoConfiguracoes : MonoBehaviour
         aberto = false;
         if (donoDaPausa == this) donoDaPausa = null;
         RestaurarPrimeiroPlano();
+        var creditos = controladorModal != null ? controladorModal.PainelCreditos : null;
+        if (creditos != null) creditos.SetActive(false);
         if (modalConfiguracoes != null) modalConfiguracoes.SetActive(false);
         if (!restaurarContexto)
             return;
