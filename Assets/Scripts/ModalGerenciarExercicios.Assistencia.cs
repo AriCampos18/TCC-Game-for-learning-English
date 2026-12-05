@@ -30,8 +30,25 @@ public sealed partial class ModalGerenciarExercicios
     };
 
     private static string[] PassosParaIA(IEnumerable<Linha> linhas) => linhas.Where(r => !r.Excluida)
-        .Select(r => LimitarIA($"{r.Etapa.Npc ?? "Marco"}: {r.Exercicio?.enunciado ?? r.FalaAtual ?? r.Etapa.Chave}", 400))
+        .Select(r => r.Exercicio == null
+            ? LimitarIA($"{(r.Etapa.Tipo == TipoEtapaRoteiro.Fala ? "NPC" : "Milestone")} ({r.Etapa.Npc}): {r.FalaAtual ?? r.Etapa.Chave}", 400)
+            : DescreverExercicioParaIA(r.Exercicio))
         .ToArray();
+
+    private static string DescreverExercicioParaIA(ExercicioBase exercicio)
+    {
+        var resposta = exercicio switch
+        {
+            ExercicioAlternativas a => a.alternativas?.ElementAtOrDefault(a.alternativaCorreta),
+            ExercicioSpeaking s when !s.modoLivre => s.opcoesFala?.ElementAtOrDefault(s.respostaCorreta),
+            ExercicioBlocos b => b.respostaCorreta,
+            ExercicioCompletarFrase l => l.respostasCorretas?.Count > 0
+                ? string.Join(" / ", l.respostasCorretas) : l.respostaCorreta,
+            _ => exercicio.respostasEsperadas?.FirstOrDefault()
+        };
+        return LimitarIA("Learner exercise: " + LimitarIA(exercicio.enunciado, 245)
+            + (string.IsNullOrWhiteSpace(resposta) ? "" : " | Expected learner answer: " + LimitarIA(resposta, 105)), 400);
+    }
 
     private static Button BotaoAssistencia(Button modelo, string nome, string texto)
     {
@@ -69,8 +86,7 @@ public sealed partial class ModalGerenciarExercicios
     {
         bool RecorteSelecionado() => filtro == (6, "A1") && seletorCenario.value == 6 && seletorNivel.value == 1;
         if (analiseAtual != null || consulta != null || !MesmaConta || submodal != null || aviso != null
-            || roteiro == null || movendo != null || !RecorteSelecionado()
-            || !revisoesRascunho.TryGetValue(filtro, out var revisao) || revisao.Base != 47)
+            || roteiro == null || movendo != null || !RecorteSelecionado())
             return;
 
         var linhas = roteiro;
@@ -85,6 +101,14 @@ public sealed partial class ModalGerenciarExercicios
             && roteiro == linhas && RecorteSelecionado() && !pedido.IsCancellationRequested;
         try
         {
+            await salvamentoRascunhos;
+            if (!Vigente()) return;
+            if (!revisoesRascunho.TryGetValue(filtro, out var revisao) || revisao.Base != 47)
+            {
+                status.text = "Prévia indisponível.";
+                Avisar("Revise o rascunho", "A linha de base do rascunho não está disponível.");
+                return;
+            }
             var gerente = ExerciseManager.Instance ?? throw new InvalidOperationException();
             var dados = new JObject { ["base_version_id"] = revisao.Base, ["revision"] = revisao.Revision, ["steps"] = etapas };
             var resposta = await gerente.RequisitarRascunho(6, "A1", HttpMethod.Post, dados, pedido.Token, validar: true);
@@ -126,12 +150,6 @@ public sealed partial class ModalGerenciarExercicios
             return;
         var selecao = filtro;
         var administrador = conta;
-        if (!revisoesRascunho.TryGetValue(selecao, out var revisao))
-        {
-            Avisar("An?lise indispon?vel", "Este recorte precisa de uma linha de base carregada.");
-            return;
-        }
-
         var linhas = roteiro;
         var etapas = SerializarRascunho(linhas);
         using var pedido = new CancellationTokenSource();
@@ -143,25 +161,38 @@ public sealed partial class ModalGerenciarExercicios
         status.text = "Analisando o recorte selecionado...";
         try
         {
-            var dados = new JObject { ["base_version_id"] = revisao.Base, ["steps"] = etapas };
+            await salvamentoRascunhos;
+            if (!Vigente()) return;
+            if (!revisoesRascunho.TryGetValue(selecao, out var revisao))
+            {
+                status.text = "Análise indisponível.";
+                Avisar("Análise indisponível", "Este recorte precisa de uma linha de base carregada.");
+                return;
+            }
+            var dados = new JObject { ["base_version_id"] = revisao.Base, ["revision"] = revisao.Revision, ["steps"] = etapas };
             var gerente = ExerciseManager.Instance ?? throw new InvalidOperationException();
             var resposta = await gerente.RequisitarAssistenciaPedagogica(
                 $"api/admin/scripts/{selecao.cenario}/{Uri.EscapeDataString(selecao.nivel)}/draft/analyze", dados, token);
+#if UNITY_EDITOR
+            Debug.Log($"[Rascunho/Revisão] analisar cenário={selecao.cenario} nível={selecao.nivel}, "
+                + $"enviada={revisao.Revision}, erro={resposta?["error"]?["code"]}.", this);
+#endif
             if (!Vigente()) return;
             if (!JToken.DeepEquals(etapas, SerializarRascunho(linhas)))
             {
-                status.text = "O rascunho mudou. Solicite uma nova analise.";
+                status.text = "O rascunho mudou. Solicite uma nova análise.";
                 return;
             }
             if (resposta?["data"]?["findings"] is not JArray observacoes)
             {
-                status.text = "An?lise indispon?vel.";
-                Avisar("An?lise indispon?vel", TextoSeguroIA((string)resposta?["error"]?["message"]
+                status.text = "Análise indisponível.";
+                Avisar("Análise indisponível", TextoSeguroIA((string)resposta?["error"]?["message"]
                     ?? "Tente novamente."));
                 return;
             }
 
-            status.text = $"Analise: {observacoes.Count} recomendacoes.";
+            status.text = observacoes.Count == 0 ? "Análise concluída. Nenhuma inconsistência identificada."
+                : $"Análise: {observacoes.Count} recomendações.";
             void Mostrar(int i)
             {
                 if (!Vigente() || !JToken.DeepEquals(etapas, SerializarRascunho(linhas))) return;
@@ -171,18 +202,21 @@ public sealed partial class ModalGerenciarExercicios
                 int posicao = visiveis.FindIndex(r => (r.IdBase ?? r.Chave) == id);
                 var linha = posicao < 0 ? null : visiveis[posicao];
                 string etapa = LimitarIA(linha?.Exercicio?.enunciado ?? linha?.FalaAtual ?? id, 100);
-                string gravidade = (string)item["severity"] switch { "high" => "alta", "medium" => "media", _ => "baixa" };
-                Avisar($"Recomenda??o {i+1}/{observacoes.Count} ({gravidade})",
-                    TextoSeguroIA($"Etapa {posicao+1} - {linha?.Etapa.Npc}: {etapa}\n\n{item["description"]}\n\nSugestao: {item["recommendation"]}"),
+                string gravidade = (string)item["severity"] switch { "high" => "alta", "medium" => "média", _ => "baixa" };
+                string local = (int?)item["removed_position"] is int removida
+                    ? $"Etapa removida (posição anterior {removida})"
+                    : $"Etapa {posicao + 1} · {linha?.Etapa.Npc}: {etapa}";
+                Avisar($"Recomendação {i+1}/{observacoes.Count} ({gravidade})",
+                    TextoSeguroIA($"{local}\n\n{item["description"]}\n\nSugestão: {item["recommendation"]}"),
                     i + 1 < observacoes.Count ? () => Mostrar(i+1) : null);
             }
             if (observacoes.Count > 0) Mostrar(0);
-            else Avisar("An?lise pedag?gica", "Nenhuma inconsist?ncia foi apontada para as altera??es deste recorte.");
+            else Avisar("Análise pedagógica", "Análise concluída. Nenhuma inconsistência identificada.");
         }
         catch (Exception e) when (e is HttpRequestException or InvalidOperationException
             or Newtonsoft.Json.JsonException or OperationCanceledException)
         {
-            if (Vigente()) status.text = "N?o foi poss?vel analisar o rascunho. Tente novamente.";
+            if (Vigente()) status.text = "Não foi possível analisar o rascunho. Tente novamente.";
         }
         finally
         {

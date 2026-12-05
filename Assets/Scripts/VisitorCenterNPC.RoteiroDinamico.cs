@@ -1,4 +1,4 @@
-﻿#if UNITY_EDITOR
+#if UNITY_EDITOR
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -36,7 +36,7 @@ public partial class VisitorCenterNPC
         catch (Exception erro)
         {
             if (this != null && SessaoCenario.Atual.Corresponde(visita))
-                CheckpointJogo.DiagnosticarFalha("Visitor Center A1 dynamic pilot", erro, this);
+                CheckpointJogo.DiagnosticarFalha("Visitor Center dynamic pilot", erro, this);
         }
     }
 
@@ -46,8 +46,8 @@ public partial class VisitorCenterNPC
         string backend, SessionManager sessao, Guid visita, long versao, string digest,
         CancellationToken cancelamento = default)
     {
-        if (!SessaoCenario.Atual.Permite(Cenario, SessaoCenario.Atual.Versao) || SessaoCenario.Atual.Nivel != "A1")
-            throw new InvalidOperationException("Inicialize o Visitor Center A1 no fixture antes de abrir o checkpoint.");
+        if (!SessaoCenario.Atual.Permite(Cenario, SessaoCenario.Atual.Versao))
+            throw new InvalidOperationException("Inicialize o Visitor Center no fixture antes de abrir o checkpoint.");
         var checkpoint = await CheckpointDinamicoEditor.Abrir(backend, sessao, visita, versao, digest, cancelamento);
         return await ExecutarDinamicoEmTeste(null, cancelamento, checkpoint);
     }
@@ -75,13 +75,17 @@ public partial class VisitorCenterNPC
     {
         var sessao = SessaoCenario.Atual;
         int visita = sessao.Versao;
-        if (CheckpointJogo.Instance != null || !sessao.Permite(Cenario, visita) || sessao.Nivel != "A1"
+        if (CheckpointJogo.Instance != null || !sessao.Permite(Cenario, visita)
             || sessao.Roteiro != null || roteiroDinamicoEmTeste || ultimaVisitaDinamicaEmTeste == visita)
-            throw new InvalidOperationException("O roteiro dinamico exige uma nova visita isolada do Visitor Center A1.");
+            throw new InvalidOperationException("O roteiro dinamico exige uma nova visita isolada do Visitor Center.");
 
+        string nivel = sessao.Nivel;
         if (checkpoint != null && checkpoint.Estado == null)
-            await checkpoint.Registrar(new JObject { ["kind"] = "start" }, cancelamento,
-                aguardarServidor: !checkpoint.TemManifesto);
+        {
+            var inicio = new JObject { ["kind"] = "start" };
+            if (nivel != "A1") inicio["greeting"] = cumprimento;
+            await checkpoint.Registrar(inicio, cancelamento, aguardarServidor: !checkpoint.TemManifesto);
+        }
         var recuperado = checkpoint?.Estado;
         var snapshot = recuperado?["snapshot"] as JObject;
         string cursor = (string)snapshot?["cursor"];
@@ -94,21 +98,24 @@ public partial class VisitorCenterNPC
         var missoes = MissionManager.Instance;
         var revisao = RevisaoManager.Instance;
         var final = GerenciadorProgressao.Instance != null ? GerenciadorProgressao.Instance.modalFinalManager : null;
-        if (recuperado != null && cursor == null)
+        if (recuperado != null && (cursor == null || CheckpointDinamicoEditor.RevisaoProntaParaFinalizar(snapshot)))
         {
             if (final == null) throw new InvalidOperationException("Modal final indisponivel.");
             checkpoint.Ativar();
-            ultimaVisitaDinamicaEmTeste = visita;
             await checkpoint.ContinuarTrilha(cancelamento);
+            ultimaVisitaDinamicaEmTeste = visita;
             return avaliacao;
         }
-        string chegada = MissoesVisitorCenter.ChaveChegada("A1");
+        string chegada = MissoesVisitorCenter.ChaveChegada(nivel);
+        string primeiraMissao = MissoesVisitorCenter.Criar(nivel).Definicoes[0].mission_key;
+        var eventos = MissoesVisitorCenter.EventosDoRoteiro(nivel).ToArray();
+        string saudacao = (string)snapshot?["greeting"] ?? cumprimento;
         if (missoes == null || !missoes.UsaCatalogoVisitorCenter
-            || (!missoes.MissaoAtiva("visitor_center_a1_conversa") && !missoes.MissaoConcluida("visitor_center_a1_conversa"))
+            || (!missoes.MissaoAtiva(primeiraMissao) && !missoes.MissaoConcluida(primeiraMissao))
             || revisao == null || final == null || pontoChegadaCityPark == null || marcadorCityPark == null
             || movimentoPlayer == null || modalExercicio == null || modalLegenda == null
             || backendManager == null || audioSource == null)
-            throw new InvalidOperationException("A cena de teste precisa de uma visita A1 inicializada e dos apresentadores reais.");
+            throw new InvalidOperationException("A cena de teste precisa de uma visita inicializada e dos apresentadores reais.");
 
         void ValidarTeste()
         {
@@ -123,7 +130,7 @@ public partial class VisitorCenterNPC
             if (this == null || cancelamento.IsCancellationRequested || CheckpointJogo.Instance != null
                 || !sessao.Permite(Cenario, visita)) return;
             ProgressoNivelManager.Instance?.AtualizarVisual(checkpoint?.Aproveitamento(avaliacao)
-                ?? avaliacao.Aproveitamento("A1", false, 0f));
+                ?? avaliacao.Aproveitamento(nivel, false, 0f));
         }
 
         async Task Aguardar(Func<bool> condicao)
@@ -142,7 +149,7 @@ public partial class VisitorCenterNPC
             {
                 ValidarTeste();
                 Emitir("conversa_encerrada", NpcKey);
-                if (!missoes.MissaoConcluida("visitor_center_a1_atracoes") || !missoes.MissaoAtiva(chegada))
+                if (!missoes.MissaoAtiva(chegada) && !missoes.MissaoConcluida(chegada))
                     throw new InvalidOperationException("As dependencias da missao do parque nao foram satisfeitas.");
                 if (checkpoint == null) conversaConcluida = true;
                 return Task.CompletedTask;
@@ -180,6 +187,14 @@ public partial class VisitorCenterNPC
             }
         };
 
+        foreach (var evento in eventos)
+            acoes.Add(evento.Id, () =>
+            {
+                ValidarTeste();
+                Emitir(evento.Tipo, evento.Alvo);
+                return Task.CompletedTask;
+            });
+
         ValidarTeste();
         using var vidaRoteiro = checkpoint == null ? null :
             CancellationTokenSource.CreateLinkedTokenSource(cancelamento, checkpoint.Token);
@@ -194,11 +209,11 @@ public partial class VisitorCenterNPC
             chegouAoParqueEmTeste = parqueConcluidoEmTeste = false;
             try
             {
-                nivelAtual = "A1";
+                nivelAtual = nivel;
                 AoIniciarInteracao();
-                if (!missoes.MissaoConcluida("visitor_center_a1_conversa")
-                    || (!missoes.MissaoAtiva("visitor_center_a1_atracoes") && !missoes.MissaoConcluida("visitor_center_a1_atracoes")))
-                    throw new InvalidOperationException("O atendimento nao iniciou suas missoes.");
+                foreach (var evento in eventos)
+                    if ((bool?)marcos?[evento.Id] == true)
+                        await acoes[evento.Id]();
                 bool emTrajeto = (bool?)marcos?["park_released"] == true;
                 if (conversaConcluida) await acoes["action.conversation.finished"]();
                 if (emTrajeto && (bool?)marcos?["park_completed"] != true)
@@ -221,7 +236,7 @@ public partial class VisitorCenterNPC
                 revisao.IniciarCenario(Cenario);
                 Barra();
 
-                await roteiro.ExecutarEmTeste((_, texto) => { ValidarTeste(); return ApresentarTexto(texto); },
+                await roteiro.ExecutarEmTeste((_, texto) => { ValidarTeste(); return ApresentarTexto(texto.Replace("{{greeting}}", saudacao ?? "")); },
                     async (id, tipo, modelo) =>
                     {
                         ValidarTeste();
@@ -236,6 +251,11 @@ public partial class VisitorCenterNPC
                         if (!registrado) throw new InvalidOperationException("O exercicio terminou sem resultado: " + id);
                     }, acoes, cancelamento, cursor, checkpoint == null ? null : async id =>
                     {
+                        if (id == "visitor.review")
+                        {
+                            await checkpoint.ContinuarTrilha(cancelamento);
+                            return;
+                        }
                         if ((string)checkpoint.Estado?["snapshot"]?["cursor"] == id)
                             await checkpoint.Registrar(new JObject { ["kind"] = "advance", ["step_id"] = id }, cancelamento);
                         if (id == "action.conversation.finished") conversaConcluida = true;
@@ -247,7 +267,6 @@ public partial class VisitorCenterNPC
                         if (id is "visitor.park.release" or "visitor.park.arrive" or "visitor.park.dwell"
                             or "visitor.arrival_association")
                             await checkpoint.SalvarManual(cancelamento, reprocessarPendente: false);
-                        if (id == "visitor.review") await checkpoint.ContinuarTrilha(cancelamento);
                     });
             }
             finally
@@ -315,11 +334,17 @@ internal sealed class CheckpointDinamicoEditor
         if (anteriores == null && (progressoInicial?["completed_visit_ids"] as JArray)?.Count == 1
             && progressoInicial["cycle_totals"] is JObject totais)
             soma = GerenciadorProgressao.Fracao((int)totais["correct"], (int)totais["graded"]);
-        return avaliacao.Aproveitamento("A1", (bool?)progressoInicial?["extra_pending"] == true, soma);
+        bool extra = (bool?)progressoInicial?["extra_pending"] == true
+            || (bool?)progressoInicial?["free_mode_unlocked"] == true;
+        return avaliacao.Aproveitamento((string)manifesto?["level"] ?? "A1", extra, soma);
     }
 
     internal async Task ContinuarTrilha(CancellationToken ct)
     {
+        var snapshot = Estado?["snapshot"] as JObject;
+        if (RevisaoProntaParaFinalizar(snapshot))
+            await Registrar(new JObject { ["kind"] = "advance", ["step_id"] = "visitor.review" }, ct);
+        Debug.Log("[Piloto Visitor Center] Sincronizando a conclusão da revisão.");
         await Sincronizar(ct);
         var autenticacao = AuthenticationUIController.Instance;
         if (autenticacao == null)
@@ -331,6 +356,7 @@ internal sealed class CheckpointDinamicoEditor
             ["save_id"] = Guid.NewGuid().ToString(), ["writer_id"] = escritor,
             ["writer_epoch"] = local.Geracao, ["checkpoint_binding"] = local.Vinculo
         }, ct);
+        Debug.Log("[Piloto Visitor Center] Resultado confirmado. Abrindo a progressão.");
         var resultado = await CheckpointJogo.Conectar(autenticacao);
         if (resultado != CheckpointJogo.ResultadoConexao.Sucesso)
             throw new IOException("Resultado salvo. Entre novamente para continuar a trilha.");
@@ -340,6 +366,17 @@ internal sealed class CheckpointDinamicoEditor
         else
             ModoJogoManager.Instance?.DefinirModoUI(true);
         vida.Cancel();
+    }
+
+    internal static bool RevisaoProntaParaFinalizar(JObject snapshot)
+    {
+        return (string)snapshot?["cursor"] == "visitor.review"
+            && snapshot["results"] is JObject resultados && resultados.Count == (int?)snapshot["planned"]
+            && snapshot["review"] is JArray fila && snapshot["review_done"] is JArray concluida
+            && JToken.DeepEquals(fila, concluida)
+            && snapshot["missions"] is JObject missoes
+            && new[] { "conversation", "park_released", "park_arrived", "park_completed" }
+                .All(marco => (bool?)missoes[marco] == true);
     }
 
     internal void Ativar()
@@ -419,7 +456,18 @@ internal sealed class CheckpointDinamicoEditor
             }
             tentativaRemotaEmAberto = evento;
         }
-        var confirmado = await Registrar(evento, ct, correto: localmente, aguardarServidor: !localmente.HasValue);
+        var tempoSpeaking = resposta is JObject gravacao && gravacao["wav_base64"] != null
+            ? System.Diagnostics.Stopwatch.StartNew() : null;
+        JObject confirmado;
+        try
+        {
+            confirmado = await Registrar(evento, ct, correto: localmente, aguardarServidor: !localmente.HasValue);
+        }
+        finally
+        {
+            if (tempoSpeaking != null)
+                Debug.Log($"[Piloto Speaking] fase={fase}; etapa={step}; fila, envio e recibo_ms={tempoSpeaking.ElapsedMilliseconds}.");
+        }
         if (localmente.HasValue) return localmente.Value;
         var confirmada = ObterTentativaConfirmada(confirmado, (string)evento["attempt_id"]);
         if (confirmada == null)
@@ -594,6 +642,10 @@ internal sealed class CheckpointDinamicoEditor
             bool avancar = false;
             switch ((string)evento["kind"])
             {
+                case "start":
+                    if ((string)evento["greeting"] is string saudacao)
+                        snapshot["greeting"] = saudacao;
+                    break;
                 case "advance":
                     avancar = true;
                     string marco = id switch
@@ -601,6 +653,8 @@ internal sealed class CheckpointDinamicoEditor
                         "action.conversation.finished" => "conversation", "visitor.park.release" => "park_released",
                         "visitor.park.arrive" => "park_arrived", "visitor.park.dwell" => "park_completed", _ => null
                     };
+                    if (marco == null && MissoesVisitorCenter.EventosDoRoteiro((string)manifesto["level"]).Any(e => e.Id == id))
+                        marco = id;
                     if (marco != null) snapshot["missions"][marco] = true;
                     break;
                 case "skip":
@@ -646,8 +700,9 @@ internal sealed class CheckpointDinamicoEditor
                         if (!terminouCorreto)
                         {
                             ((JArray)snapshot["review"]).Add(id);
-                            snapshot["review_context"][id] = (string)etapas.Take(indice).Reverse()
+                            string fala = (string)etapas.Take(indice).Reverse()
                                 .FirstOrDefault(e => (string)e["kind"] == "line")?["text"];
+                            snapshot["review_context"][id] = fala?.Replace("{{greeting}}", (string)snapshot["greeting"] ?? "");
                         }
                         avancar = true;
                     }

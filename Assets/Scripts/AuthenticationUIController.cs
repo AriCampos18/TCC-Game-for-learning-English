@@ -488,7 +488,7 @@ public sealed class AuthenticationUIController : MonoBehaviour
 
     internal async Task<bool> TentarSelecionarPilotoVisitorCenter()
     {
-        if (!ativarPilotoVisitorCenterA1 || DadosJogador.nivelUsuario != "A1"
+        if (!ativarPilotoVisitorCenterA1
             || CheckpointJogo.Instance == null) return false;
         var (aberto, _) = await PrepararPilotoVisitorCenter(escolha: true);
         return aberto;
@@ -511,6 +511,7 @@ public sealed class AuthenticationUIController : MonoBehaviour
         var npc = FindAnyObjectByType<VisitorCenterNPC>(FindObjectsInactive.Include);
         if (selecao == null || final == null || npc == null)
             throw new InvalidOperationException("O piloto requer a cena demo_city_night.");
+        RoteiroDinamico.ParaTesteVisitorA1((Newtonsoft.Json.Linq.JObject)dados["manifest"], (string)dados["digest"]);
         anterior?.Descartar();
         CheckpointDinamicoEditor checkpoint;
         try
@@ -524,9 +525,10 @@ public sealed class AuthenticationUIController : MonoBehaviour
             if (anterior != null) await CheckpointJogo.Conectar(this);
             throw;
         }
-        Debug.Log($"[Piloto Visitor Center A1] script_version_id={(long)dados["version"]}; retomada={checkpoint.Estado != null}.", this);
-        DadosJogador.nivelUsuario = "A1";
-        int visita = SessaoCenario.Atual.Preparar(cenario, "A1");
+        string nivel = (string)dados["manifest"]["level"];
+        Debug.Log($"[Piloto Visitor Center {nivel}] script_version_id={(long)dados["version"]}; retomada={checkpoint.Estado != null}.", this);
+        DadosJogador.nivelUsuario = nivel;
+        int visita = SessaoCenario.Atual.Preparar(cenario, nivel);
         if (visita == 0) throw new InvalidOperationException("Ja existe uma visita ativa.");
         await selecao.PrepararEntradaCheckpoint(cenario, visita, prazo.Token,
             dados["manifest"]?["missions"] as Newtonsoft.Json.Linq.JArray);

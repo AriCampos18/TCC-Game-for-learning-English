@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -12,7 +13,7 @@ public class BlocosUI : MonoBehaviour
     private int tentativasRestantes = 3;
     private string feedbackAtualString = "";
 
-    public void InicializarExercicio(ExercicioBlocos exercicio)
+    public void InicializarExercicio(ExercicioBlocos exercicio, bool embaralhar = false)
     {
         if (exercicio != null)
         {
@@ -22,11 +23,27 @@ public class BlocosUI : MonoBehaviour
 
             AtualizarFeedback(string.Empty, CoresFeedbackExercicio.Neutro);
 
-            string[] palavrasEmbaralhadas = exercicio.blocosPalavras.ToArray();
-            gerador.CriarBlocosDasPalavras(palavrasEmbaralhadas);
+            gerador.CriarBlocosDasPalavras(PrepararPalavras(exercicio, embaralhar));
 
             LiberarBlocos();
         }
+    }
+
+    internal static string[] PrepararPalavras(ExercicioBlocos exercicio, bool embaralhar)
+    {
+        var palavras = exercicio.blocosPalavras.ToArray();
+        if (!embaralhar) return palavras;
+        for (int i = palavras.Length - 1; i > 0; i--)
+        {
+            int outro = Random.Range(0, i + 1);
+            (palavras[i], palavras[outro]) = (palavras[outro], palavras[i]);
+        }
+        if (palavras.Length > 1 && palavras.SequenceEqual(exercicio.blocosPalavras))
+        {
+            int outro = System.Array.FindIndex(palavras, palavra => palavra != palavras[0]);
+            if (outro > 0) (palavras[0], palavras[outro]) = (palavras[outro], palavras[0]);
+        }
+        return palavras;
     }
 
     public string ObterTextoFeedback()

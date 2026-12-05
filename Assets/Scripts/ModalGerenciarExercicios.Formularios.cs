@@ -184,9 +184,9 @@ public sealed partial class ModalGerenciarExercicios
                 {
                     var objeto = Instantiate(linhaPar, lista.transform, false);
                     temporarios.Add(objeto);
-                    DimensionarFaixa(objeto.transform, 40f);
+                    DimensionarFaixa(objeto.transform, 48f);
                     if (objeto.TryGetComponent<HorizontalLayoutGroup>(out var colunas))
-                        AjustarLinhaHorizontal(colunas);
+                        AjustarLinhaHorizontal(colunas, 40f);
                     objeto.SetActive(true);
                     var inputPt = Filho<TMP_InputField>(objeto, "PalavraPortugues");
                     var inputEn = Filho<TMP_InputField>(objeto, "PalavraIngles");
@@ -213,11 +213,13 @@ public sealed partial class ModalGerenciarExercicios
         if (completo && tipo is 1 or 3 or 4 or 5)
             ConfigurarDistratores(painel, salvar, row, ancora, tipo, enunciado, frase, respostas, opcoesExtras,
                 opcoes, indiceCorreta, temporarios, remo);
-        var altura = tipo switch { 0 or 2 => 300f, 1 or 3 => 470f, 6 => 560f, _ => 620f };
-        OrganizarFormulario(painel, tipo == 6 ? 690f : 650f, altura,
-            voltar, opcoesExtras, tipo == 6 ? enunciado : null);
         if (completo && tipo is 1 or 3 && tituloOpcoes != null)
             OrganizarGabarito(tituloOpcoes, opcoes, indiceCorreta);
+        bool espacoso = tipo is not (0 or 2);
+        var altura = tipo switch { 0 or 2 => 300f, 1 or 3 => 525f, 6 => 615f, _ => 685f };
+        var largura = tipo switch { 0 or 2 => 650f, 6 => 750f, _ => 710f };
+        OrganizarFormulario(painel, largura, altura,
+            voltar, opcoesExtras, tipo == 6 ? enunciado : null, espacoso: espacoso);
 
         LigarTemporario(voltar, () =>
         {

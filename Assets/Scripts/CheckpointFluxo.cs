@@ -1231,7 +1231,8 @@ internal sealed partial class CheckpointJogo
             ?? FindAnyObjectByType<ModalBoasVindasGerenciador>(FindObjectsInactive.Include);
         boasVindas?.OcultarParaCheckpoint();
         FindAnyObjectByType<FirstPlayerController>()?.DesativarControle();
-        if (visita != null)
+        bool resultadoDinamico = EhResultadoDinamico(fase, visita);
+        if (visita != null && !resultadoDinamico)
             selecao.PosicionarEntradaCheckpoint(cenarioSalvo);
 
         int versao = 0;
@@ -1429,12 +1430,14 @@ internal sealed partial class CheckpointJogo
             if (!final.MostrarInicioCenario(cenarioSalvo))
                 throw new InvalidDataException("A introdução do cenário não está ativa na hierarquia.");
         }
-        else if (fase == "scenario_result" && (gerenciador.ModoLivre || gerenciador.DeveExibirDecisaoDiretamente))
+        else if (fase == "scenario_result"
+            && (resultadoDinamico || gerenciador.ModoLivre || gerenciador.DeveExibirDecisaoDiretamente))
         {
             // O checkpoint antigo ainda não tem decisão. Finaliza após liberar a gravação.
             continuarMarco = () =>
             {
-                if (contexto.Corresponde(versao) && (gerenciador.ModoLivre || gerenciador.DeveExibirDecisaoDiretamente))
+                if (contexto.Corresponde(versao)
+                    && (resultadoDinamico || gerenciador.ModoLivre || gerenciador.DeveExibirDecisaoDiretamente))
                 {
                     ModoJogoManager.Instance?.DefinirModoUI(true);
                     if (final.modalBarraProgressao != null)
@@ -1450,6 +1453,9 @@ internal sealed partial class CheckpointJogo
             final.RetomarResultadoCheckpoint(versao, fase, decisao);
         }
     }
+
+    internal static bool EhResultadoDinamico(string fase, JObject visita) =>
+        fase == "scenario_result" && (int?)visita?["script_format"] == 2;
 
     private static void RegistrarPoseAposFluxo(ModalSelecaoCenario selecao, string anterior, string etapa, Action<string> log)
     {

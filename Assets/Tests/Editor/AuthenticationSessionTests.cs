@@ -1149,6 +1149,7 @@ public sealed class AuthenticationManagerTests
         public async Task RefreshReconfirmsIdentityFromCurrentUserEndpoint()
         {
             int requestIndex = 0;
+            var renovacaoRemota = new TaskCompletionSource<HttpResponseMessage>();
             var handler = new StubHttpMessageHandler((request, cancellationToken) =>
             {
                 requestIndex++;
@@ -1159,7 +1160,7 @@ public sealed class AuthenticationManagerTests
 
                 if (request.RequestUri.AbsolutePath == "/api/auth/refresh")
                 {
-                    return Task.FromResult(JsonResponse(HttpStatusCode.OK, TokenResponse("access-2", "refresh-2", 900, 99)));
+                    return renovacaoRemota.Task;
                 }
 
                 Assert.That(request.RequestUri.AbsolutePath, Is.EqualTo("/api/users/me"));
@@ -1170,8 +1171,17 @@ public sealed class AuthenticationManagerTests
             {
                 var session = new SessionManager(authentication, new MemoryRefreshTokenStore());
                 await session.LoginAsync("test-user", "test-password", false);
-                AuthenticationResult<bool> refreshResult = await session.RefreshAsync();
+                var propriedadeRenovacao = typeof(SessionManager).GetProperty("RenovacaoEmAndamento",
+                    BindingFlags.Instance | BindingFlags.NonPublic);
+                var pendente = session.RefreshAsync();
+                bool renovando = (bool)propriedadeRenovacao.GetValue(session);
+                bool autenticadoDuranteRenovacao = session.IsAuthenticated;
+                renovacaoRemota.SetResult(JsonResponse(HttpStatusCode.OK, TokenResponse("access-2", "refresh-2", 900, 99)));
+                AuthenticationResult<bool> refreshResult = await pendente;
 
+                Assert.That(renovando, Is.True);
+                Assert.That(autenticadoDuranteRenovacao, Is.False);
+                Assert.That(propriedadeRenovacao.GetValue(session), Is.False);
                 Assert.That(refreshResult.IsSuccess, Is.True);
                 Assert.That(session.AuthenticatedUserId, Is.EqualTo(73));
                 Assert.That(session.AccessToken, Is.EqualTo("access-2"));

@@ -1,12 +1,12 @@
-using System.Linq;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
 public sealed partial class ModalGerenciarExercicios
 {
-    private const string RolagemFormulario = "RolagemFormularioAdministrativo";
     private const string RolagemPares = "RolagemParesAdministrativa";
+    private const string RolagemReferencias = "RolagemReferenciasAdministrativa";
+    private const string RolagemMensagem = "RolagemMensagemAdministrativa";
     private GameObject painelAvisoAdministrativo;
 
     private static void CentralizarPainel(RectTransform painel, float largura, float altura)
@@ -45,17 +45,21 @@ public sealed partial class ModalGerenciarExercicios
         var area = CriarArea(nome, pai);
         var scroll = area.gameObject.AddComponent<ScrollRect>();
         var viewport = CriarArea("Viewport", area);
+        viewport.anchorMin = Vector2.zero;
         viewport.anchorMax = Vector2.one;
         viewport.offsetMin = Vector2.zero;
         viewport.offsetMax = new Vector2(-14f, 0f);
         viewport.gameObject.AddComponent<Image>().color = Color.clear;
         viewport.gameObject.AddComponent<RectMask2D>();
-        if (conteudo == null) conteudo = CriarArea("Conteúdo", viewport);
+        bool conteudoNovo = conteudo == null;
+        if (conteudoNovo) conteudo = CriarArea("Conteúdo", viewport);
         conteudo.SetParent(viewport, false);
         conteudo.anchorMin = new Vector2(0f, 1f);
-        conteudo.anchorMax = conteudo.pivot = new Vector2(1f, 1f);
+        conteudo.anchorMax = new Vector2(1f, 1f);
+        conteudo.pivot = new Vector2(0.5f, 1f);
         conteudo.anchoredPosition = conteudo.sizeDelta = Vector2.zero;
-        Pilha(conteudo, new RectOffset(0, 0, 0, 4));
+        if (conteudoNovo || nome == RolagemPares)
+            Pilha(conteudo, new RectOffset(0, 0, 0, 4));
         if (!conteudo.TryGetComponent<ContentSizeFitter>(out var ajuste))
             ajuste = conteudo.gameObject.AddComponent<ContentSizeFitter>();
         ajuste.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
@@ -94,7 +98,7 @@ public sealed partial class ModalGerenciarExercicios
         texto.margin = new Vector4(5f, 0f, 5f, 0f);
     }
 
-    private static void AjustarLinhaHorizontal(HorizontalLayoutGroup grupo)
+    private static void AjustarLinhaHorizontal(HorizontalLayoutGroup grupo, float alturaCampo = 32f)
     {
         grupo.padding = new RectOffset();
         grupo.childAlignment = TextAnchor.MiddleCenter;
@@ -109,16 +113,18 @@ public sealed partial class ModalGerenciarExercicios
             elemento.minWidth = controlePequeno ? 30f : 0f;
             elemento.preferredWidth = controlePequeno ? 36f : 0f;
             elemento.flexibleWidth = controlePequeno ? 0f : 1f;
-            elemento.minHeight = elemento.preferredHeight = 32f;
+            elemento.minHeight = 32f;
+            elemento.preferredHeight = filho.TryGetComponent<TMP_InputField>(out _) ? alturaCampo : 32f;
             if (filho.TryGetComponent<Button>(out var botao)) AjustarRotuloBotao(botao);
         }
     }
 
-    private static void AjustarCampo(RectTransform rect)
+    private static void AjustarCampo(RectTransform rect, bool espacoso = false)
     {
         if (rect.TryGetComponent<TMP_InputField>(out var entrada))
         {
-            DimensionarFaixa(rect, entrada.lineType == TMP_InputField.LineType.SingleLine ? 36f : 64f);
+            bool longo = entrada.lineType != TMP_InputField.LineType.SingleLine;
+            AlturaFlexivel(rect, longo ? 34f : 28f, longo ? (espacoso ? 64f : 50f) : (espacoso ? 42f : 32f));
             return;
         }
         if (rect.TryGetComponent<TMP_Dropdown>(out _))
@@ -137,13 +143,14 @@ public sealed partial class ModalGerenciarExercicios
         }
         if (rect.TryGetComponent<Button>(out var botao))
         {
-            DimensionarFaixa(rect, 34f);
+            AlturaFlexivel(rect, 28f, 34f);
             AjustarRotuloBotao(botao);
             return;
         }
         if (rect.TryGetComponent<HorizontalLayoutGroup>(out var linha))
         {
-            if (rect.name.StartsWith("Opcao", System.StringComparison.Ordinal))
+            bool opcao = rect.name.StartsWith("Opcao", System.StringComparison.Ordinal);
+            if (opcao)
             {
                 var selecao = Filho<Toggle>(rect.gameObject, "Toggle");
                 if (selecao != null) selecao.transform.SetAsLastSibling();
@@ -156,29 +163,41 @@ public sealed partial class ModalGerenciarExercicios
                     foreach (RectTransform filho in coluna) AjustarCampo(filho);
                 }
             }
-            AjustarLinhaHorizontal(linha);
-            DimensionarFaixa(rect, rect.name == "Dropdwons" ? 70f : 38f);
+            AjustarLinhaHorizontal(linha, espacoso && opcao ? 42f : 32f);
+            AlturaFlexivel(rect, rect.name == "Dropdwons" ? 56f : 32f,
+                rect.name == "Dropdwons" ? 66f : espacoso && opcao ? 48f : 38f);
             if (rect.name == "Dropdwons")
-                foreach (RectTransform coluna in rect) DimensionarFaixa(coluna, 70f);
+                foreach (RectTransform coluna in rect) AlturaFlexivel(coluna, 56f, 66f);
             if (rect.name == "ColunasPares")
                 linha.padding.right = 58;
             return;
         }
         if (rect.name == "Fundo")
         {
-            Pilha(rect, new RectOffset(10, 10, 8, 8));
+            Pilha(rect, new RectOffset(10, 10, 14, 8));
             foreach (RectTransform filho in rect) AjustarCampo(filho);
         }
         else if (rect.TryGetComponent<ToggleGroup>(out _))
             ElementoLayout(rect).ignoreLayout = true;
     }
 
+    private static void AlturaFlexivel(Component componente, float minima, float preferida)
+    {
+        var elemento = ElementoLayout(componente);
+        elemento.minHeight = minima;
+        elemento.preferredHeight = preferida;
+        elemento.flexibleHeight = 0f;
+    }
+
     private void OrganizarFormulario(GameObject painel, float largura, float altura, Button voltar,
-        TMP_InputField extra = null, TMP_InputField enunciadoAssociacao = null, bool seletor = false)
+        TMP_InputField extra = null, TMP_InputField enunciadoAssociacao = null, bool seletor = false,
+        bool espacoso = false)
     {
         var raiz = (RectTransform)painel.transform;
+        raiz.localScale = Vector3.one;
         CentralizarPainel(raiz, largura, altura);
-        Pilha(raiz, new RectOffset(16, 16, 12, 12), 7f);
+        Pilha(raiz, new RectOffset(16, 16, 12, 12), seletor ? 8f : espacoso ? 6f : 4f);
+        ScrollRect referencias = null;
         var titulo = Filho<TMP_Text>(painel, "Titulo");
         if (titulo != null)
         {
@@ -193,32 +212,28 @@ public sealed partial class ModalGerenciarExercicios
         var rodape = seletor ? (RectTransform)voltar.transform : (RectTransform)voltar.transform.parent;
         rodape.SetAsLastSibling();
         if (!seletor) voltar.transform.SetAsFirstSibling();
-        AjustarCampo(rodape);
         if (enunciadoAssociacao != null)
         {
             var pares = Filho<VerticalLayoutGroup>(painel, "ListaPares");
-            if (pares == null) return;
-            var lista = CriarRolagem(raiz, RolagemPares, (RectTransform)pares.transform);
-            var colunas = Filho<HorizontalLayoutGroup>(painel, "ColunasPares");
-            enunciadoAssociacao.transform.SetSiblingIndex(2);
-            lista.transform.SetSiblingIndex(colunas != null ? colunas.transform.GetSiblingIndex() + 1 : 3);
-            DimensionarFaixa(lista, 48f, 1f);
-            foreach (RectTransform filho in raiz)
-                if (filho != lista.transform && (titulo == null || filho != titulo.rectTransform) && filho != rodape)
-                    AjustarCampo(filho);
-            lista.StopMovement();
-            lista.content.anchoredPosition = Vector2.zero;
-            return;
+            if (pares != null)
+            {
+                var lista = CriarRolagem(raiz, RolagemPares, (RectTransform)pares.transform);
+                var colunas = Filho<HorizontalLayoutGroup>(painel, "ColunasPares");
+                enunciadoAssociacao.transform.SetSiblingIndex(2);
+                lista.transform.SetSiblingIndex(colunas != null ? colunas.transform.GetSiblingIndex() + 1 : 3);
+                PrepararAreaRolavel(lista, 64f, 220f);
+            }
+        }
+        else if (raiz.Find(RolagemReferencias) != null || raiz.Find("Fundo") is RectTransform)
+        {
+            var fundo = raiz.Find("Fundo") as RectTransform;
+            int indice = fundo != null ? fundo.GetSiblingIndex() : 0;
+            referencias = CriarRolagem(raiz, RolagemReferencias, fundo);
+            if (fundo != null) referencias.transform.SetSiblingIndex(indice);
+            AjustarCampo(referencias.content);
+            PrepararAreaRolavel(referencias, 60f, 124f);
         }
 
-        var scroll = CriarRolagem(raiz, RolagemFormulario);
-        scroll.transform.SetSiblingIndex(1);
-        DimensionarFaixa(scroll, 0f, 1f);
-        foreach (var filho in raiz.Cast<RectTransform>().ToArray())
-        {
-            if (filho == scroll.transform || filho == rodape || (titulo != null && filho == titulo.rectTransform)) continue;
-            filho.SetParent(scroll.content, false);
-        }
         var gerar = Filho<Button>(painel, "GerarDistratores");
         if (gerar != null)
         {
@@ -232,12 +247,44 @@ public sealed partial class ModalGerenciarExercicios
                 }
                 extra.transform.SetAsLastSibling();
             }
-            gerar.transform.SetParent(scroll.content, false);
+            gerar.transform.SetParent(raiz, false);
             gerar.transform.SetAsLastSibling();
         }
-        foreach (RectTransform filho in scroll.content) AjustarCampo(filho);
+        rodape.SetAsLastSibling();
+        foreach (RectTransform filho in raiz)
+        {
+            if ((titulo == null || filho != titulo.rectTransform) && !filho.TryGetComponent<ScrollRect>(out _))
+                AjustarCampo(filho, espacoso);
+        }
+        AjustarAlturaAoConteudo(raiz, largura, altura);
+        if (referencias != null)
+        {
+            LayoutRebuilder.ForceRebuildLayoutImmediate(referencias.content);
+            referencias.StopMovement();
+            referencias.verticalNormalizedPosition = 1f;
+        }
+    }
+
+    private static void PrepararAreaRolavel(ScrollRect scroll, float minima, float preferida)
+    {
+        AlturaFlexivel(scroll, minima, preferida);
         scroll.StopMovement();
         scroll.content.anchoredPosition = Vector2.zero;
+    }
+
+    private static void AjustarAlturaAoConteudo(RectTransform raiz, float largura, float alturaMaxima)
+    {
+        LayoutRebuilder.ForceRebuildLayoutImmediate(raiz);
+        float altura = LayoutUtility.GetPreferredHeight(raiz);
+        CentralizarPainel(raiz, largura, Mathf.Min(altura, alturaMaxima));
+        float minima = LayoutUtility.GetMinHeight(raiz);
+        if (minima > raiz.rect.height && raiz.rect.height > 0f)
+        {
+            float escala = raiz.rect.height / minima;
+            raiz.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, minima);
+            raiz.localScale = Vector3.one * escala;
+        }
+        LayoutRebuilder.ForceRebuildLayoutImmediate(raiz);
     }
 
     private static void OrganizarGabarito(TMP_Text titulo, TMP_InputField[] opcoes, int indiceCorreta)
@@ -265,6 +312,7 @@ public sealed partial class ModalGerenciarExercicios
     private void OrganizarAviso(GameObject painel, Button confirmar, Button cancelar)
     {
         var raiz = (RectTransform)painel.transform;
+        raiz.localScale = Vector3.one;
         Pilha(raiz, new RectOffset(18, 18, 12, 12), 8f);
         var titulo = Filho<TMP_Text>(painel, "Titulo");
         titulo.alignment = TextAlignmentOptions.Center;
@@ -274,13 +322,9 @@ public sealed partial class ModalGerenciarExercicios
         titulo.textWrappingMode = TextWrappingModes.Normal;
         DimensionarFaixa(titulo, 32f);
         var mensagem = Filho<TMP_Text>(painel, "MsgErroAviso");
-        var scroll = CriarRolagem(raiz, RolagemFormulario);
-        mensagem.transform.SetParent(scroll.content, false);
         AjustarCampo(mensagem.rectTransform);
         mensagem.alignment = TextAlignmentOptions.Top;
         mensagem.margin = Vector4.zero;
-        scroll.transform.SetSiblingIndex(1);
-        DimensionarFaixa(scroll, 0f, 1f);
         var acoes = raiz.Find("Ações administrativas") as RectTransform;
         if (acoes == null) acoes = CriarArea("Ações administrativas", raiz);
         if (!acoes.TryGetComponent<HorizontalLayoutGroup>(out var linha))
@@ -290,10 +334,28 @@ public sealed partial class ModalGerenciarExercicios
         confirmar.transform.SetAsLastSibling();
         AjustarLinhaHorizontal(linha);
         DimensionarFaixa(acoes, 36f);
-        var largura = Mathf.Min(480f, ((RectTransform)raiz.parent).rect.width * 0.92f);
-        var texto = mensagem.GetPreferredValues(mensagem.text, Mathf.Max(1f, largura - 50f), 0f).y;
-        CentralizarPainel(raiz, largura, Mathf.Clamp(texto + 120f, 160f, 440f));
-        scroll.StopMovement();
-        scroll.content.anchoredPosition = Vector2.zero;
+        var pai = (RectTransform)raiz.parent;
+        float largura = Mathf.Min(480f, pai.rect.width * 0.92f);
+        float alturaMaxima = pai.rect.height * 0.92f;
+        float alturaTexto = mensagem.GetPreferredValues(mensagem.text, Mathf.Max(1f, largura - 36f), 0f).y;
+        const float alturaFixa = 108f; // Título, ações, margens e espaçamento.
+        var scroll = raiz.Find(RolagemMensagem)?.GetComponent<ScrollRect>();
+        if (alturaTexto + alturaFixa > alturaMaxima)
+        {
+            if (scroll == null) scroll = CriarRolagem(raiz, RolagemMensagem);
+            scroll.gameObject.SetActive(true);
+            mensagem.transform.SetParent(scroll.content, false);
+            scroll.transform.SetSiblingIndex(1);
+            PrepararAreaRolavel(scroll, 0f, Mathf.Max(0f, alturaMaxima - alturaFixa));
+        }
+        else
+        {
+            mensagem.transform.SetParent(raiz, false);
+            mensagem.transform.SetSiblingIndex(1);
+            if (scroll != null) scroll.gameObject.SetActive(false);
+        }
+        acoes.SetAsLastSibling();
+        CentralizarPainel(raiz, largura, alturaMaxima);
+        AjustarAlturaAoConteudo(raiz, largura, alturaMaxima);
     }
 }

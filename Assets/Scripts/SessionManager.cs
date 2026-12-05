@@ -63,6 +63,31 @@ public sealed class SessionManager
         get { return CurrentRole == AccountRole.Admin; }
     }
 
+    internal bool RenovacaoEmAndamento { get; private set; }
+    internal bool RenovacaoAdministrativaPendente => renovandoAdministrador || renovacaoAdministrativaSolicitada;
+    private bool renovandoAdministrador;
+    private bool renovacaoAdministrativaSolicitada;
+
+    internal void RenovarAcessoAdministrativoSeExpirado()
+    {
+        if (RenovacaoEmAndamento || renovacaoAdministrativaSolicitada || IsAuthenticated || !IsAdmin
+            || !AuthenticatedUserId.HasValue || string.IsNullOrWhiteSpace(refreshToken)) return;
+        _ = RenovarAcessoAdministrativoAsync();
+    }
+
+    private async Task RenovarAcessoAdministrativoAsync()
+    {
+        renovacaoAdministrativaSolicitada = true;
+        try { await RefreshAsync(); }
+        catch (Exception erro)
+        {
+#if UNITY_EDITOR
+            UnityEngine.Debug.LogWarning($"[Gerenciar roteiros/Sessão] Renovação interrompida: {erro.GetType().Name}.");
+#endif
+        }
+        finally { renovacaoAdministrativaSolicitada = false; }
+    }
+
     internal async Task<bool> ConfirmarAdminAtualAsync(CancellationToken token)
     {
         string acesso = AccessToken;
@@ -175,6 +200,13 @@ public sealed class SessionManager
         CancellationToken cancellationToken = default(CancellationToken))
     {
         await operationLock.WaitAsync(cancellationToken);
+        bool eraAdmin = IsAdmin;
+        RenovacaoEmAndamento = true;
+        renovandoAdministrador = eraAdmin;
+#if UNITY_EDITOR
+        if (eraAdmin)
+            UnityEngine.Debug.Log($"[Gerenciar roteiros/Sessão] Início da renovação: acesso expirado={AccessToken == null}.");
+#endif
         try
         {
             if (string.IsNullOrWhiteSpace(refreshToken))
@@ -189,13 +221,28 @@ public sealed class SessionManager
                 await RefreshSessionCoreAsync(refreshToken, rememberMe, cancellationToken);
             if (!refreshResult.IsSuccess)
             {
+#if UNITY_EDITOR
+                if (eraAdmin)
+                    UnityEngine.Debug.LogWarning($"[Gerenciar roteiros/Sessão] Renovação recusada: tipo={refreshResult.Error.Type}, HTTP={refreshResult.Error.StatusCode}.");
+#endif
                 return refreshResult;
             }
 
-            return await ConfirmCurrentUserAsync(cancellationToken);
+            var identidade = await ConfirmCurrentUserAsync(cancellationToken);
+#if UNITY_EDITOR
+            if (eraAdmin && !identidade.IsSuccess)
+                UnityEngine.Debug.LogWarning($"[Gerenciar roteiros/Sessão] Confirmação de identidade falhou: tipo={identidade.Error.Type}, HTTP={identidade.Error.StatusCode}.");
+#endif
+            return identidade;
         }
         finally
         {
+            RenovacaoEmAndamento = false;
+            renovandoAdministrador = false;
+#if UNITY_EDITOR
+            if (eraAdmin)
+                UnityEngine.Debug.Log($"[Gerenciar roteiros/Sessão] Renovação encerrada: acesso={IsAuthenticated}, administrador={IsAdmin}, identidade={AuthenticatedUserId.HasValue}.");
+#endif
             operationLock.Release();
         }
     }

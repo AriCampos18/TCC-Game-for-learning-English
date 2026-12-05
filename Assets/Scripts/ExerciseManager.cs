@@ -97,6 +97,7 @@ public sealed class ExerciseManager : MonoBehaviour
 
     [SerializeField] private AuthenticationUIController authenticationController;
     private HttpClient httpClient;
+    private static readonly HttpClient clienteAssistencia = new HttpClient { Timeout = TimeSpan.FromSeconds(55) };
     private readonly Dictionary<string, ExerciseLoadResult> cache =
         new Dictionary<string, ExerciseLoadResult>();
     private readonly Dictionary<string, Task<ExerciseLoadResult>> inFlight =
@@ -303,7 +304,13 @@ public sealed class ExerciseManager : MonoBehaviour
         if (!MesmaConta()) return null;
         if (exigirBaseAdministrativa && ((int)status < 200 || (int)status >= 300))
             throw new HttpRequestException($"Não foi possível obter a base administrativa (HTTP {(int)status}).");
-        return Newtonsoft.Json.Linq.JObject.Parse(json);
+        var resultado = Newtonsoft.Json.Linq.JObject.Parse(json);
+#if UNITY_EDITOR
+        Debug.Log($"[Rascunho/Revisão] {(validar ? "validar" : metodo.Method)} cenário={cenario} nível={nivel}, "
+            + $"HTTP={(int)status}, enviada={dados?["revision"]}, recebida={resultado["data"]?["revision"]}, "
+            + $"erro={resultado["error"]?["code"]}.");
+#endif
+        return resultado;
     }
 
     internal Task<Newtonsoft.Json.Linq.JObject> SugerirFalaAdministrativaAsync(object contexto, CancellationToken token) =>
@@ -322,7 +329,7 @@ public sealed class ExerciseManager : MonoBehaviour
         using var req = new HttpRequestMessage(HttpMethod.Post, url);
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", sessao.AccessToken);
         req.Content = new StringContent(JsonConvert.SerializeObject(contexto), System.Text.Encoding.UTF8, "application/json");
-        using var resposta = await httpClient.SendAsync(req, token);
+        using var resposta = await clienteAssistencia.SendAsync(req, token);
         string json = await resposta.Content.ReadAsStringAsync();
         token.ThrowIfCancellationRequested();
         return sessao.AuthenticatedUserId == conta && sessao.IsAuthenticated && sessao.IsAdmin

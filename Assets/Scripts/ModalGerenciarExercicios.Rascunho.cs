@@ -17,6 +17,7 @@ public sealed partial class ModalGerenciarExercicios
     private readonly Dictionary<(int, string), List<Linha>> rascunhos = new();
     private readonly Dictionary<(int, string), (long Base, long Revision)> revisoesRascunho = new();
     private readonly HashSet<(int, string)> localAlterado = new();
+    private Task salvamentoRascunhos = Task.CompletedTask;
     private List<Linha> roteiro;
     private (int cenario, string nivel) filtro;
     private GameObject submodal, aviso;
@@ -121,6 +122,8 @@ public sealed partial class ModalGerenciarExercicios
             foreach (Transform filho in rodape.transform)
             {
                 if (!filho.TryGetComponent<Button>(out var botao)) continue;
+                foreach (var grafico in botao.GetComponentsInChildren<Graphic>(true))
+                    grafico.raycastTarget = grafico == botao.targetGraphic;
                 var texto = botao.GetComponentInChildren<TMP_Text>(true);
                 var elemento = ElementoLayout(botao);
                 elemento.preferredWidth = Mathf.Max(100f, (texto != null ? texto.preferredWidth : 0f) + 24f);
@@ -226,12 +229,12 @@ public sealed partial class ModalGerenciarExercicios
 
     private void ExibirBaseVisitor(JObject remoto)
     {
-        filtro = (6, "A1");
+        filtro = (6, (string)remoto["manifest"]["level"]);
         long versao = (long)remoto["base_version_id"];
         if (localAlterado.Contains(filtro) && rascunhos.TryGetValue(filtro, out roteiro))
         {
             if (!revisoesRascunho.TryGetValue(filtro, out var original) || original.Base != versao)
-                throw new InvalidOperationException("A base mudou enquanto havia altera??es locais.");
+                throw new InvalidOperationException("A base mudou enquanto havia alterações locais.");
             Renderizar();
             return;
         }
@@ -277,7 +280,7 @@ public sealed partial class ModalGerenciarExercicios
                 + $"NomeNPC={nome?.text}; FalaNPC={fala.text}; profundidade={item.transform.localPosition.z}.", item);
         }
 #endif
-        Debug.Log($"[Roteiro administrativo] Visitor Center A1 base {versao}: "
+        Debug.Log($"[Roteiro administrativo] Visitor Center {filtro.Item2} base {versao}: "
             + $"manifesto {passos.Count(p => (string)p["kind"] == "line")} falas, "
             + $"{passos.Count(p => (string)p["kind"] == "exercise")} exercícios; "
             + $"interface {linhasExibidas.Count(o => Filho<TMP_Text>(o, "FalaNPC") != null)} falas, "
@@ -391,7 +394,7 @@ public sealed partial class ModalGerenciarExercicios
 
     private void ResumirRascunho()
     {
-        if (!MesmaConta || submodal != null || aviso != null) return;
+        if (!MesmaConta || submodal != null || aviso != null || consulta != null || analiseAtual != null) return;
         int novos = rascunhos.Values.Sum(l => l.Count(r => r.Original == null && r.Exercicio != null));
         int editados = rascunhos.Values.Sum(l => l.Count(r => r.Exercicio != null && r.Original != null && r.Mudou));
         int movidos = rascunhos.Values.Sum(l => l.Count(r => r.Destino != null));
@@ -399,7 +402,7 @@ public sealed partial class ModalGerenciarExercicios
         string resumoFalas = $"Falas: {falas.Count(r => r.FalaNova)} novas, {falas.Count(r => !r.Excluida && !r.FalaNova && r.Mudou)} editadas, "
             + $"{falas.Count(r => !r.Excluida && r.FalaMovida)} movidas e {falas.Count(r => r.Excluida)} excluídas.";
         Avisar("Resumo do rascunho", $"{novos} novos, {editados} editados e {movidos} movidos em {rascunhos.Count} filtros. "
-            + resumoFalas + " Salvar as altera??es do rascunho?", () => _ = SalvarRascunhos());
+            + resumoFalas + " Salvar as alterações do rascunho?", IniciarSalvamentoRascunhos);
     }
 
     internal static JObject ManifestoBase(int cenario, string nivel, LinhaDoTempoExercicios linha)
@@ -491,7 +494,7 @@ public sealed partial class ModalGerenciarExercicios
         if (falhas.Count > 0)
         {
             foreach (var falha in falhas) Debug.LogException(falha);
-            throw new InvalidOperationException($"Exportacao cancelada: {falhas.Count} de 40 recortes invalidos.");
+            throw new InvalidOperationException($"Exportação cancelada: {falhas.Count} de 40 recortes inválidos.");
         }
 
         string caminho = UnityEditor.EditorUtility.SaveFilePanel("Exportar linha de base", "", "scenario-script-baseline", "json");
@@ -588,6 +591,12 @@ public sealed partial class ModalGerenciarExercicios
         roteiro = linhas;
     }
 
+    private void IniciarSalvamentoRascunhos()
+    {
+        if (salvamentoRascunhos.IsCompleted)
+            salvamentoRascunhos = SalvarRascunhos();
+    }
+
     private async Task SalvarRascunhos()
     {
         if (!MesmaConta || botaoSalvar == null || !botaoSalvar.interactable) return;
@@ -595,22 +604,23 @@ public sealed partial class ModalGerenciarExercicios
         botaoSalvar.interactable = false;
         try
         {
+            var gerente = ExerciseManager.Instance ?? throw new InvalidOperationException("Catálogo administrativo indisponível.");
             foreach (var chave in localAlterado.ToArray())
             {
                 if (!revisoesRascunho.TryGetValue(chave, out var revisao))
                     throw new InvalidOperationException("Linha de base ausente ou diferente do roteiro local.");
                 var dados = new JObject { ["base_version_id"] = revisao.Base, ["revision"] = revisao.Revision,
                     ["steps"] = SerializarRascunho(rascunhos[chave]) };
-                var resposta = await ExerciseManager.Instance.RequisitarRascunho(chave.Item1, chave.Item2,
+                var resposta = await gerente.RequisitarRascunho(chave.Item1, chave.Item2,
                     HttpMethod.Put, dados, CancellationToken.None);
-                if (!MesmaConta || conta != administrador || !isActiveAndEnabled) return;
+                if (!MesmaConta || conta != administrador) return;
                 if (resposta?["data"]?["revision"] is not JValue rev)
                     throw new InvalidOperationException((string)resposta?["error"]?["message"] ?? "Falha ao salvar rascunho.");
                 revisoesRascunho[chave] = (revisao.Base, (long)rev);
                 if (JToken.DeepEquals(dados["steps"], SerializarRascunho(rascunhos[chave])))
                     localAlterado.Remove(chave);
             }
-            status.text = "Rascunhos salvos no servidor.";
+            if (isActiveAndEnabled && consulta == null) status.text = "Rascunhos salvos no servidor.";
         }
         catch (Exception e) when (e is HttpRequestException || e is InvalidOperationException
             || e is Newtonsoft.Json.JsonException || e is OperationCanceledException)

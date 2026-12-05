@@ -223,14 +223,14 @@ public sealed partial class ModalGerenciarExercicios
                     anchor = alvo.Chave, position = roteiro.Take(indice).Count(r => !r.Excluida) + 1,
                     before = antes.Select(r => new { npc = r.Etapa.Npc, text = LimitarIA(r.FalaAtual, 1200) }).ToArray(),
                     after = depois.Select(r => new { npc = r.Etapa.Npc, text = LimitarIA(r.FalaAtual, 1200) }).ToArray(),
-                    exercises = ContextoProximo(indice, r => r.Exercicio != null, r => r.Exercicio.enunciado),
+                    exercises = ContextoProximo(indice, r => r.Exercicio != null, r => DescreverExercicioParaIA(r.Exercicio)),
                     milestones = ContextoProximo(indice, r => r.Etapa.Tipo == TipoEtapaRoteiro.Marco,
                         r => r.Etapa.Texto ?? NomeMarco(r.Etapa.Chave)),
                     guidance = orientacaoOriginal ?? "",
                     rewrite = editada == null ? "" : textoOriginal,
                     social_only = editada != null && !editada.FalaNova,
-                    nearby = new { before = PassosParaIA(roteiro.Take(indice).TakeLast(5)),
-                        after = PassosParaIA(roteiro.Skip(indice + (editada == null ? 0 : 1)).Take(5)) }
+                    nearby = new { before = PassosParaIA(roteiro.Take(indice).Where(r => !r.Excluida).TakeLast(5)),
+                        after = PassosParaIA(roteiro.Skip(indice + (editada == null ? 0 : 1)).Where(r => !r.Excluida).Take(5)) }
                 };
                 var gerente = ExerciseManager.Instance ?? throw new InvalidOperationException();
                 var resposta = await gerente.SugerirFalaAdministrativaAsync(contexto, cancelamento);

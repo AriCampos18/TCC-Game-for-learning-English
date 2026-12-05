@@ -10,6 +10,61 @@ using NUnit.Framework;
 
 public sealed class RoteiroDinamicoTests
 {
+    [TestCase("scenario_result", 2, true)]
+    [TestCase("scenario_intro", 2, false)]
+    [TestCase("progression_result", 2, false)]
+    [TestCase("scenario_result", 1, false)]
+    public void SomenteResultadoDinamicoSegueDiretoParaProgressao(string fase, int formato, bool esperado)
+    {
+        var checkpoint = typeof(VisitorCenterNPC).Assembly.GetType("CheckpointJogo", throwOnError: true);
+        var metodo = checkpoint.GetMethod("EhResultadoDinamico", BindingFlags.Static | BindingFlags.NonPublic);
+        var visita = new JObject { ["script_format"] = formato };
+        Assert.That(metodo.Invoke(null, new object[] { fase, visita }), Is.EqualTo(esperado));
+    }
+
+    [Test]
+    public void OrdenacaoDinamicaEmbaralhaCopiaSemAlterarGabarito()
+    {
+        var exercicio = new ExercicioBlocos
+        {
+            blocosPalavras = new List<string> { "I", "want", "to", "walk", "to", "museum" },
+            respostaCorreta = "I want to walk"
+        };
+        var preparar = typeof(BlocosUI).GetMethod("PrepararPalavras", BindingFlags.Static | BindingFlags.NonPublic);
+        var original = exercicio.blocosPalavras.ToArray();
+        var sorteadas = (string[])preparar.Invoke(null, new object[] { exercicio, true });
+        Assert.That(sorteadas, Is.EquivalentTo(original));
+        Assert.That(sorteadas, Is.Not.EqualTo(original));
+        Assert.That(exercicio.blocosPalavras, Is.EqualTo(original));
+        Assert.That(exercicio.respostaCorreta, Is.EqualTo("I want to walk"));
+        Assert.That(preparar.Invoke(null, new object[] { exercicio, false }), Is.EqualTo(original));
+    }
+
+    [Test]
+    public void RetomadaSoFinalizaRevisaoComTodosOsResultadosEPendenciasResolvidas()
+    {
+        var tipo = typeof(VisitorCenterNPC).Assembly.GetType("CheckpointDinamicoEditor", throwOnError: true);
+        var pronto = tipo.GetMethod("RevisaoProntaParaFinalizar", BindingFlags.Static | BindingFlags.NonPublic);
+        var snapshot = JObject.Parse(@"{
+          ""cursor"": ""visitor.review"",
+          ""planned"": 1,
+          ""results"": { ""visitor.arrival_association"": ""failed"" },
+          ""review"": [""visitor.arrival_association""],
+          ""review_done"": [""visitor.arrival_association""],
+          ""missions"": { ""conversation"": true, ""park_released"": true, ""park_arrived"": true, ""park_completed"": true }
+        }");
+        bool Pronto() => (bool)pronto.Invoke(null, new object[] { snapshot });
+        Assert.That(Pronto(), Is.True);
+        snapshot["review_done"] = new JArray();
+        Assert.That(Pronto(), Is.False);
+        snapshot["review_done"] = snapshot["review"].DeepClone();
+        snapshot["missions"]["park_completed"] = false;
+        Assert.That(Pronto(), Is.False);
+        snapshot["missions"]["park_completed"] = true;
+        snapshot["cursor"] = JValue.CreateNull();
+        Assert.That(Pronto(), Is.False, "O avanço já persistido não deve ser repetido.");
+    }
+
     [Test]
     public void FilaDinamicaMantemOrdemERecuperaDoBackup()
     {

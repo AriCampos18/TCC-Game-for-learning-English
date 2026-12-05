@@ -171,9 +171,12 @@ public class ModalConfiguracoes : MonoBehaviour
         }
 #endif
         if (botaoGerenciarExs != null) {
+            var sessao = AuthenticationUIController.Instance?.Session;
+            sessao?.RenovarAcessoAdministrativoSeExpirado();
             bool admin = ModalGerenciarExercicios.TemAcesso;
-            if (botaoGerenciarExs.gameObject.activeSelf != admin)
-                botaoGerenciarExs.gameObject.SetActive(admin);
+            bool visivel = admin || sessao?.RenovacaoAdministrativaPendente == true;
+            if (botaoGerenciarExs.gameObject.activeSelf != visivel)
+                botaoGerenciarExs.gameObject.SetActive(visivel);
             botaoGerenciarExs.interactable = admin && modalGerenciarExs != null
                 && modalGerenciarExs.GetComponent<ModalGerenciarExercicios>() != null;
         }

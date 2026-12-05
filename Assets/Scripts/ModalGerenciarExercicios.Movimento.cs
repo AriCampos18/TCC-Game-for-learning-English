@@ -10,7 +10,43 @@ public sealed partial class ModalGerenciarExercicios
     private bool publicadoVerificado;
     private CancellationTokenSource validacaoMovimento;
     private string textoVoltarAnterior;
-    private bool cenarioHabilitado, nivelHabilitado, salvarHabilitado;
+    private int indiceRodapeAntesDoMovimento;
+    private bool cenarioHabilitado, nivelHabilitado, salvarHabilitado, voltarHabilitado;
+
+#if UNITY_EDITOR
+    private void DiagnosticarPonteiroDoCancelamento()
+    {
+        var mouse = UnityEngine.InputSystem.Mouse.current;
+        var eventos = UnityEngine.EventSystems.EventSystem.current;
+        if (movendo == null || mouse == null || !mouse.leftButton.wasPressedThisFrame
+            || eventos == null || botaoVoltar == null || UnityEngine.XR.XRSettings.isDeviceActive)
+            return;
+
+        var rect = (RectTransform)botaoVoltar.transform;
+        var canvas = rect.GetComponentInParent<Canvas>();
+        if (canvas == null) return;
+        var posicao = mouse.position.ReadValue();
+        var camera = canvas.rootCanvas.renderMode == RenderMode.ScreenSpaceOverlay
+            ? null : canvas.rootCanvas.worldCamera;
+        if (!RectTransformUtility.RectangleContainsScreenPoint(rect, posicao, camera)) return;
+
+        var dados = new UnityEngine.EventSystems.PointerEventData(eventos) { position = posicao };
+        var resultados = new System.Collections.Generic.List<UnityEngine.EventSystems.RaycastResult>();
+        eventos.RaycastAll(dados, resultados);
+        var alvo = resultados.Count > 0 ? resultados[0].gameObject : null;
+        if (alvo == null || !alvo.transform.IsChildOf(rect) || !botaoVoltar.IsInteractable())
+        {
+            var receptor = alvo != null
+                ? UnityEngine.EventSystems.ExecuteEvents.GetEventHandler<UnityEngine.EventSystems.IPointerClickHandler>(alvo)
+                : null;
+            string caminho = alvo == null ? "(nenhum)" : alvo.name;
+            for (var pai = alvo != null ? alvo.transform.parent : null; pai != null; pai = pai.parent)
+                caminho = pai.name + "/" + caminho;
+            Debug.LogWarning($"[Gerenciar roteiros] Cancelar: alvo={caminho}, receptor={receptor?.name ?? "(nenhum)"}, "
+                + $"interativo={botaoVoltar.IsInteractable()}.", botaoVoltar);
+        }
+    }
+#endif
 
     private async void Mover(Linha row)
     {
@@ -33,7 +69,11 @@ public sealed partial class ModalGerenciarExercicios
 
         if (seletorCenario.IsExpanded) seletorCenario.Hide();
         if (seletorNivel.IsExpanded) seletorNivel.Hide();
+        voltarHabilitado = botaoVoltar.interactable;
         botaoVoltar.interactable = true;
+        var rodape = botaoVoltar.transform.parent;
+        indiceRodapeAntesDoMovimento = rodape.GetSiblingIndex();
+        rodape.SetAsLastSibling();
         movendo = row;
         cenarioHabilitado = seletorCenario.interactable;
         nivelHabilitado = seletorNivel.interactable;
@@ -105,6 +145,8 @@ public sealed partial class ModalGerenciarExercicios
         validacaoMovimento = null;
         publicadoVerificado = false;
         movendo = null;
+        botaoVoltar.transform.parent.SetSiblingIndex(indiceRodapeAntesDoMovimento);
+        botaoVoltar.interactable = voltarHabilitado;
         var voltar = botaoVoltar.GetComponentInChildren<TMP_Text>(true);
         if (voltar != null) voltar.text = textoVoltarAnterior;
         seletorCenario.interactable = cenarioHabilitado;

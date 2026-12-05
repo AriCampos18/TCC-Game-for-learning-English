@@ -118,7 +118,7 @@ public class BotaoConfiguracoes : MonoBehaviour
             ordemAtual[canvas] = ordem + 2;
             foreach (var filho in canvas.GetComponentsInChildren<Canvas>(true))
                 if (filho != null && filho != canvas && filho.overrideSorting
-                    && (editor == null || !editor.EhListaTemporariaDeFiltro(filho)))
+                    && (editor == null || !editor.EhCanvasDeDropdownDeFiltro(filho)))
                     ordemAtual[filho] = ordem + 2;
             frente = canvas;
             painelSuperior = painel.transform;

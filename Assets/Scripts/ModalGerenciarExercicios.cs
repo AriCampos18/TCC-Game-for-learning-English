@@ -22,7 +22,8 @@ public sealed partial class ModalGerenciarExercicios : MonoBehaviour
     private int? conta;
 
     internal static bool TemAcesso => Acesso(AuthenticationUIController.Instance?.Session);
-    private static bool Acesso(SessionManager atual) => atual?.IsAuthenticated == true && atual.IsAdmin;
+    private static bool Acesso(SessionManager atual) => atual?.IsAuthenticated == true && atual.IsAdmin
+        && !atual.RenovacaoEmAndamento;
     private bool MesmaConta => Acesso(sessao) && AuthenticationUIController.Instance?.Session == sessao
         && conta == sessao.AuthenticatedUserId;
 
@@ -81,8 +82,22 @@ public sealed partial class ModalGerenciarExercicios : MonoBehaviour
 
     private void Update()
     {
+#if UNITY_EDITOR
+        DiagnosticarPonteiroDoCancelamento();
+#endif
+        var atual = AuthenticationUIController.Instance?.Session;
+        if (atual == sessao && atual != null)
+        {
+            atual.RenovarAcessoAdministrativoSeExpirado();
+            if (atual.RenovacaoEmAndamento || atual.RenovacaoAdministrativaPendente) return;
+        }
         if (!MesmaConta)
         {
+#if UNITY_EDITOR
+            Debug.Log($"[Gerenciar roteiros/Sessão] Fechamento: mesma sessão={atual == sessao}, "
+                + $"mesma conta={atual?.AuthenticatedUserId == conta}, acesso={atual?.IsAuthenticated}, "
+                + $"administrador={atual?.IsAdmin}, rascunhos pendentes={localAlterado.Count}.", this);
+#endif
             LimparRascunhosDaConta();
             SairDoEditor();
         }
@@ -105,7 +120,15 @@ public sealed partial class ModalGerenciarExercicios : MonoBehaviour
 
     private void Voltar()
     {
-        if (movendo != null) { EncerrarMovimento(true); return; }
+        if (sessao?.RenovacaoEmAndamento == true) return;
+        if (movendo != null)
+        {
+#if UNITY_EDITOR
+            Debug.Log("[Gerenciar roteiros] Cancelar recebeu o clique. Encerrando a movimentação.", botaoVoltar);
+#endif
+            EncerrarMovimento(true);
+            return;
+        }
         if (MesmaConta && RascunhoPendente)
         {
             Avisar("Rascunho não publicado", "As alterações ficam disponíveis ao reabrir o editor nesta cena. Elas serão perdidas ao recarregar a cena ou sair da conta.", SairDoEditor);
@@ -114,16 +137,15 @@ public sealed partial class ModalGerenciarExercicios : MonoBehaviour
         SairDoEditor();
     }
 
-    internal bool EhListaTemporariaDeFiltro(Canvas canvas)
+    internal bool EhCanvasDeDropdownDeFiltro(Canvas canvas)
     {
-        // O TMP cria a lista acima do seu bloqueador. Rebaixar apenas a lista
-        // deixa o bloqueador transparente receber o clique nas opções.
-        if (canvas.name != "Dropdown List") return false;
+        // O TMP configura a ordem no template uma única vez e a copia nas próximas aberturas.
         var pai = canvas.transform.parent;
         return PertenceAoFiltro(seletorCenario) || PertenceAoFiltro(seletorNivel);
 
         bool PertenceAoFiltro(TMP_Dropdown seletor) =>
-            seletor != null && seletor.template != null && pai == seletor.template.parent;
+            seletor != null && seletor.template != null && (canvas.transform == seletor.template
+                || (canvas.name == "Dropdown List" && pai == seletor.template.parent));
     }
 
     private void SairDoEditor()
@@ -178,8 +200,10 @@ public sealed partial class ModalGerenciarExercicios : MonoBehaviour
             // TMP pode disparar ambos os eventos ao atualizar a seleção no mesmo quadro.
             await Task.Yield();
             if (!Vigente()) return;
+            await salvamentoRascunhos;
+            if (!Vigente()) return;
             var gerente = ExerciseManager.Instance;
-            if ((cenario, nivel) == (6, "A1"))
+            if (cenario == 6)
             {
                 if (gerente == null)
                     throw new InvalidOperationException("Catálogo administrativo indisponível.");
@@ -187,14 +211,16 @@ public sealed partial class ModalGerenciarExercicios : MonoBehaviour
                 var respostaVisitor = await gerente.RequisitarRascunho(cenario, nivel, System.Net.Http.HttpMethod.Get,
                     null, token, exigirBaseAdministrativa: true);
                 if (!Vigente()) return;
-                if (respostaVisitor?["data"] is not Newtonsoft.Json.Linq.JObject dados
-                    || (string)dados["manifest"]?["authoring_format"] != "visitor_a1")
+                if (respostaVisitor?["data"] is Newtonsoft.Json.Linq.JObject dados
+                    && (string)dados["manifest"]?["authoring_format"] is ("visitor_a1" or "visitor_dynamic"))
+                {
+                    ExibirBaseVisitor(dados);
+                    if (!RascunhoPendente) status.text = $"Visitor Center {nivel} · base {dados["base_version_id"]}";
+                    VoltarAoInicioDoRoteiro();
+                    return;
+                }
+                if (nivel == "A1")
                     throw new InvalidOperationException("A base administrativa do Visitor Center A1 não foi retornada.");
-
-                ExibirBaseVisitor(dados);
-                if (!RascunhoPendente) status.text = $"Visitor Center A1 · base {dados["base_version_id"]}";
-                VoltarAoInicioDoRoteiro();
-                return;
             }
 
             if (!await sessao.ConfirmarAdminAtualAsync(token))

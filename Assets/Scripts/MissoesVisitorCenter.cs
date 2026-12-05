@@ -19,6 +19,19 @@ internal static class MissoesVisitorCenter
         return definicoes.Count == 0 ? null : new CatalogoMissoes(definicoes, nivel, Cenario, catalogoLocal: true);
     }
 
+    internal static IEnumerable<(string Id, string Tipo, string Alvo)> EventosDoRoteiro(string nivel)
+    {
+        foreach (var missao in Definicoes(nivel))
+        foreach (var evento in missao.conclusao.eventos)
+        {
+            if (evento.tipo == "exercicio_encerrado")
+                yield return ("action.exercise." + evento.alvo.Substring(NpcKey.Length + 1).Replace('/', '.') + ".event",
+                    evento.tipo, evento.alvo);
+            else if (evento.tipo == "marco_fluxo")
+                yield return ("action.line.first_visit.event", evento.tipo, evento.alvo);
+        }
+    }
+
     internal static bool ValidaEvento(CatalogoMissoes.Evento evento)
     {
         switch (evento.tipo)
