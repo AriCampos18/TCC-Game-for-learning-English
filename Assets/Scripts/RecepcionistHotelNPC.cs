@@ -2249,7 +2249,198 @@ else if (nivelAtual == "A2-B1")
         MissionManager.Instance?.RegistrarEventoHotel(MissoesHotel.InicioConversa, NpcKey);
     }
 
-    protected override Task IniciarInteracao() => ExecutarAtendimento(0);
+    protected override Task IniciarInteracao()
+    {
+#if UNITY_EDITOR
+        if (CheckpointDinamicoEditor.Ativo is { Hotel: true } piloto)
+            return ExecutarPilotoHotel(piloto, retomada: false);
+#endif
+        return ExecutarAtendimento(0);
+    }
+
+#if UNITY_EDITOR
+    internal async Task RetomarPilotoHotel()
+    {
+        if (CheckpointDinamicoEditor.Ativo is not { Hotel: true } piloto)
+            return;
+        int visita = SessaoCenario.Atual.Versao;
+        try
+        {
+            await ExecutarRoteiroRetomado(visita, () => ExecutarPilotoHotel(piloto, retomada: true),
+                atendimentoConcluido: () => (bool?)piloto.Estado?["snapshot"]?["missions"]?["hotel.conversation.finished"] == true);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception erro)
+        {
+            if (this != null && SessaoCenario.Atual.Corresponde(visita))
+                CheckpointJogo.DiagnosticarFalha("Hotel dynamic pilot", erro, this);
+        }
+    }
+
+    private async Task ExecutarPilotoHotel(CheckpointDinamicoEditor piloto, bool retomada)
+    {
+        using var vida = System.Threading.CancellationTokenSource.CreateLinkedTokenSource(piloto.Token, destroyCancellationToken);
+        var token = vida.Token;
+        int visita = SessaoCenario.Atual.Versao;
+        nivelAtual = SessaoCenario.Atual.Nivel;
+        var cartao = cartaoQuarto != null ? cartaoQuarto.GetComponent<CartaoQuartoHotel>() : null;
+        if (MissoesHotel.UsaCartao(nivelAtual) && cartao == null)
+            throw new InvalidOperationException("Cartão do Hotel indisponível.");
+        cartao?.Resetar();
+
+        void Validar()
+        {
+            token.ThrowIfCancellationRequested();
+            ValidarVisita(visita);
+        }
+        void Evento(string tipo, string alvo) => MissionManager.Instance?.RegistrarEventoHotel(tipo, alvo);
+        void AguardarCartao()
+        {
+            OcultarInterfaceDaConversa();
+            // Mantém o bloqueio das demais interações no raio, como no roteiro tradicional.
+            GameProgress.EstaEmDialogo = true;
+            LiberarControlePlayer();
+        }
+        void Recolhido()
+        {
+            Evento(MissoesHotel.Marco, MissoesHotel.CartaoRecolhido);
+            TravarControlePlayer();
+        }
+
+        try
+        {
+            Validar();
+            if (piloto.Estado == null)
+            {
+                AtualizarPeriodoDoDia();
+                await piloto.Registrar(new Newtonsoft.Json.Linq.JObject
+                {
+                    ["kind"] = "start", ["greeting"] = cumprimento, ["checkout_date"] = ObterDataCheckout()
+                }, token, aguardarServidor: !piloto.TemManifesto);
+            }
+            var estado = piloto.Estado;
+            var snapshot = (Newtonsoft.Json.Linq.JObject)estado["snapshot"];
+            string cursor = (string)snapshot["cursor"];
+            if (cursor == null || piloto.RevisaoDeCenarioPronta(snapshot))
+            {
+                await piloto.ContinuarTrilha(token);
+                return;
+            }
+
+            var roteiro = RoteiroDinamico.ValidarManifesto(piloto.Manifesto, (string)estado["script_digest"],
+                CheckpointDinamicoEditor.ContextoHotel(snapshot));
+            var avaliacao = AvaliacaoRoteiroDinamico.RestaurarEmTeste(roteiro, estado);
+            var revisao = RevisaoManager.Instance ?? throw new InvalidOperationException("Revisão indisponível.");
+            void Barra() => ProgressoNivelManager.Instance?.AtualizarVisual(piloto.Aproveitamento(avaliacao));
+
+            if (retomada)
+            {
+                AoIniciarInteracao();
+                FindAnyObjectByType<ModalSelecaoCenario>(FindObjectsInactive.Include)?.PosicionarJuntoAoNpcCheckpoint(this);
+                if (cursor != "hotel.card.collected" && cursor != "hotel.review")
+                {
+                    FocarFalaRetomada();
+                    await VirarParaPlayer();
+                }
+            }
+            Validar();
+            GameProgress.EstaEmDialogo = true;
+            TravarControlePlayer();
+            var marcos = snapshot["missions"];
+            if ((bool?)marcos?["hotel.conversation.finished"] == true)
+                Evento(MissoesHotel.FimConversa, NpcKey);
+            if ((bool?)marcos?["hotel.card.collected"] == true)
+                Recolhido();
+            var acoes = new Dictionary<string, Func<Task>>
+            {
+                ["hotel.conversation.finished"] = () =>
+                {
+                    Evento(MissoesHotel.FimConversa, NpcKey);
+                    return Task.CompletedTask;
+                },
+                // Grava a liberação antes de aceitar o clique físico. Assim a
+                // coleta já pode registrar seu recibo na mesma chamada do raio.
+                ["hotel.card.available"] = () => Task.CompletedTask,
+                ["hotel.card.collected"] = async () =>
+                {
+                    Task gravacao = null;
+                    if (!cartao.Disponibilizar(() => gravacao = piloto.Registrar(new Newtonsoft.Json.Linq.JObject
+                    {
+                        ["kind"] = "advance", ["step_id"] = "hotel.card.collected"
+                    }, token)))
+                        throw new InvalidOperationException("Não foi possível disponibilizar o cartão do quarto.");
+                    AguardarCartao();
+                    while (gravacao == null && cartao != null)
+                    {
+                        Validar();
+                        await Awaitable.NextFrameAsync(token);
+                    }
+                    Validar();
+                    if (gravacao == null)
+                        throw new InvalidOperationException("Cartão removido durante a coleta.");
+                    await gravacao;
+                    Recolhido();
+                },
+                ["hotel.review"] = () => revisao.ApresentarRevisaoDinamicaEmTeste(
+                    this, modalExercicio, modalLegenda, avaliacao, Barra, token, piloto)
+            };
+            if (nivelAtual == "B1")
+            {
+                foreach (var (ponto, ordem) in new[] { ("payment", 1), ("breakfast", 2), ("checkout", 3) })
+                {
+                    string alvo = MissoesHotel.AlvoExercicio(ponto, ordem);
+                    void Concluir() => Evento(MissoesHotel.ExercicioEncerrado, alvo);
+                    string id = $"action.exercise.{ponto}.{ordem}.event";
+                    acoes[id] = () =>
+                    {
+                        Concluir();
+                        return Task.CompletedTask;
+                    };
+                    if ((bool?)marcos?[id] == true) Concluir();
+                }
+            }
+
+            revisao.IniciarCenario(Cenario);
+            Barra();
+            await roteiro.ExecutarEmTeste((_, texto) => PlayAudioETexto(texto), async (id, tipo, modelo) =>
+            {
+                bool registrado = false;
+                await ApresentarExercicioHotel(tipo, modelo, correto =>
+                {
+                    registrado = avaliacao.RegistrarResultadoApresentado(id, correto, false, ultimaFraseDita);
+                    if (registrado) Barra();
+                }, token, painel => painel.ConfigurarCheckpointDinamico(piloto, id, "normal", token));
+                if (!registrado)
+                    throw new InvalidOperationException("Exercício terminou sem resultado: " + id);
+            }, acoes, token, cursor, async id =>
+            {
+                if (id == "hotel.review")
+                {
+                    await piloto.ContinuarTrilha(token);
+                    return;
+                }
+                if ((string)piloto.Estado?["snapshot"]?["cursor"] == id)
+                    await piloto.Registrar(new Newtonsoft.Json.Linq.JObject { ["kind"] = "advance", ["step_id"] = id }, token);
+            });
+        }
+        catch (Exception erro) when (!retomada && erro is not OperationCanceledException)
+        {
+            CheckpointJogo.DiagnosticarFalha("Hotel dynamic pilot", erro, this);
+            throw new OperationCanceledException("Atendimento interrompido.", erro);
+        }
+        finally
+        {
+            if (cartao != null) cartao.ResetarVisita(visita);
+            if (this != null && SessaoCenario.Atual.Permite(Cenario, visita) && CheckpointJogo.Instance == null)
+            {
+                OcultarInterfaceDaConversa();
+                modalExercicio?.Fechar();
+                GameProgress.EstaEmDialogo = false;
+                LiberarControlePlayer();
+            }
+        }
+    }
+#endif
 
     private async Task ExecutarAtendimento(int inicio, string saudacao = null)
     {
@@ -2641,9 +2832,12 @@ else if (nivelAtual == "A2-B1")
         };
     }
 
-    public async Task AbrirExercicio(TipoExercicio tipo, ExercicioBase ex)
+    public Task AbrirExercicio(TipoExercicio tipo, ExercicioBase ex) => ApresentarExercicioHotel(tipo, ex);
+
+    private async Task ApresentarExercicioHotel(TipoExercicio tipo, ExercicioBase ex,
+        Action<bool?> resultado = null, System.Threading.CancellationToken token = default,
+        Action<ModalExercicio> configurar = null)
     {
-        //Debug.Log("Abrindo exercício: " + tipo);
 
         ModalLegenda legenda = modalLegenda.GetComponent<ModalLegenda>();
 
@@ -2656,7 +2850,8 @@ else if (nivelAtual == "A2-B1")
 
         DefinirCursorDesktop(true);
 
-        modalExercicio.Abrir(tipo, ex, this);
+        modalExercicio.Abrir(tipo, ex, this, resultadoEmTeste: resultado);
+        configurar?.Invoke(modalExercicio);
 
         if (legenda != null) 
         {
@@ -2665,6 +2860,9 @@ else if (nivelAtual == "A2-B1")
 
         while (!modalExercicio.exercicioFinalizado)
         {
+            token.ThrowIfCancellationRequested();
+            if (resultado != null && (modalExercicio.panel == null || !modalExercicio.panel.activeInHierarchy))
+                throw new OperationCanceledException("Exercício do Hotel fechado antes do resultado.");
             await Task.Yield();
         }
 

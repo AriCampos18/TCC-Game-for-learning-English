@@ -203,7 +203,7 @@ public sealed partial class ModalGerenciarExercicios : MonoBehaviour
             await salvamentoRascunhos;
             if (!Vigente()) return;
             var gerente = ExerciseManager.Instance;
-            if (cenario == 6)
+            if (cenario is 3 or 4 or 6)
             {
                 if (gerente == null)
                     throw new InvalidOperationException("Catálogo administrativo indisponível.");
@@ -212,14 +212,14 @@ public sealed partial class ModalGerenciarExercicios : MonoBehaviour
                     null, token, exigirBaseAdministrativa: true);
                 if (!Vigente()) return;
                 if (respostaVisitor?["data"] is Newtonsoft.Json.Linq.JObject dados
-                    && (string)dados["manifest"]?["authoring_format"] is ("visitor_a1" or "visitor_dynamic"))
+                    && (string)dados["manifest"]?["authoring_format"] is ("visitor_a1" or "visitor_dynamic" or "hotel_dynamic" or "clothing_dynamic"))
                 {
-                    ExibirBaseVisitor(dados);
-                    if (!RascunhoPendente) status.text = $"Visitor Center {nivel} · base {dados["base_version_id"]}";
+                    ExibirBaseDinamica(dados);
+                    if (!RascunhoPendente) status.text = $"{CheckpointJogo.NomeCenario(cenario)} {nivel} · base {dados["base_version_id"]}";
                     VoltarAoInicioDoRoteiro();
                     return;
                 }
-                if (nivel == "A1")
+                if (cenario == 6 && nivel == "A1")
                     throw new InvalidOperationException("A base administrativa do Visitor Center A1 não foi retornada.");
             }
 

@@ -493,10 +493,10 @@ public class ModalSelecaoCenario : MonoBehaviour
 
         var sessao = SessaoCenario.Atual;
 #if UNITY_EDITOR
-        if (cenario == "Visitor Center" && AuthenticationUIController.Instance is { } auth)
+        if ((cenario is "Visitor Center" or "Hotel" or "Clothing Store") && AuthenticationUIController.Instance is { } auth)
         {
             preparando = true;
-            try { if (await auth.TentarSelecionarPilotoVisitorCenter()) return; }
+            try { if (await auth.TentarSelecionarPiloto(cenario)) return; }
             catch (Exception erro)
             {
                 CheckpointJogo.DiagnosticarFalha("dynamic scenario selection", erro, this);

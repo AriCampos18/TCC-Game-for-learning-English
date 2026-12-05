@@ -679,22 +679,23 @@ public class RevisaoManager : MonoBehaviour
     }
 
 #if UNITY_EDITOR
-    internal async Task ApresentarRevisaoDinamicaEmTeste(VisitorCenterNPC npc, ModalExercicio modal,
+    internal async Task ApresentarRevisaoDinamicaEmTeste(InteracaoNPC npc, ModalExercicio modal,
         GameObject legenda, AvaliacaoRoteiroDinamico avaliacao, System.Action atualizarBarra, CancellationToken token,
         CheckpointDinamicoEditor checkpoint = null)
     {
-        if (CheckpointJogo.Instance != null || !SessaoCenario.Atual.Permite("Visitor Center", visitaAtual))
+        string cenario = npc.Cenario;
+        if (CheckpointJogo.Instance != null || !SessaoCenario.Atual.Permite(cenario, visitaAtual))
             throw new System.InvalidOperationException("Revisao dinamica fora da visita isolada.");
         var fila = avaliacao.FilaRevisao().ToArray();
         if (fila.Length == 0) return;
 
         if ((bool?)checkpoint?.Estado?["snapshot"]?["review_started"] != true)
         {
-            if (!await ApresentarAvisoRevisao(ObterModalAvisoRevisao(null), npc, "Visitor Center", visitaAtual, token))
+            if (!await ApresentarAvisoRevisao(ObterModalAvisoRevisao(null), npc, cenario, visitaAtual, token))
                 throw new System.OperationCanceledException("A visita da revisão foi encerrada.");
             if (checkpoint != null)
                 await checkpoint.Registrar(new Newtonsoft.Json.Linq.JObject
-                    { ["kind"] = "review_start", ["step_id"] = "visitor.review" }, token);
+                    { ["kind"] = "review_start", ["step_id"] = checkpoint.EtapaRevisao }, token);
         }
 
         foreach (var item in fila)

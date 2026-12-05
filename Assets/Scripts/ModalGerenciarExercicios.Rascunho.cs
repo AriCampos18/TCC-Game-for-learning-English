@@ -227,9 +227,9 @@ public sealed partial class ModalGerenciarExercicios
         Renderizar();
     }
 
-    private void ExibirBaseVisitor(JObject remoto)
+    private void ExibirBaseDinamica(JObject remoto)
     {
-        filtro = (6, (string)remoto["manifest"]["level"]);
+        filtro = ((int)remoto["manifest"]["scenario_id"], (string)remoto["manifest"]["level"]);
         long versao = (long)remoto["base_version_id"];
         if (localAlterado.Contains(filtro) && rascunhos.TryGetValue(filtro, out roteiro))
         {
@@ -280,7 +280,7 @@ public sealed partial class ModalGerenciarExercicios
                 + $"NomeNPC={nome?.text}; FalaNPC={fala.text}; profundidade={item.transform.localPosition.z}.", item);
         }
 #endif
-        Debug.Log($"[Roteiro administrativo] Visitor Center {filtro.Item2} base {versao}: "
+        Debug.Log($"[Roteiro administrativo] {CheckpointJogo.NomeCenario(filtro.Item1)} {filtro.Item2} base {versao}: "
             + $"manifesto {passos.Count(p => (string)p["kind"] == "line")} falas, "
             + $"{passos.Count(p => (string)p["kind"] == "exercise")} exercícios; "
             + $"interface {linhasExibidas.Count(o => Filho<TMP_Text>(o, "FalaNPC") != null)} falas, "

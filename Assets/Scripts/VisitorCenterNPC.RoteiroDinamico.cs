@@ -324,6 +324,27 @@ internal sealed class CheckpointDinamicoEditor
     private bool TemFila => local.EventosDinamicos?.Count > 0;
 
     internal JObject Estado => ProjetarEstado();
+    internal JObject Manifesto => manifesto;
+    internal bool Hotel => (int?)manifesto?["scenario_id"] == 4;
+    internal bool Loja => (int?)manifesto?["scenario_id"] == 3;
+    internal string EtapaRevisao => Loja ? "clothing.review" : Hotel ? "hotel.review" : "visitor.review";
+
+    internal static Func<string, string> ContextoHotel(JObject estado)
+    {
+        string saudacao = (string)estado["greeting"];
+        string data = (string)estado["checkout_date"];
+        var (periodo, ingles) = saudacao switch
+        {
+            "Good morning!" => ("de manhã", "this morning"),
+            "Good afternoon!" => ("a tarde", "this afternoon"),
+            "Good evening!" => ("a noite", "tonight"),
+            _ => throw new InvalidDataException("Saudação da visita inválida.")
+        };
+        if (string.IsNullOrWhiteSpace(data))
+            throw new InvalidDataException("Data de checkout ausente.");
+        return texto => texto?.Replace("{{greeting}}", saudacao).Replace("{{checkout_date}}", data)
+            .Replace("{{periodo}}", periodo).Replace("{{periodo_ing}}", ingles);
+    }
     internal bool Pendente => local.Pendente != null || TemFila;
     internal CancellationToken Token => vida.Token;
 
@@ -342,8 +363,8 @@ internal sealed class CheckpointDinamicoEditor
     internal async Task ContinuarTrilha(CancellationToken ct)
     {
         var snapshot = Estado?["snapshot"] as JObject;
-        if (RevisaoProntaParaFinalizar(snapshot))
-            await Registrar(new JObject { ["kind"] = "advance", ["step_id"] = "visitor.review" }, ct);
+        if (Hotel || Loja ? RevisaoDeCenarioPronta(snapshot) : RevisaoProntaParaFinalizar(snapshot))
+            await Registrar(new JObject { ["kind"] = "advance", ["step_id"] = EtapaRevisao }, ct);
         Debug.Log("[Piloto Visitor Center] Sincronizando a conclusão da revisão.");
         await Sincronizar(ct);
         var autenticacao = AuthenticationUIController.Instance;
@@ -367,6 +388,15 @@ internal sealed class CheckpointDinamicoEditor
             ModoJogoManager.Instance?.DefinirModoUI(true);
         vida.Cancel();
     }
+
+    internal bool RevisaoDeCenarioPronta(JObject snapshot) =>
+        (string)snapshot?["cursor"] == EtapaRevisao
+        && snapshot["results"] is JObject resultados && resultados.Count == (int?)snapshot["planned"]
+        && snapshot["review"] is JArray fila && JToken.DeepEquals(fila, snapshot["review_done"])
+        && (!Loja || (bool?)snapshot["missions"]?["clothing.fitting.complete"] == true)
+        && (manifesto["steps"] as JArray).Where(e => (string)e["kind"] == "action"
+                && (string)e["step_id"] != EtapaRevisao)
+            .All(e => (bool?)snapshot["missions"]?[(string)e["step_id"]] == true);
 
     internal static bool RevisaoProntaParaFinalizar(JObject snapshot)
     {
@@ -440,6 +470,8 @@ internal sealed class CheckpointDinamicoEditor
             throw new InvalidDataException("A gravacao excede o limite de envio.");
         var passo = (manifesto?["steps"] as JArray)?.OfType<JObject>().FirstOrDefault(item => (string)item["step_id"] == step);
         var exercicio = passo?["exercise"] as JObject ?? throw new InvalidDataException("Exercicio fora do manifesto.");
+        if (Hotel)
+            exercicio = RoteiroDinamico.AplicarContexto(exercicio, ContextoHotel((JObject)Estado["snapshot"]));
         bool? localmente = AvaliarObjetivo(exercicio, resposta);
         var evento = new JObject
         {
@@ -645,6 +677,10 @@ internal sealed class CheckpointDinamicoEditor
                 case "start":
                     if ((string)evento["greeting"] is string saudacao)
                         snapshot["greeting"] = saudacao;
+                    if (Hotel) snapshot["checkout_date"] = evento["checkout_date"].DeepClone();
+                    break;
+                case "fitting_complete":
+                    snapshot["missions"]["clothing.fitting.complete"] = true;
                     break;
                 case "advance":
                     avancar = true;
@@ -653,7 +689,9 @@ internal sealed class CheckpointDinamicoEditor
                         "action.conversation.finished" => "conversation", "visitor.park.release" => "park_released",
                         "visitor.park.arrive" => "park_arrived", "visitor.park.dwell" => "park_completed", _ => null
                     };
-                    if (marco == null && MissoesVisitorCenter.EventosDoRoteiro((string)manifesto["level"]).Any(e => e.Id == id))
+                    if ((Hotel || Loja) && id != EtapaRevisao && indice >= 0 && (string)etapas[indice]["kind"] == "action")
+                        marco = id;
+                    if (!Hotel && !Loja && marco == null && MissoesVisitorCenter.EventosDoRoteiro((string)manifesto["level"]).Any(e => e.Id == id))
                         marco = id;
                     if (marco != null) snapshot["missions"][marco] = true;
                     break;
@@ -702,7 +740,8 @@ internal sealed class CheckpointDinamicoEditor
                             ((JArray)snapshot["review"]).Add(id);
                             string fala = (string)etapas.Take(indice).Reverse()
                                 .FirstOrDefault(e => (string)e["kind"] == "line")?["text"];
-                            snapshot["review_context"][id] = fala?.Replace("{{greeting}}", (string)snapshot["greeting"] ?? "");
+                            snapshot["review_context"][id] = Hotel ? ContextoHotel(snapshot)(fala)
+                                : fala?.Replace("{{greeting}}", (string)snapshot["greeting"] ?? "");
                         }
                         avancar = true;
                     }

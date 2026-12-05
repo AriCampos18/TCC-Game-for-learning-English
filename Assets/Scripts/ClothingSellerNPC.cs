@@ -2275,8 +2275,172 @@ respostaCorreta = 2
         throw new InvalidOperationException("Tipo de exercício não suportado: " + exercicio.GetType().Name);
     }
 
+#if UNITY_EDITOR
+    internal async Task RetomarPilotoLoja()
+    {
+        if (CheckpointDinamicoEditor.Ativo is not { Loja: true } piloto) return;
+        int visita = SessaoCenario.Atual.Versao;
+        try
+        {
+            await ExecutarRoteiroRetomado(visita, () => ExecutarPilotoLoja(piloto, retomada: true),
+                atendimentoConcluido: () => CheckpointJogo.Instance != null);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception erro)
+        {
+            if (this != null && SessaoCenario.Atual.Corresponde(visita))
+                CheckpointJogo.DiagnosticarFalha("Clothing Store dynamic pilot", erro, this);
+        }
+    }
+
+    private async Task ExecutarPilotoLoja(CheckpointDinamicoEditor piloto, bool retomada)
+    {
+        using var vida = System.Threading.CancellationTokenSource.CreateLinkedTokenSource(piloto.Token, destroyCancellationToken);
+        var token = vida.Token;
+        int visita = SessaoCenario.Atual.Versao;
+        nivelAtual = SessaoCenario.Atual.Nivel;
+        if (VisitaAtual != 0) ultimaVisitaComInteracao = VisitaAtual;
+        void Validar()
+        {
+            token.ThrowIfCancellationRequested();
+            ValidarVisita(visita);
+        }
+
+        try
+        {
+            Validar();
+            if (piloto.Estado == null)
+                await piloto.Registrar(new Newtonsoft.Json.Linq.JObject
+                {
+                    ["kind"] = "start", ["greeting"] = cumprimento
+                }, token, aguardarServidor: !piloto.TemManifesto);
+
+            var estado = piloto.Estado;
+            var snapshot = (Newtonsoft.Json.Linq.JObject)estado["snapshot"];
+            string cursor = (string)snapshot["cursor"];
+            if (cursor == null || piloto.RevisaoDeCenarioPronta(snapshot))
+            {
+                await piloto.ContinuarTrilha(token);
+                return;
+            }
+
+            var marcos = snapshot["missions"];
+            roupaExperimentada = (bool?)marcos?["clothing.fitting.complete"] == true;
+            provaDisponivel = false;
+            if ((bool?)marcos?["clothing.fitting.open"] == true && !roupaExperimentada)
+                AbrirProvador();
+
+            GameProgress.EstaEmDialogo = true;
+            TravarControlePlayer();
+            if (retomada)
+            {
+                FindAnyObjectByType<ModalSelecaoCenario>(FindObjectsInactive.Include)?.PosicionarJuntoAoNpcCheckpoint(this);
+                if (cursor != piloto.EtapaRevisao)
+                {
+                    FocarFalaRetomada();
+                    await VirarParaPlayer();
+                }
+            }
+            Validar();
+            string Contexto(string texto) => texto.Replace("{{greeting}}", (string)snapshot["greeting"] ?? cumprimento);
+            var passos = (Newtonsoft.Json.Linq.JArray)piloto.Manifesto["steps"];
+            var falaAnterior = passos.TakeWhile(passo => (string)passo["step_id"] != cursor)
+                .LastOrDefault(passo => (string)passo["kind"] == "line");
+            ultimaFraseDita = falaAnterior == null ? "" : Contexto((string)falaAnterior["text"]);
+            var roteiro = RoteiroDinamico.ValidarManifesto(piloto.Manifesto, (string)estado["script_digest"], Contexto);
+            var avaliacao = AvaliacaoRoteiroDinamico.RestaurarEmTeste(roteiro, estado);
+            var revisao = RevisaoManager.Instance;
+            if (revisao == null) throw new InvalidOperationException("Revisão indisponível.");
+            void Barra() => ProgressoNivelManager.Instance?.AtualizarVisual(piloto.Aproveitamento(avaliacao));
+            void Evento(string tipo, string alvo) => MissionManager.Instance?.RegistrarEventoClothingStore(tipo, alvo);
+
+            var acoes = new Dictionary<string, Func<Task>>
+            {
+                ["clothing.fitting.open"] = () =>
+                {
+                    AbrirProvador();
+                    return Task.CompletedTask;
+                },
+                ["clothing.fitting.wait"] = AguardarProvaSeNecessario,
+                ["clothing.review"] = () => revisao.ApresentarRevisaoDinamicaEmTeste(
+                    this, modalExercicio, modalLegenda, avaliacao, Barra, token, piloto)
+            };
+            var catalogo = MissoesClothingStore.Criar(nivelAtual);
+            foreach (var missao in catalogo.Definicoes)
+            foreach (var evento in missao.conclusao.eventos)
+            {
+                if (evento.tipo != MissoesClothingStore.ExercicioEncerrado) continue;
+                string alvo = evento.alvo;
+                var partes = alvo.Split('/');
+                string id = $"action.exercise.{partes[1]}.{partes[2]}.event";
+                acoes[id] = () =>
+                {
+                    Evento(MissoesClothingStore.ExercicioEncerrado, alvo);
+                    return Task.CompletedTask;
+                };
+            }
+
+            // Reaplica os gatilhos na ordem do manifesto. A prova pode já ter
+            // ocorrido durante uma fala, antes da barreira de feedback.
+            foreach (var passo in passos)
+            {
+                string id = (string)passo["step_id"];
+                if (id == "clothing.fitting.open" && roupaExperimentada)
+                    Evento(MissoesClothingStore.RoupaExperimentada, NpcKey);
+                else if (id.StartsWith("action.exercise.", StringComparison.Ordinal) && (bool?)marcos?[id] == true)
+                    await acoes[id]();
+            }
+
+            revisao.IniciarCenario(Cenario);
+            Barra();
+            await roteiro.ExecutarEmTeste((_, texto) => PlayAudioETexto(texto), async (id, tipo, modelo) =>
+            {
+                bool registrado = false;
+                await ApresentarExercicioLoja(tipo, modelo, correto =>
+                {
+                    registrado = avaliacao.RegistrarResultadoApresentado(id, correto, false, ultimaFraseDita);
+                    if (registrado) Barra();
+                }, token, painel => painel.ConfigurarCheckpointDinamico(piloto, id, "normal", token));
+                if (!registrado) throw new InvalidOperationException("Exercício terminou sem resultado: " + id);
+            }, acoes, token, cursor, async id =>
+            {
+                if (id == piloto.EtapaRevisao)
+                {
+                    await piloto.ContinuarTrilha(token);
+                    return;
+                }
+                if ((string)piloto.Estado?["snapshot"]?["cursor"] == id)
+                    await piloto.Registrar(new Newtonsoft.Json.Linq.JObject { ["kind"] = "advance", ["step_id"] = id }, token);
+            });
+        }
+        catch (Exception erro) when (!retomada && erro is not OperationCanceledException)
+        {
+            CheckpointJogo.DiagnosticarFalha("Clothing Store dynamic pilot", erro, this);
+            throw new OperationCanceledException("Atendimento interrompido.", erro);
+        }
+        finally
+        {
+            if (this != null && SessaoCenario.Atual.Permite(Cenario, visita) && CheckpointJogo.Instance == null)
+            {
+                if (modalLegenda != null) modalLegenda.SetActive(false);
+                if (textoPularDialogo != null) textoPularDialogo.gameObject.SetActive(false);
+                if (modalExercicio != null) modalExercicio.Fechar();
+                GameProgress.EstaEmDialogo = false;
+                LiberarControlePlayer();
+            }
+        }
+    }
+#endif
+
     protected override async Task IniciarInteracao()
     {
+#if UNITY_EDITOR
+        if (CheckpointDinamicoEditor.Ativo is { Loja: true } piloto)
+        {
+            await ExecutarPilotoLoja(piloto, retomada: false);
+            return;
+        }
+#endif
         bool dialogoAnterior = GameProgress.EstaEmDialogo;
         GameProgress.EstaEmDialogo = true;
         nivelAtual = DadosJogador.nivelUsuario;
@@ -2668,11 +2832,23 @@ respostaCorreta = 2
 
     private async Task ExperimentarRoupa()
     {
+        int visita = SessaoCenario.Atual.Versao;
         if (!await provador.Experimentar())
             return;
+        ValidarVisita(visita);
 
         provaDisponivel = false;
         roupaExperimentada = true;
+#if UNITY_EDITOR
+        if (CheckpointDinamicoEditor.Ativo is { Loja: true } piloto)
+        {
+            string cursor = (string)piloto.Estado?["snapshot"]?["cursor"];
+            await piloto.Registrar(new Newtonsoft.Json.Linq.JObject
+            {
+                ["kind"] = "fitting_complete", ["step_id"] = cursor
+            }, piloto.Token);
+        }
+#endif
         MissionManager.Instance?.RegistrarEventoClothingStore(MissoesClothingStore.RoupaExperimentada, NpcKey);
         roteiroAtual?.AtualizarCursor();
         await provador.AguardarLiberacaoDoClique();
@@ -2694,9 +2870,12 @@ respostaCorreta = 2
         await AguardarAvancoDialogo();
     }
 
-    public async Task AbrirExercicio(TipoExercicio tipo, ExercicioBase ex)
+    public Task AbrirExercicio(TipoExercicio tipo, ExercicioBase ex) => ApresentarExercicioLoja(tipo, ex);
+
+    private async Task ApresentarExercicioLoja(TipoExercicio tipo, ExercicioBase ex,
+        Action<bool?> resultado = null, System.Threading.CancellationToken token = default,
+        Action<ModalExercicio> configurar = null)
     {
-        //Debug.Log("Abrindo exercício: " + tipo);
 
         ModalLegenda legenda = modalLegenda.GetComponent<ModalLegenda>();
 
@@ -2709,7 +2888,8 @@ respostaCorreta = 2
 
         DefinirCursorDesktop(true);
 
-        modalExercicio.Abrir(tipo, ex, this);
+        modalExercicio.Abrir(tipo, ex, this, resultadoEmTeste: resultado);
+        configurar?.Invoke(modalExercicio);
 
         if (legenda != null) 
         {
@@ -2718,6 +2898,9 @@ respostaCorreta = 2
 
         while (!modalExercicio.exercicioFinalizado)
         {
+            token.ThrowIfCancellationRequested();
+            if (resultado != null && (modalExercicio.panel == null || !modalExercicio.panel.activeInHierarchy))
+                throw new OperationCanceledException("Exercício fechado antes do resultado.");
             await Task.Yield();
         }
 
@@ -2737,9 +2920,11 @@ respostaCorreta = 2
         }
     }
 
-    private async Task PlayAudioETexto(int i)
+    private Task PlayAudioETexto(int i) => PlayAudioETexto(dialogoAtual[i]);
+
+    private async Task PlayAudioETexto(string texto)
     {
-        ultimaFraseDita = dialogoAtual[i];
+        ultimaFraseDita = texto;
         await ApresentarFalaDoRoteiro(backendManagerComum, audioSourceComum, idNpcParaVoz,
             nomeExibicaoLegenda, ultimaFraseDita, modalLegenda, textoPularDialogo, avancar: AguardarAvancoNaLoja);
     }

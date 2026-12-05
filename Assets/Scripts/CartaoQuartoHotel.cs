@@ -8,14 +8,21 @@ public sealed class CartaoQuartoHotel : MonoBehaviour
     internal bool Recolhido { get; private set; }
     private int quadroDisponibilizacao;
     private int visita;
+    private System.Action aoRecolher;
 
     internal void Resetar()
     {
+        aoRecolher = null;
         Recolhido = false;
         gameObject.SetActive(false);
     }
 
-    internal bool Disponibilizar()
+    internal void ResetarVisita(int versao)
+    {
+        if (visita == versao) Resetar();
+    }
+
+    internal bool Disponibilizar(System.Action registrarColeta = null)
     {
         if (!SessaoCenario.Atual.Permite("Hotel") || Disponivel != null)
             return false;
@@ -29,6 +36,7 @@ public sealed class CartaoQuartoHotel : MonoBehaviour
 
         visita = SessaoCenario.Atual.Versao;
         quadroDisponibilizacao = Time.frameCount;
+        aoRecolher = registrarColeta;
         Disponivel = this;
         return true;
     }
@@ -39,7 +47,10 @@ public sealed class CartaoQuartoHotel : MonoBehaviour
             return false;
 
         Recolhido = true;
+        var registrar = aoRecolher;
+        aoRecolher = null;
         gameObject.SetActive(false);
+        registrar?.Invoke();
         return true;
     }
 
