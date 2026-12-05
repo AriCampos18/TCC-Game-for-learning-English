@@ -77,6 +77,11 @@ public sealed class DocumentoCursoCollege : MonoBehaviour
         MostrarBotao(false);
     }
 
+    internal void ResetarVisita(int versao)
+    {
+        if (visita == versao) Resetar();
+    }
+
     internal bool Disponibilizar(string nivel)
     {
         bool somenteRV = documentoSomenteRV && XRSettings.isDeviceActive;

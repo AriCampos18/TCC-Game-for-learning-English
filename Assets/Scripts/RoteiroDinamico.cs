@@ -334,6 +334,130 @@ internal sealed class RoteiroDinamico
             },
         };
 
+    private const string AssociacaoCollege = "exercise.secretary_college_npc.enrollment_vocabulary.1";
+    private static readonly Dictionary<string, (string Id, string Tipo, string Texto, string Ponto, int Ordem)[]> PerfisCollege =
+        new(StringComparer.Ordinal)
+        {
+            ["A1"] = new (string, string, string, string, int)[]
+            {
+                ("college.reception.start", "action", null, null, 0),
+                ("college.reception.line.A1.1.1", "line", "The secretary's office is on the first floor", null, 0),
+                ("exercise.recepcionist_college_npc.directions_request.1", "exercise", null, "directions_request", 1),
+                ("college.reception.line.A1.2.1", "line", "Go straight and turn right.", null, 0),
+                ("college.reception.finished", "action", null, null, 0),
+                ("college.secretary.start", "action", null, null, 0),
+                ("college.secretary.line.A1.1.1", "line", "What is your name?", null, 0),
+                ("college.secretary.line.A1.2.1", "line", "What course do you want?", null, 0),
+                ("college.secretary.line.A1.3.1", "line", "What is your date of birth?", null, 0),
+                ("college.secretary.line.A1.4.1", "line", "Your registration is done.", null, 0),
+                ("college.secretary.line.A1.5.1", "line", "It is R$500 per month.", null, 0),
+                ("college.secretary.line.A1.6.1", "line", "Classes start on February 10th.", null, 0),
+                ("exercise.secretary_college_npc.classroom.1", "exercise", null, "classroom", 1),
+                ("college.secretary.line.A1.7.1", "line", "Your classroom is room 204. It is on the second floor.", null, 0),
+                ("exercise.secretary_college_npc.enrollment_vocabulary.1", "exercise", null, "enrollment_vocabulary", 1),
+                ("college.secretary.finished", "action", null, null, 0),
+                ("college.review", "action", null, null, 0),
+            },
+            ["A1-A2"] = new (string, string, string, string, int)[]
+            {
+                ("college.reception.start", "action", null, null, 0),
+                ("college.reception.line.A1-A2.1.1", "line", "The secretary's office is on the first floor. Go straight and turn right after the reception desk.", null, 0),
+                ("college.reception.line.A1-A2.2.1", "line", "You will see the secretary's office at the end of the hallway. She can help you with your enrollment.", null, 0),
+                ("exercise.recepcionist_college_npc.directions_clarification.1", "exercise", null, "directions_clarification", 1),
+                ("college.reception.line.A1-A2.1.2", "line", "The secretary's office is on the first floor. Go straight and turn right after the reception desk.", null, 0),
+                ("college.reception.line.A1-A2.2.2", "line", "You will see the secretary's office at the end of the hallway. She can help you with your enrollment.", null, 0),
+                ("college.reception.line.A1-A2.3.1", "line", "If you have any questions, you can come back here. Have a nice day!", null, 0),
+                ("college.reception.finished", "action", null, null, 0),
+                ("college.secretary.start", "action", null, null, 0),
+                ("college.secretary.line.A1-A2.1.1", "line", "Could you tell me your full name, please?", null, 0),
+                ("college.secretary.line.A1-A2.2.1", "line", "Which course would you like to enroll in?", null, 0),
+                ("college.secretary.line.A1-A2.3.1", "line", "Thank you. Could you also provide your date of birth?", null, 0),
+                ("college.secretary.line.A1-A2.4.1", "line", "Your enrollment in Computer Science is complete.", null, 0),
+                ("college.secretary.line.A1-A2.5.1", "line", "The tuition fee is R$500 per month. Classes start on February tenth.", null, 0),
+                ("exercise.secretary_college_npc.classroom.1", "exercise", null, "classroom", 1),
+                ("college.document.offer", "action", null, null, 0),
+                ("college.secretary.line.A1-A2.6.1", "line", "Your first classroom is room 204, on the second floor. You can follow the signs near the stairs.", null, 0),
+                ("exercise.secretary_college_npc.enrollment_vocabulary.1", "exercise", null, "enrollment_vocabulary", 1),
+                ("college.secretary.finished", "action", null, null, 0),
+                ("college.document.wait", "action", null, null, 0),
+                ("college.review", "action", null, null, 0),
+            },
+            ["A2"] = new (string, string, string, string, int)[]
+            {
+                ("college.reception.start", "action", null, null, 0),
+                ("college.reception.line.A2.1.1", "line", "The secretary's office is on the first floor. Go straight and take the first door on your right.", null, 0),
+                ("exercise.recepcionist_college_npc.directions_clarification.1", "exercise", null, "directions_clarification", 1),
+                ("college.reception.line.A2.1.2", "line", "The secretary's office is on the first floor. Go straight and take the first door on your right.", null, 0),
+                ("college.reception.line.A2.2.1", "line", "You're welcome. Have a nice day!", null, 0),
+                ("college.reception.finished", "action", null, null, 0),
+                ("college.secretary.start", "action", null, null, 0),
+                ("college.secretary.line.A2.1.1", "line", "Could I have your name, please?", null, 0),
+                ("college.secretary.line.A2.2.1", "line", "Which course would you like to study?", null, 0),
+                ("college.secretary.line.A2.3.1", "line", "What is your date of birth?", null, 0),
+                ("college.secretary.line.A2.4.1", "line", "Thank you. Your registration is complete. You are now enrolled in Computer Science.", null, 0),
+                ("college.secretary.line.A2.5.1", "line", "The tuition is R$500 per month.", null, 0),
+                ("college.secretary.line.A2.6.1", "line", "Classes start on February fifth.", null, 0),
+                ("exercise.secretary_college_npc.classroom.1", "exercise", null, "classroom", 1),
+                ("college.secretary.line.A2.7.1", "line", "Your classroom is room two hundred four, on the second floor.", null, 0),
+                ("exercise.secretary_college_npc.classroom.2", "exercise", null, "classroom", 2),
+                ("exercise.secretary_college_npc.enrollment_vocabulary.1", "exercise", null, "enrollment_vocabulary", 1),
+                ("college.secretary.finished", "action", null, null, 0),
+                ("college.review", "action", null, null, 0),
+            },
+            ["A2-B1"] = new (string, string, string, string, int)[]
+            {
+                ("college.reception.start", "action", null, null, 0),
+                ("college.reception.line.A2-B1.1.1", "line", "Her office is on the first floor. Walk past the reception desk and take the hallway on your right.", null, 0),
+                ("college.reception.line.A2-B1.2.1", "line", "Continue to the end of the hallway. You will find her office on your left, next to the administrative office.", null, 0),
+                ("exercise.recepcionist_college_npc.directions_clarification.1", "exercise", null, "directions_clarification", 1),
+                ("college.reception.line.A2-B1.3.1", "line", "She can assist you with enrollment and answer questions about the courses.", null, 0),
+                ("exercise.recepcionist_college_npc.route_confirmation.1", "exercise", null, "route_confirmation", 1),
+                ("college.reception.line.A2-B1.4.1", "line", "If you have trouble finding the office, feel free to come back and ask me for help.", null, 0),
+                ("college.reception.finished", "action", null, null, 0),
+                ("college.secretary.start", "action", null, null, 0),
+                ("college.secretary.line.A2-B1.1.1", "line", "Of course. Could you provide your full name and date of birth?", null, 0),
+                ("college.secretary.line.A2-B1.2.1", "line", "Thank you. I found your application. You are applying for the Computer Science program, correct?", null, 0),
+                ("college.secretary.line.A2-B1.3.1", "line", "Before I finalize your enrollment, I'd like to confirm that all your information is correct.", null, 0),
+                ("college.secretary.line.A2-B1.4.1", "line", "Everything is confirmed. Your enrollment is now complete. The tuition fee is R$500 per month.", null, 0),
+                ("college.document.offer", "action", null, null, 0),
+                ("college.secretary.line.A2-B1.5.1", "line", "The semester begins on February fifteenth. Your first class will take place in room 325.", null, 0),
+                ("college.secretary.line.A2-B1.Sala325Andar.1", "line", "Room 325 is on the third floor.", null, 0),
+                ("exercise.secretary_college_npc.classroom.1", "exercise", null, "classroom", 1),
+                ("exercise.secretary_college_npc.classroom.2", "exercise", null, "classroom", 2),
+                ("college.secretary.line.A2-B1.Sala325Trajeto.1", "line", "Go up the stairs and follow the signs along the hallway.", null, 0),
+                ("college.secretary.line.A2-B1.7.1", "line", "Do you have any other questions about your enrollment or class schedule?", null, 0),
+                ("exercise.secretary_college_npc.classroom.3", "exercise", null, "classroom", 3),
+                ("exercise.secretary_college_npc.enrollment_vocabulary.1", "exercise", null, "enrollment_vocabulary", 1),
+                ("college.secretary.finished", "action", null, null, 0),
+                ("college.document.wait", "action", null, null, 0),
+                ("college.review", "action", null, null, 0),
+            },
+            ["B1"] = new (string, string, string, string, int)[]
+            {
+                ("college.reception.start", "action", null, null, 0),
+                ("college.reception.line.B1.1.1", "line", "Are you a new student?", null, 0),
+                ("college.reception.line.B1.2.1", "line", "The secretary's office is on the first floor. Go straight past the reception desk and you'll see a door on your right. The secretary can help you with enrollment inside.", null, 0),
+                ("exercise.recepcionist_college_npc.directions_clarification.1", "exercise", null, "directions_clarification", 1),
+                ("college.reception.line.B1.2.2", "line", "The secretary's office is on the first floor. Go straight past the reception desk and you'll see a door on your right. The secretary can help you with enrollment inside.", null, 0),
+                ("college.reception.line.B1.3.1", "line", "If you get lost, just come back and I'll help you.", null, 0),
+                ("college.reception.finished", "action", null, null, 0),
+                ("college.secretary.start", "action", null, null, 0),
+                ("college.secretary.line.B1.1.1", "line", "Could you give me your full name, please?", null, 0),
+                ("college.secretary.line.B1.2.1", "line", "Could you also give me your date of birth?", null, 0),
+                ("college.secretary.line.B1.3.1", "line", "Thank you. I just need to confirm a few details. You are enrolling in Computer Science, correct?", null, 0),
+                ("college.secretary.line.B1.4.1", "line", "Your enrollment is complete. Your tuition will be 500 dollars per month.", null, 0),
+                ("exercise.secretary_college_npc.class_start.1", "exercise", null, "class_start", 1),
+                ("college.class_start.completed", "action", null, null, 0),
+                ("college.secretary.line.B1.5.1", "line", "Classes start on February fifteenth in room four hundred twenty.", null, 0),
+                ("exercise.secretary_college_npc.classroom.1", "exercise", null, "classroom", 1),
+                ("exercise.secretary_college_npc.classroom.2", "exercise", null, "classroom", 2),
+                ("college.secretary.line.B1.6.1", "line", "Room 420 is on the third floor, just go up the stairs. Good luck with your classes!", null, 0),
+                ("exercise.secretary_college_npc.enrollment_vocabulary.1", "exercise", null, "enrollment_vocabulary", 1),
+                ("college.secretary.finished", "action", null, null, 0),
+                ("college.review", "action", null, null, 0),
+            },
+        };
+
     private static readonly HashSet<string> TiposExercicio = new(StringComparer.Ordinal)
     {
         "Speaking", "Writing", "Alternatives", "PhraseCompletion", "CreateSentences", "Association"
@@ -342,15 +466,16 @@ internal sealed class RoteiroDinamico
 
     private sealed class Etapa
     {
-        internal readonly string Id, Tipo, Texto;
+        internal readonly string Id, Tipo, Texto, Npc;
         internal readonly ExerciseApiDTO Exercicio;
 
-        internal Etapa(string id, string tipo, string texto, ExerciseApiDTO exercicio)
+        internal Etapa(string id, string tipo, string texto, ExerciseApiDTO exercicio, string npc)
         {
             Id = id;
             Tipo = tipo;
             Texto = texto;
             Exercicio = exercicio;
+            Npc = npc;
         }
     }
 
@@ -363,6 +488,8 @@ internal sealed class RoteiroDinamico
         this.etapas = etapas;
         exercicios = etapas.Where(e => e.Exercicio != null).ToDictionary(e => e.Id, e => e.Exercicio, StringComparer.Ordinal);
     }
+
+    internal string NpcDaEtapa(string id) => etapas.FirstOrDefault(e => e.Id == id)?.Npc;
 
     internal IEnumerable<string> PlanoAvaliavel => etapas.Where(e => e.Exercicio != null).Select(e => e.Id);
 
@@ -388,10 +515,11 @@ internal sealed class RoteiroDinamico
     {
         bool hotel = Inteiro(manifesto?["scenario_id"], 4);
         bool loja = Inteiro(manifesto?["scenario_id"], 3);
-        int cenario = loja ? 3 : hotel ? 4 : 6;
+        bool college = Inteiro(manifesto?["scenario_id"], 8);
+        int cenario = college ? 8 : loja ? 3 : hotel ? 4 : 6;
         string nivel = Texto(manifesto?["level"]);
         bool visitorA1 = cenario == 6 && nivel == "A1";
-        var perfil = loja ? PerfisLoja.GetValueOrDefault(nivel) : hotel ? PerfisHotel.GetValueOrDefault(nivel) : visitorA1
+        var perfil = college ? PerfisCollege.GetValueOrDefault(nivel) : loja ? PerfisLoja.GetValueOrDefault(nivel) : hotel ? PerfisHotel.GetValueOrDefault(nivel) : visitorA1
             ? EtapasProtegidas.Select(id => (Id: id,
                 Tipo: id == Direcoes ? "line" : id == AssociacaoChegada ? "exercise" : "action",
                 Texto: id == Direcoes ? TextoDirecoes : null, Ponto: (string)null, Ordem: 0)).ToArray()
@@ -407,7 +535,7 @@ internal sealed class RoteiroDinamico
         var etapas = new List<Etapa>(passos.Count);
         var ids = new HashSet<string>(StringComparer.Ordinal);
         var protegidas = perfil.ToDictionary(p => p.Id, StringComparer.Ordinal);
-        var missoesEsperadas = (loja ? MissoesClothingStore.Criar(nivel) : hotel ? MissoesHotel.Criar(nivel) : MissoesVisitorCenter.Criar(nivel))?.Definicoes;
+        var missoesEsperadas = (college ? MissoesCollege.Criar(nivel) : loja ? MissoesClothingStore.Criar(nivel) : hotel ? MissoesHotel.Criar(nivel) : MissoesVisitorCenter.Criar(nivel))?.Definicoes;
         if (!visitorA1)
         {
             var definicoes = new CatalogoMissoes(manifesto["missions"].ToObject<List<CatalogoMissoes.Definicao>>(),
@@ -415,11 +543,11 @@ internal sealed class RoteiroDinamico
             if (!definicoes.Select(IdentidadeMissao).SequenceEqual(missoesEsperadas.Select(IdentidadeMissao)))
                 throw new InvalidDataException("As regras da miss?o divergem do perfil do n?vel.");
         }
-        int fimAtendimento = Array.FindIndex(perfil, p => p.Id == (loja ? AssociacaoLoja : hotel ? EncerrarHotel : EncerrarAtendimento));
+        int fimAtendimento = Array.FindIndex(perfil, p => p.Id == (college ? AssociacaoCollege : loja ? AssociacaoLoja : hotel ? EncerrarHotel : EncerrarAtendimento));
         if (hotel)
             fimAtendimento = Math.Min(fimAtendimento, Array.FindIndex(perfil, p => p.Id == AssociacaoHotel));
-        string ator = loja ? MissoesClothingStore.NpcKey : hotel ? MissoesHotel.Recepcao : NpcVisitor;
-        string associacao = loja ? AssociacaoLoja : hotel ? AssociacaoHotel : AssociacaoChegada;
+        string ator = college ? MissoesCollege.Recepcao : loja ? MissoesClothingStore.NpcKey : hotel ? MissoesHotel.Recepcao : NpcVisitor;
+        string associacao = college ? AssociacaoCollege : loja ? AssociacaoLoja : hotel ? AssociacaoHotel : AssociacaoChegada;
         int protecao = 0;
         foreach (var passo in passos)
         {
@@ -428,6 +556,7 @@ internal sealed class RoteiroDinamico
 
             string id = Texto(etapa["step_id"]);
             string tipo = Texto(etapa["kind"]);
+            if (college && id == "college.secretary.start") ator = MissoesCollege.Secretaria;
             if (!Chave.IsMatch(id) || !ids.Add(id) || Texto(etapa["npc"]) != ator)
                 throw new InvalidDataException($"Identidade duplicada ou ator invalido: {id}.");
 
@@ -438,7 +567,9 @@ internal sealed class RoteiroDinamico
                     throw new InvalidDataException($"Ordem ou tipo de etapa protegida invalido: {id}.");
                 protecao++;
             }
-            else if (protecao > fimAtendimento || tipo is not ("line" or "exercise"))
+            else if (protecao > fimAtendimento || tipo is not ("line" or "exercise")
+                     || (college && (protecao == 0 || perfil[protecao - 1].Id is
+                         "college.reception.finished" or "college.document.offer")))
                 throw new InvalidDataException($"Etapa pedagogica fora do atendimento: {id}.");
 
             switch (tipo)
@@ -448,7 +579,7 @@ internal sealed class RoteiroDinamico
                     if (!Campos(etapa, "step_id", "kind", "npc", "text")
                         || string.IsNullOrWhiteSpace(fala) || (regra.Texto != null && fala != regra.Texto))
                         throw new InvalidDataException($"Fala invalida: {id}.");
-                    etapas.Add(new Etapa(id, tipo, contexto?.Invoke(fala) ?? fala, null));
+                    etapas.Add(new Etapa(id, tipo, contexto?.Invoke(fala) ?? fala, null, ator));
                     break;
                 case "exercise":
                     if (!Campos(etapa, "step_id", "kind", "npc", "exercise") || etapa["exercise"] is not JObject dados)
@@ -458,12 +589,12 @@ internal sealed class RoteiroDinamico
                     if (regra.Ponto != null && (Texto(dados["point_key"]) != regra.Ponto || !Inteiro(dados["ordem"], regra.Ordem)))
                         throw new InvalidDataException($"Ponto obrigat?rio inv?lido: {id}.");
                     var dto = ValidarExercicio(AplicarContexto(dados, contexto), id == associacao, excecao45, cenario, nivel);
-                    etapas.Add(new Etapa(id, tipo, null, dto));
+                    etapas.Add(new Etapa(id, tipo, null, dto, ator));
                     break;
                 case "action":
                     if (!Campos(etapa, "step_id", "kind", "npc"))
                         throw new InvalidDataException($"Acao protegida com argumentos inesperados: {id}.");
-                    etapas.Add(new Etapa(id, tipo, null, null));
+                    etapas.Add(new Etapa(id, tipo, null, null, ator));
                     break;
             }
         }
@@ -488,7 +619,7 @@ internal sealed class RoteiroDinamico
     private static ExerciseApiDTO ValidarExercicio(JObject dados, bool associacaoFinal, bool excecao45, int cenario, string nivel)
     {
         string ponto = Texto(dados["point_key"]);
-        string pontoFinal = cenario == 3 ? "clothing_vocabulary" : cenario == 4 ? RecepcionistHotelNPC.VocabularioHotel : "arrival_vocabulary";
+        string pontoFinal = cenario == 8 ? "enrollment_vocabulary" : cenario == 3 ? "clothing_vocabulary" : cenario == 4 ? RecepcionistHotelNPC.VocabularioHotel : "arrival_vocabulary";
         string tipo = Texto((dados["tipo"] as JObject)?["nome"]);
         if ((dados.ContainsKey("id") && !Positivo(dados["id"])) || !Positivo(dados["ordem"]) || !Chave.IsMatch(ponto)
             || !Inteiro(dados["id_cenario"], cenario) || Texto(dados["nivel"]) != nivel
@@ -533,10 +664,16 @@ internal sealed class RoteiroDinamico
         && int.TryParse(token.ToString(Formatting.None), out int valor) && valor > 0;
 
     // This executor has no gameplay entry point until scoring, review and checkpoints support this format.
-    internal async Task ExecutarEmTeste(Func<string, string, Task> falar,
+    internal Task ExecutarEmTeste(Func<string, string, Task> falar,
         Func<string, TipoExercicio, ExercicioBase, Task> exercicio,
         IReadOnlyDictionary<string, Func<Task>> acoes, CancellationToken cancelamento = default,
-        string cursor = null, Func<string, Task> depoisDaEtapa = null)
+        string cursor = null, Func<string, Task> depoisDaEtapa = null) =>
+        ExecutarTrecho(falar, exercicio, acoes, cancelamento, cursor, depoisDaEtapa);
+
+    internal async Task ExecutarTrecho(Func<string, string, Task> falar,
+        Func<string, TipoExercicio, ExercicioBase, Task> exercicio,
+        IReadOnlyDictionary<string, Func<Task>> acoes, CancellationToken cancelamento = default,
+        string cursor = null, Func<string, Task> depoisDaEtapa = null, Func<string, bool> pararDepois = null)
     {
         if (falar == null || exercicio == null || acoes == null
             || etapas.Where(e => e.Tipo == "action").Any(e => !acoes.TryGetValue(e.Id, out var acao) || acao == null))
@@ -565,6 +702,277 @@ internal sealed class RoteiroDinamico
             }
             cancelamento.ThrowIfCancellationRequested();
             if (depoisDaEtapa != null) await depoisDaEtapa(etapa.Id);
+            if (pararDepois?.Invoke(etapa.Id) == true) return;
         }
     }
 }
+
+#if UNITY_EDITOR
+internal sealed class ApresentadorCollege
+{
+    internal readonly InteracaoNPC Npc;
+    internal readonly ModalExercicio Modal;
+    internal readonly UnityEngine.GameObject Legenda;
+    internal readonly string Saudacao;
+    internal readonly Func<string, bool, Task> Falar;
+    internal readonly Func<TipoExercicio, ExercicioBase, Action<bool?>, CancellationToken, Action<ModalExercicio>, Task> Exercicio;
+    internal readonly Action Travar;
+    internal readonly Action Liberar;
+    internal readonly Func<Task> Enquadrar;
+    internal readonly Action Limpar;
+    internal readonly Func<DocumentoCursoCollege> Documento;
+    internal readonly Func<Task<bool>> ConfirmarDocumento;
+
+    internal ApresentadorCollege(
+        InteracaoNPC Npc,
+        ModalExercicio Modal,
+        UnityEngine.GameObject Legenda,
+        string Saudacao,
+        Func<string, bool, Task> Falar,
+        Func<TipoExercicio, ExercicioBase, Action<bool?>, CancellationToken, Action<ModalExercicio>, Task> Exercicio,
+        Action Travar,
+        Action Liberar,
+        Func<Task> Enquadrar,
+        Action Limpar,
+        Func<DocumentoCursoCollege> Documento,
+        Func<Task<bool>> ConfirmarDocumento = null)
+    {
+        this.Npc = Npc;
+        this.Modal = Modal;
+        this.Legenda = Legenda;
+        this.Saudacao = Saudacao;
+        this.Falar = Falar;
+        this.Exercicio = Exercicio;
+        this.Travar = Travar;
+        this.Liberar = Liberar;
+        this.Enquadrar = Enquadrar;
+        this.Limpar = Limpar;
+        this.Documento = Documento;
+        this.ConfirmarDocumento = ConfirmarDocumento;
+    }
+}
+
+internal static class RoteiroCollegeDinamico
+{
+    private const string InicioRecepcao = "college.reception.start";
+    private const string FimRecepcao = "college.reception.finished";
+    private const string InicioSecretaria = "college.secretary.start";
+    private const string FimSecretaria = "college.secretary.finished";
+    private const string OferecerDocumento = "college.document.offer";
+    private const string LerDocumento = "college.document.read";
+    private const string AguardarDocumento = "college.document.wait";
+    private const string InicioAulas = "college.class_start.completed";
+
+    private static T Buscar<T>() where T : UnityEngine.Object =>
+        UnityEngine.Object.FindAnyObjectByType<T>(UnityEngine.FindObjectsInactive.Include);
+
+    private static ApresentadorCollege Apresentador(string npc) => npc switch
+    {
+        MissoesCollege.Recepcao => Buscar<RecepcionistCollegeNPC>()?.ApresentadorCollege(),
+        MissoesCollege.Secretaria => Buscar<SecretaryCollegeNPC>()?.ApresentadorCollege(),
+        _ => null
+    };
+
+    internal static bool PodeAtender(InteracaoNPC npc) =>
+        CheckpointDinamicoEditor.Ativo is not { College: true } piloto || piloto.AtorCollege == npc.CheckpointNpcKey;
+
+    internal static async Task Retomar()
+    {
+        if (CheckpointDinamicoEditor.Ativo is not { College: true } piloto) return;
+        var snapshot = (JObject)piloto.Estado?["snapshot"];
+        string cursor = (string)snapshot?["cursor"];
+        int visita = SessaoCenario.Atual.Versao;
+        try
+        {
+            if (cursor == InicioSecretaria)
+            {
+                Emitir(MissoesCollege.FimConversa, MissoesCollege.Recepcao);
+                var selecao = Buscar<ModalSelecaoCenario>();
+                if (selecao != null)
+                    CheckpointJogo.AplicarPoseDaRetomada(selecao, snapshot["pose"] as JObject, MissoesCollege.Cenario, false, null);
+                return;
+            }
+
+            var ator = Apresentador(piloto.AtorCollege ?? MissoesCollege.Secretaria);
+            if (ator == null || ator.Npc == null)
+                throw new InvalidOperationException("O NPC do checkpoint do College está indisponível.");
+            await ator.Npc.ExecutarRoteiroRetomado(visita, () => Atender(piloto, ator, true),
+                atendimentoConcluido: () => (bool?)piloto.Estado?["snapshot"]?["missions"]?[
+                    ator.Npc.CheckpointNpcKey == MissoesCollege.Recepcao ? FimRecepcao : FimSecretaria] == true);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception erro)
+        {
+            CheckpointJogo.DiagnosticarFalha("College dynamic pilot", erro, null);
+        }
+    }
+
+    private static void Emitir(string tipo, string alvo) =>
+        MissionManager.Instance?.RegistrarEventoCollege(tipo, alvo);
+
+    internal static async Task Atender(CheckpointDinamicoEditor piloto, ApresentadorCollege ator, bool retomada)
+    {
+        var sessao = SessaoCenario.Atual;
+        int visita = sessao.Versao;
+        using var vida = CancellationTokenSource.CreateLinkedTokenSource(piloto.Token, ator.Npc.destroyCancellationToken);
+        var token = vida.Token;
+        string npc = ator.Npc.CheckpointNpcKey;
+        var passos = (JArray)piloto.Manifesto["steps"];
+        DocumentoCursoCollege documento = null;
+        Task consulta = null;
+        void Validar()
+        {
+            token.ThrowIfCancellationRequested();
+            if (ator.Npc == null || !sessao.Permite(MissoesCollege.Cenario, visita))
+                throw new OperationCanceledException();
+        }
+        void RegistrarConsulta()
+        {
+            string passo = (string)piloto.Estado?["snapshot"]?["cursor"];
+            consulta = piloto.Registrar(new JObject { ["kind"] = "document_read", ["step_id"] = passo }, token);
+        }
+        Task Evento(string tipo, string alvo)
+        {
+            Emitir(tipo, alvo);
+            return Task.CompletedTask;
+        }
+
+        try
+        {
+            Validar();
+            if (!retomada && !PodeAtender(ator.Npc)) throw new OperationCanceledException();
+            if (piloto.Estado == null)
+                await piloto.Registrar(new JObject { ["kind"] = "start", ["greeting"] = ator.Saudacao },
+                    token, aguardarServidor: !piloto.TemManifesto);
+            var estado = piloto.Estado;
+            var snapshot = (JObject)estado["snapshot"];
+            string cursor = (string)snapshot["cursor"];
+            if (cursor == null || piloto.RevisaoDeCenarioPronta(snapshot))
+            {
+                await piloto.ContinuarTrilha(token);
+                return;
+            }
+            string Contexto(string fala) => fala.Replace("{{greeting}}", (string)snapshot["greeting"] ?? ator.Saudacao);
+            var roteiro = RoteiroDinamico.ValidarManifesto(piloto.Manifesto, (string)estado["script_digest"], Contexto);
+            if (roteiro.NpcDaEtapa(cursor) != npc)
+                throw new InvalidOperationException("O checkpoint pertence a outro atendimento.");
+            var avaliacao = AvaliacaoRoteiroDinamico.RestaurarEmTeste(roteiro, estado);
+            var revisao = RevisaoManager.Instance;
+            if (revisao == null) throw new InvalidOperationException("Revisão do College indisponível.");
+            void Barra() => ProgressoNivelManager.Instance?.AtualizarVisual(piloto.Aproveitamento(avaliacao));
+            var ultimaFala = passos.TakeWhile(p => (string)p["step_id"] != cursor)
+                .LastOrDefault(p => (string)p["npc"] == npc && (string)p["kind"] == "line");
+            string contextoExercicio = ultimaFala == null ? null : Contexto((string)ultimaFala["text"]);
+
+            var marcos = snapshot["missions"];
+            int indiceOferta = passos.IndexOf(passos.FirstOrDefault(p => (string)p["step_id"] == OferecerDocumento));
+            string falaOferta = indiceOferta < 0 ? null : (string)passos[indiceOferta + 1]["step_id"];
+            if (ator.Documento != null && indiceOferta >= 0)
+            {
+                documento = ator.Documento();
+                if (documento == null)
+                    throw new InvalidOperationException("Documento do College indisponível.");
+                documento.Resetar();
+                bool lido = (bool?)marcos?[LerDocumento] == true;
+                if ((bool?)marcos?[OferecerDocumento] == true && (cursor != falaOferta || lido))
+                {
+                    if (!documento.Disponibilizar(sessao.Nivel))
+                        throw new InvalidOperationException("Não foi possível restaurar o documento.");
+                    documento.RestaurarConsulta(lido);
+                }
+                documento.ConsultaConfirmada += RegistrarConsulta;
+            }
+
+            if ((bool?)marcos?[FimRecepcao] == true) await Evento(MissoesCollege.FimConversa, MissoesCollege.Recepcao);
+            if ((bool?)marcos?[InicioSecretaria] == true) await Evento(MissoesCollege.InicioConversa, MissoesCollege.Secretaria);
+            if ((bool?)marcos?[InicioAulas] == true) await Evento(MissoesCollege.ExercicioEncerrado, MissoesCollege.InicioAulas);
+            if ((bool?)marcos?[LerDocumento] == true) await Evento(MissoesCollege.Marco, MissoesCollege.DocumentoConsultado);
+            if ((bool?)marcos?[FimSecretaria] == true) await Evento(MissoesCollege.FimConversa, MissoesCollege.Secretaria);
+
+            GameProgress.EstaEmDialogo = true;
+            ator.Travar();
+            if (retomada)
+            {
+                var selecao = Buscar<ModalSelecaoCenario>();
+                if (selecao != null && cursor is AguardarDocumento or "college.review")
+                    CheckpointJogo.AplicarPoseDaRetomada(selecao, snapshot["pose"] as JObject, MissoesCollege.Cenario, false, null);
+                else if (selecao != null)
+                {
+                    selecao.PosicionarJuntoAoNpcCheckpoint(ator.Npc);
+                    await ator.Enquadrar();
+                }
+            }
+            Validar();
+
+            var acoes = new Dictionary<string, Func<Task>>
+            {
+                [InicioRecepcao] = () => Task.CompletedTask,
+                [FimRecepcao] = () => Evento(MissoesCollege.FimConversa, MissoesCollege.Recepcao),
+                [InicioSecretaria] = () => Evento(MissoesCollege.InicioConversa, MissoesCollege.Secretaria),
+                [FimSecretaria] = () => Evento(MissoesCollege.FimConversa, MissoesCollege.Secretaria),
+                [InicioAulas] = () => Evento(MissoesCollege.ExercicioEncerrado, MissoesCollege.InicioAulas),
+                [OferecerDocumento] = () => Task.CompletedTask,
+                [AguardarDocumento] = async () =>
+                {
+                    ator.Limpar();
+                    if (!await ator.ConfirmarDocumento())
+                        throw new InvalidOperationException("A consulta ao documento é obrigatória.");
+                    if (consulta != null) await consulta;
+                },
+                ["college.review"] = () => revisao.ApresentarRevisaoDinamicaEmTeste(ator.Npc, ator.Modal,
+                    ator.Legenda, avaliacao, Barra, token, piloto, id => Apresentador(roteiro.NpcDaEtapa(id)))
+            };
+            revisao.IniciarCenario(MissoesCollege.Cenario);
+            Barra();
+            await roteiro.ExecutarTrecho(async (id, fala) =>
+            {
+                Validar();
+                contextoExercicio = fala;
+                await ator.Falar(fala, id == falaOferta);
+                if (consulta != null) await consulta;
+            }, async (id, tipo, modelo) =>
+            {
+                Validar();
+                bool registrado = false;
+                await ator.Exercicio(tipo, modelo, correto =>
+                {
+                    registrado = avaliacao.RegistrarResultadoApresentado(id, correto, false, contextoExercicio);
+                    if (registrado) Barra();
+                }, token, painel => painel.ConfigurarCheckpointDinamico(piloto, id, "normal", token));
+                if (!registrado) throw new InvalidOperationException("Exercício terminou sem resultado: " + id);
+            }, acoes, token, cursor, async id =>
+            {
+                if (id == piloto.EtapaRevisao)
+                {
+                    await piloto.ContinuarTrilha(token);
+                    return;
+                }
+                if ((string)piloto.Estado?["snapshot"]?["cursor"] == id)
+                    await piloto.Registrar(new JObject { ["kind"] = "advance", ["step_id"] = id }, token);
+                if (id == FimRecepcao)
+                    await piloto.SalvarManual(token, reprocessarPendente: false);
+            }, pararDepois: id => id == FimRecepcao);
+        }
+        catch (Exception erro) when (!retomada && erro is not OperationCanceledException)
+        {
+            CheckpointJogo.DiagnosticarFalha("College dynamic pilot", erro, ator.Npc);
+            throw new OperationCanceledException("Atendimento interrompido.", erro);
+        }
+        finally
+        {
+            if (documento != null)
+            {
+                documento.ConsultaConfirmada -= RegistrarConsulta;
+                documento.ResetarVisita(visita);
+            }
+            if (ator.Npc != null && sessao.Permite(MissoesCollege.Cenario, visita) && CheckpointJogo.Instance == null)
+            {
+                ator.Limpar();
+                if (ator.Modal != null) ator.Modal.Fechar();
+                GameProgress.EstaEmDialogo = false;
+                ator.Liberar();
+            }
+        }
+    }
+}
+#endif

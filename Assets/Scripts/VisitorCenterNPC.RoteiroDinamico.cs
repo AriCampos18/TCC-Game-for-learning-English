@@ -327,7 +327,30 @@ internal sealed class CheckpointDinamicoEditor
     internal JObject Manifesto => manifesto;
     internal bool Hotel => (int?)manifesto?["scenario_id"] == 4;
     internal bool Loja => (int?)manifesto?["scenario_id"] == 3;
-    internal string EtapaRevisao => Loja ? "clothing.review" : Hotel ? "hotel.review" : "visitor.review";
+    internal bool College => (int?)manifesto?["scenario_id"] == 8;
+    private JToken baseDoCursor, eventoDoCursor, manifestoDoCursor;
+    private string atorDoCursor;
+    internal string AtorCollege
+    {
+        get
+        {
+            var confirmado = local.Pendente != null ? local.MarcoAnterior : local.Atual;
+            var ultimo = local.EventosDinamicos.LastOrDefault();
+            if (!ReferenceEquals(confirmado, baseDoCursor) || !ReferenceEquals(ultimo, eventoDoCursor)
+                || !ReferenceEquals(manifesto, manifestoDoCursor))
+            {
+                var estado = Estado;
+                string cursor = (string)estado?["snapshot"]?["cursor"];
+                atorDoCursor = estado == null ? MissoesCollege.Recepcao
+                    : (string)((JArray)manifesto["steps"]).FirstOrDefault(p => (string)p["step_id"] == cursor)?["npc"];
+                baseDoCursor = confirmado;
+                eventoDoCursor = ultimo;
+                manifestoDoCursor = manifesto;
+            }
+            return atorDoCursor;
+        }
+    }
+    internal string EtapaRevisao => College ? "college.review" : Loja ? "clothing.review" : Hotel ? "hotel.review" : "visitor.review";
 
     internal static Func<string, string> ContextoHotel(JObject estado)
     {
@@ -363,7 +386,7 @@ internal sealed class CheckpointDinamicoEditor
     internal async Task ContinuarTrilha(CancellationToken ct)
     {
         var snapshot = Estado?["snapshot"] as JObject;
-        if (Hotel || Loja ? RevisaoDeCenarioPronta(snapshot) : RevisaoProntaParaFinalizar(snapshot))
+        if (Hotel || Loja || College ? RevisaoDeCenarioPronta(snapshot) : RevisaoProntaParaFinalizar(snapshot))
             await Registrar(new JObject { ["kind"] = "advance", ["step_id"] = EtapaRevisao }, ct);
         Debug.Log("[Piloto Visitor Center] Sincronizando a conclusão da revisão.");
         await Sincronizar(ct);
@@ -393,6 +416,8 @@ internal sealed class CheckpointDinamicoEditor
         (string)snapshot?["cursor"] == EtapaRevisao
         && snapshot["results"] is JObject resultados && resultados.Count == (int?)snapshot["planned"]
         && snapshot["review"] is JArray fila && JToken.DeepEquals(fila, snapshot["review_done"])
+        && (!College || !(manifesto["steps"] as JArray).Any(e => (string)e["step_id"] == "college.document.offer")
+            || (bool?)snapshot["missions"]?["college.document.read"] == true)
         && (!Loja || (bool?)snapshot["missions"]?["clothing.fitting.complete"] == true)
         && (manifesto["steps"] as JArray).Where(e => (string)e["kind"] == "action"
                 && (string)e["step_id"] != EtapaRevisao)
@@ -425,10 +450,11 @@ internal sealed class CheckpointDinamicoEditor
         finally { fila.Release(); }
         var snapshot = Estado?["snapshot"] as JObject;
         string cursor = (string)snapshot?["cursor"];
-        if (cursor is "visitor.park.arrive" or "visitor.park.dwell" or "visitor.arrival_association" or "visitor.review")
+        if (cursor is "visitor.park.arrive" or "visitor.park.dwell" or "visitor.arrival_association" or "visitor.review"
+            or "college.secretary.start" or "college.document.wait" or "college.review")
         {
             var selecao = UnityEngine.Object.FindAnyObjectByType<ModalSelecaoCenario>(FindObjectsInactive.Include);
-            var pose = CheckpointJogo.PoseLivre(selecao, "Visitor Center");
+            var pose = CheckpointJogo.PoseLivre(selecao, College ? "College" : "Visitor Center");
             if (pose != null && !JToken.DeepEquals(pose, snapshot["pose"]))
                 await Registrar(new JObject { ["kind"] = "pose", ["step_id"] = cursor, ["pose"] = pose }, ct);
         }
@@ -679,6 +705,9 @@ internal sealed class CheckpointDinamicoEditor
                         snapshot["greeting"] = saudacao;
                     if (Hotel) snapshot["checkout_date"] = evento["checkout_date"].DeepClone();
                     break;
+                case "document_read":
+                    snapshot["missions"]["college.document.read"] = true;
+                    break;
                 case "fitting_complete":
                     snapshot["missions"]["clothing.fitting.complete"] = true;
                     break;
@@ -689,11 +718,12 @@ internal sealed class CheckpointDinamicoEditor
                         "action.conversation.finished" => "conversation", "visitor.park.release" => "park_released",
                         "visitor.park.arrive" => "park_arrived", "visitor.park.dwell" => "park_completed", _ => null
                     };
-                    if ((Hotel || Loja) && id != EtapaRevisao && indice >= 0 && (string)etapas[indice]["kind"] == "action")
+                    if ((Hotel || Loja || College) && id != EtapaRevisao && indice >= 0 && (string)etapas[indice]["kind"] == "action")
                         marco = id;
-                    if (!Hotel && !Loja && marco == null && MissoesVisitorCenter.EventosDoRoteiro((string)manifesto["level"]).Any(e => e.Id == id))
+                    if (!Hotel && !Loja && !College && marco == null && MissoesVisitorCenter.EventosDoRoteiro((string)manifesto["level"]).Any(e => e.Id == id))
                         marco = id;
                     if (marco != null) snapshot["missions"][marco] = true;
+                    if (College && id == "college.secretary.start") snapshot["pose"] = JValue.CreateNull();
                     break;
                 case "skip":
                     snapshot["results"][id] = "skipped";
@@ -739,7 +769,7 @@ internal sealed class CheckpointDinamicoEditor
                         {
                             ((JArray)snapshot["review"]).Add(id);
                             string fala = (string)etapas.Take(indice).Reverse()
-                                .FirstOrDefault(e => (string)e["kind"] == "line")?["text"];
+                                .FirstOrDefault(e => (string)e["kind"] == "line" && (string)e["npc"] == (string)etapas[indice]["npc"])?["text"];
                             snapshot["review_context"][id] = Hotel ? ContextoHotel(snapshot)(fala)
                                 : fala?.Replace("{{greeting}}", (string)snapshot["greeting"] ?? "");
                         }

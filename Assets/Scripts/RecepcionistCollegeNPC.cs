@@ -970,7 +970,24 @@ else if (nivelAtual == "A2-B1")
 
     protected override bool PermitirReinteracaoAposConclusao => true;
 
-    protected override Task IniciarInteracao() => ExecutarAtendimento(0);
+    protected override Task IniciarInteracao()
+    {
+#if UNITY_EDITOR
+        if (CheckpointDinamicoEditor.Ativo is { College: true } piloto)
+            return RoteiroCollegeDinamico.Atender(piloto, ApresentadorCollege(), false);
+#endif
+        return ExecutarAtendimento(0);
+    }
+
+#if UNITY_EDITOR
+    internal ApresentadorCollege ApresentadorCollege() => new(this, modalExercicio, modalLegendaComum,
+        cumprimento, (texto, _) => PlayAudioETexto(texto, true), ApresentarExercicioCollege, TravarControlePlayer, LiberarControlePlayer,
+        async () => { FocarFalaRetomada(); await VirarParaPlayer(); }, () => { if (modalLegendaComum != null) modalLegendaComum.SetActive(false); if (textoPularDialogoComum != null) textoPularDialogoComum.gameObject.SetActive(false); }, null);
+#endif
+#if UNITY_EDITOR
+    public override bool PodeInteragir() => base.PodeInteragir() && RoteiroCollegeDinamico.PodeAtender(this);
+#endif
+
 
     private async Task ExecutarAtendimento(int inicio)
     {
@@ -1167,7 +1184,11 @@ else if (nivelAtual == "A2-B1")
         return AbrirExercicio(tipo, fallback);
     }
 
-    public async Task AbrirExercicio(TipoExercicio tipo, ExercicioBase ex)
+    public Task AbrirExercicio(TipoExercicio tipo, ExercicioBase ex) => ApresentarExercicioCollege(tipo, ex);
+
+    private async Task ApresentarExercicioCollege(TipoExercicio tipo, ExercicioBase ex,
+        Action<bool?> resultado = null, System.Threading.CancellationToken token = default,
+        Action<ModalExercicio> configurar = null)
     {
         //Debug.Log("Abrindo exercício: " + tipo);
 
@@ -1182,7 +1203,8 @@ else if (nivelAtual == "A2-B1")
 
         DefinirCursorDesktop(true);
 
-        modalExercicio.Abrir(tipo, ex, this);
+        modalExercicio.Abrir(tipo, ex, this, resultadoEmTeste: resultado);
+        configurar?.Invoke(modalExercicio);
 
         if (legenda != null) 
         {
@@ -1191,6 +1213,9 @@ else if (nivelAtual == "A2-B1")
 
         while (!modalExercicio.exercicioFinalizado)
         {
+            token.ThrowIfCancellationRequested();
+            if (resultado != null && (modalExercicio.panel == null || !modalExercicio.panel.activeInHierarchy))
+                throw new OperationCanceledException("Exercício fechado antes do resultado.");
             await Task.Yield();
         }
 
@@ -1210,9 +1235,12 @@ else if (nivelAtual == "A2-B1")
         }
     }
 
-    private async Task PlayAudioETexto(int indiceDialogo, bool mostrarLegenda = true)
+    private Task PlayAudioETexto(int indiceDialogo, bool mostrarLegenda = true) =>
+        PlayAudioETexto(dialogoAtual[indiceDialogo], mostrarLegenda);
+
+    private async Task PlayAudioETexto(string texto, bool mostrarLegenda)
     {
-        ultimaFraseDita = dialogoAtual[indiceDialogo];
+        ultimaFraseDita = texto;
         await ApresentarFalaDoRoteiro(backendManagerComum, audioSourceComum, idNpcParaVoz,
             nomeExibicaoLegenda, ultimaFraseDita, modalLegendaComum, textoPularDialogoComum,
             mostrarLegenda: mostrarLegenda);

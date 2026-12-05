@@ -520,6 +520,8 @@ public sealed class AuthenticationUIController : MonoBehaviour
             retomar = recepcao.RetomarPilotoHotel;
         if (idCenario == 3 && FindAnyObjectByType<ClothingSellerNPC>(FindObjectsInactive.Include) is { } vendedor && vendedor != null)
             retomar = vendedor.RetomarPilotoLoja;
+        if (idCenario == 8)
+            retomar = RoteiroCollegeDinamico.Retomar;
         if (selecao == null || final == null || retomar == null)
             throw new InvalidOperationException("O piloto requer a cena demo_city_night.");
         anterior?.Descartar();

@@ -681,7 +681,8 @@ public class RevisaoManager : MonoBehaviour
 #if UNITY_EDITOR
     internal async Task ApresentarRevisaoDinamicaEmTeste(InteracaoNPC npc, ModalExercicio modal,
         GameObject legenda, AvaliacaoRoteiroDinamico avaliacao, System.Action atualizarBarra, CancellationToken token,
-        CheckpointDinamicoEditor checkpoint = null)
+        CheckpointDinamicoEditor checkpoint = null,
+        System.Func<string, ApresentadorCollege> resolverApresentador = null)
     {
         string cenario = npc.Cenario;
         if (CheckpointJogo.Instance != null || !SessaoCenario.Atual.Permite(cenario, visitaAtual))
@@ -707,7 +708,11 @@ public class RevisaoManager : MonoBehaviour
             string contextoVisual = !speakingLivre && item.Tipo is
                 (TipoExercicio.Speaking or TipoExercicio.Alternativas or TipoExercicio.Writing) ? item.Contexto : null;
             bool registrado = false;
-            bool abriu = await AbrirExercicioRevisao(modal, npc, legenda, item.Tipo, item.Modelo,
+            var apresentador = resolverApresentador?.Invoke(item.StepId);
+            if (resolverApresentador != null && (apresentador?.Npc == null || apresentador.Modal == null))
+                throw new System.InvalidOperationException("NPC da revisão indisponível: " + item.StepId);
+            bool abriu = await AbrirExercicioRevisao(apresentador?.Modal ?? modal, apresentador?.Npc ?? npc,
+                apresentador?.Legenda ?? legenda, item.Tipo, item.Modelo,
                 contextoVisual: contextoVisual, resultadoEmTeste: correto =>
                 {
                     if (!avaliacao.RegistrarResultadoApresentado(item.StepId, correto, true, item.Contexto)) return;
