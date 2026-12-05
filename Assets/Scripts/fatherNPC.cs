@@ -748,7 +748,11 @@ else if (nivelAtual == "A2-B1")
         await AbrirExercicio(ObterTipoExercicio(exerciciosCompletarFrase[0]), exerciciosCompletarFrase[0]);
     }*/
 
-    public async Task AbrirExercicio(TipoExercicio tipo, ExercicioBase ex)
+    public Task AbrirExercicio(TipoExercicio tipo, ExercicioBase ex) => ApresentarExercicioHome(tipo, ex);
+
+    private async Task ApresentarExercicioHome(TipoExercicio tipo, ExercicioBase ex,
+        System.Action<bool?> resultado = null, System.Threading.CancellationToken token = default,
+        System.Action<ModalExercicio> configurar = null)
     {
         //Debug.Log("Abrindo exercício: " + tipo);
 
@@ -763,7 +767,8 @@ else if (nivelAtual == "A2-B1")
 
         DefinirCursorDesktop(true);
 
-        modalExercicio.Abrir(tipo, ex, this);
+        modalExercicio.Abrir(tipo, ex, this, resultadoEmTeste: resultado);
+        configurar?.Invoke(modalExercicio);
 
         if (legenda != null) 
         {
@@ -772,6 +777,9 @@ else if (nivelAtual == "A2-B1")
 
         while (!modalExercicio.exercicioFinalizado)
         {
+            token.ThrowIfCancellationRequested();
+            if (resultado != null && (modalExercicio.panel == null || !modalExercicio.panel.activeInHierarchy))
+                throw new System.OperationCanceledException();
             await Task.Yield();
         }
 
@@ -854,9 +862,22 @@ else if (nivelAtual == "A2-B1")
         LiberarControlePlayer();
     }
 
-    private async Task PlayAudioETexto(int i)
+#if UNITY_EDITOR
+    internal ApresentadorDinamico ApresentadorHome() => new(this, modalExercicio, modalLegenda,
+        null, (texto, _) => PlayAudioETexto(texto), ApresentarExercicioHome,
+        TravarControlePlayer, LiberarControlePlayer, async () => { FocarFalaRetomada(); await VirarParaPlayer(); },
+        () =>
+        {
+            if (modalLegenda != null) modalLegenda.SetActive(false);
+            if (textoPularDialogo != null) textoPularDialogo.gameObject.SetActive(false);
+        }, null);
+#endif
+
+    private Task PlayAudioETexto(int i) => PlayAudioETexto(dialogoAtual[i]);
+
+    private async Task PlayAudioETexto(string texto)
     {
-        ultimaFraseDita = dialogoAtual[i];
+        ultimaFraseDita = texto;
         await ApresentarFalaDoRoteiro(backendManager, audioSource, idNpcParaVoz,
             nomeExibicaoLegenda, ultimaFraseDita, modalLegenda, textoPularDialogo);
     }

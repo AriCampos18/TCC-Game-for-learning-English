@@ -203,7 +203,7 @@ public sealed partial class ModalGerenciarExercicios : MonoBehaviour
             await salvamentoRascunhos;
             if (!Vigente()) return;
             var gerente = ExerciseManager.Instance;
-            if (cenario is 3 or 4 or 6 or 8)
+            if (cenario is 1 or 2 or 3 or 4 or 5 or 6 or 7 or 8)
             {
                 if (gerente == null)
                     throw new InvalidOperationException("Catálogo administrativo indisponível.");
@@ -212,7 +212,7 @@ public sealed partial class ModalGerenciarExercicios : MonoBehaviour
                     null, token, exigirBaseAdministrativa: true);
                 if (!Vigente()) return;
                 if (respostaVisitor?["data"] is Newtonsoft.Json.Linq.JObject dados
-                    && (string)dados["manifest"]?["authoring_format"] is ("visitor_a1" or "visitor_dynamic" or "hotel_dynamic" or "clothing_dynamic" or "college_dynamic"))
+                    && (string)dados["manifest"]?["authoring_format"] is ("visitor_a1" or "visitor_dynamic" or "hotel_dynamic" or "clothing_dynamic" or "college_dynamic" or "airport_dynamic" or "home_dynamic" or "market_dynamic" or "restaurant_dynamic"))
                 {
                     ExibirBaseDinamica(dados);
                     if (!RascunhoPendente) status.text = $"{CheckpointJogo.NomeCenario(cenario)} {nivel} · base {dados["base_version_id"]}";

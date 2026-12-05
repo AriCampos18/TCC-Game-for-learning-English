@@ -117,6 +117,16 @@ public class PortaAutomatica : MonoBehaviour
             MissionManager.Instance.ConcluirMissaoMarket("pegar_sacola", "marco_fluxo", "saida_market");
         }
 
+#if UNITY_EDITOR
+        if (CheckpointDinamicoEditor.Ativo is { Market: true } piloto)
+        {
+            var conclusao = RoteiroMarketDinamico.EncerrarNaSaida(piloto, cashier);
+            while (!conclusao.IsCompleted) yield return null;
+            if (conclusao.Status != System.Threading.Tasks.TaskStatus.RanToCompletion || !conclusao.Result)
+                finalJaMostrado = false;
+            yield break;
+        }
+#endif
         var atividades = cashier.ExecutarAtividadesAposSaida();
         while (!atividades.IsCompleted)
             yield return null;

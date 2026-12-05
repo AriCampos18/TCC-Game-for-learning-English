@@ -1,4 +1,10 @@
 using System;
+#if UNITY_EDITOR
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using Newtonsoft.Json.Linq;
+#endif
 using UnityEngine;
 using System.Threading.Tasks;
 
@@ -16,6 +22,18 @@ public class FamiliaManager : MonoBehaviour
 
     public async Task IniciarVisita()
     {
+#if UNITY_EDITOR
+        if (CheckpointDinamicoEditor.Ativo is { Home: true } piloto)
+        {
+            try { await ExecutarPilotoHome(piloto, piloto.Estado != null); }
+            catch (Exception erro) when (erro is not OperationCanceledException)
+            {
+                CheckpointJogo.DiagnosticarFalha("Home dynamic pilot", erro, this);
+                throw new OperationCanceledException("Atendimento interrompido.", erro);
+            }
+            return;
+        }
+#endif
         int visita = SessaoCenario.Atual.Versao;
         if (!SessaoCenario.Atual.Permite("Home") || visitaEmAndamento || visitaComAssociacaoAposSaida == visita)
             return;
@@ -67,6 +85,215 @@ public class FamiliaManager : MonoBehaviour
             visitaEmAndamento = false;
         }
     }
+
+#if UNITY_EDITOR
+    internal bool VisitaDinamicaEmAndamento => visitaEmAndamento;
+
+    internal static bool PassoComPoseLivre(string id, string nivel)
+    {
+        if (id == null) return false;
+        int ordemAssociacao = nivel switch
+        {
+            "A1" => 9, "A1-A2" or "A2-B1" => 13, "A2" or "B1" => 10, _ => 0
+        };
+        return id.StartsWith("home.explore.", StringComparison.Ordinal) ||
+            id is "home.dinner.table" or "home.dinner.fade" or "home.exit" or "home.review" ||
+            id == $"exercise.mother_npc.farewell.{ordemAssociacao}";
+    }
+
+    internal async Task RetomarPilotoHome()
+    {
+        if (CheckpointDinamicoEditor.Ativo is not { Home: true } piloto) return;
+        try { await ExecutarPilotoHome(piloto, true); }
+        catch (OperationCanceledException) { }
+        catch (Exception erro) { CheckpointJogo.DiagnosticarFalha("Home dynamic pilot", erro, this); }
+    }
+
+    private static (string tipo, string alvo) EventoPilotoHome(string id)
+    {
+        const string prefixo = "home.event.";
+        if (id.StartsWith(prefixo, StringComparison.Ordinal))
+        {
+            var evento = id.Substring(prefixo.Length).Split('.', 2);
+            return (evento[0], evento[0] == "exercicio_encerrado" ? evento[1].Replace('.', '/') : evento[1]);
+        }
+        if (id.StartsWith("home.explore.", StringComparison.Ordinal))
+            return ("permanencia_confirmada", id.Substring("home.explore.".Length));
+        return id switch
+        {
+            "home.dinner.fade" => ("marco_fluxo", "jantar_concluido"),
+            "home.dialogue.finished" => ("marco_fluxo", "dialogos_concluidos"),
+            "home.exit" => ("marco_fluxo", "saida_home"),
+            _ => (null, null)
+        };
+    }
+
+    private static void EmitirEventoPilotoHome(string id)
+    {
+        var (tipo, alvo) = EventoPilotoHome(id);
+        if (tipo != null) Emitir(tipo, alvo);
+    }
+
+    private async Task ExecutarPilotoHome(CheckpointDinamicoEditor piloto, bool retomada)
+    {
+        int visita = SessaoCenario.Atual.Versao;
+        if (visitaEmAndamento || !SessaoCenario.Atual.Permite("Home", visita))
+            return;
+        if (mae == null || pai == null || irmao == null)
+            throw new InvalidOperationException("Os familiares do Home precisam estar vinculados ao FamiliaManager.");
+
+        using var vida = CancellationTokenSource.CreateLinkedTokenSource(piloto.Token, destroyCancellationToken);
+        var token = vida.Token;
+        var atores = new Dictionary<string, ApresentadorDinamico>
+        {
+            ["mother_npc"] = mae.ApresentadorHome(),
+            ["father_npc"] = pai.ApresentadorHome(),
+            ["brother_npc"] = irmao.ApresentadorHome()
+        };
+        visitaEmAndamento = true;
+        void Validar()
+        {
+            token.ThrowIfCancellationRequested();
+            if (!SessaoCenario.Atual.Permite("Home", visita)) throw new OperationCanceledException();
+        }
+
+        async Task AguardarPiloto(Func<Task> aguardar)
+        {
+            mae.LiberarControlePlayer();
+            try { await aguardar(); }
+            finally
+            {
+                if (mae != null && SessaoCenario.Atual.Permite("Home", visita))
+                    mae.TravarControlePlayer();
+            }
+            Validar();
+        }
+
+        try
+        {
+            if (piloto.Estado == null)
+                await piloto.Registrar(new JObject { ["kind"] = "start" }, token,
+                    aguardarServidor: !piloto.TemManifesto);
+
+            var estado = piloto.Estado;
+            var snapshot = (JObject)estado["snapshot"];
+            string cursor = (string)snapshot["cursor"];
+            if (cursor == null || piloto.RevisaoDeCenarioPronta(snapshot))
+            {
+                await piloto.ContinuarTrilha(token);
+                return;
+            }
+
+            var roteiro = RoteiroDinamico.ValidarManifesto(piloto.Manifesto, (string)estado["script_digest"]);
+            var passos = (JArray)piloto.Manifesto["steps"];
+            var avaliacao = AvaliacaoRoteiroDinamico.RestaurarEmTeste(roteiro, estado);
+            var revisao = RevisaoManager.Instance;
+            if (revisao == null) throw new InvalidOperationException("Revisão do Home indisponível.");
+            var contexto = new Dictionary<string, string>();
+            foreach (var passo in passos.TakeWhile(p => (string)p["step_id"] != cursor))
+                if ((string)passo["kind"] == "line")
+                    contexto[(string)passo["npc"]] = (string)passo["text"];
+            foreach (var par in atores)
+                par.Value.Npc.ultimaFraseDita = contexto.GetValueOrDefault(par.Key) ?? "";
+
+            GameProgress.EstaEmDialogo = true;
+            mae.TravarControlePlayer();
+            if (retomada)
+            {
+                foreach (var passo in passos)
+                {
+                    string id = (string)passo["step_id"];
+                    if ((bool?)snapshot["missions"]?[id] == true)
+                        EmitirEventoPilotoHome(id);
+                }
+
+                var selecao = FindAnyObjectByType<ModalSelecaoCenario>(FindObjectsInactive.Include);
+                if (selecao != null)
+                {
+                    if (PassoComPoseLivre(cursor, SessaoCenario.Atual.Nivel))
+                        CheckpointJogo.AplicarPoseDaRetomada(selecao, snapshot["pose"] as JObject, "Home", false, null);
+                    else
+                    {
+                        var ator = atores[roteiro.NpcDaEtapa(cursor)];
+                        selecao.PosicionarJuntoAoNpcCheckpoint(ator.Npc);
+                        await ator.Enquadrar();
+                    }
+                }
+            }
+            Validar();
+
+            void Barra() => ProgressoNivelManager.Instance?.AtualizarVisual(piloto.Aproveitamento(avaliacao));
+            var acoes = new Dictionary<string, Func<Task>>();
+            foreach (var passo in passos.Where(p => (string)p["kind"] == "action"))
+            {
+                string id = (string)passo["step_id"];
+                acoes[id] = async () =>
+                {
+                    Validar();
+                    if (id.StartsWith("home.explore.", StringComparison.Ordinal))
+                        await AguardarPiloto(() => ObterInteracaoHome().AguardarPermanencia(EventoPilotoHome(id).alvo));
+                    else if (id == "home.dinner.table")
+                        await AguardarPiloto(ObterInteracaoHome().AguardarMesa);
+                    else if (id == "home.dinner.fade")
+                        await ObterInteracaoHome().SimularJantar();
+                    else if (id == "home.exit")
+                        await AguardarPiloto(ObterInteracaoHome().AguardarTravessiaDaSaida);
+                    Validar();
+                    EmitirEventoPilotoHome(id);
+                    if (id == "home.exit" && MissionManager.Instance?.MissaoConcluida(
+                            MissoesHome.UltimaMissao(SessaoCenario.Atual.Nivel)) != true)
+                        throw new InvalidOperationException("A despedida é obrigatória antes da associação.");
+                };
+            }
+            acoes["home.review"] = () => revisao.ApresentarRevisaoDinamicaEmTeste(mae, atores["mother_npc"].Modal,
+                atores["mother_npc"].Legenda, avaliacao, Barra, token, piloto, id => atores[roteiro.NpcDaEtapa(id)]);
+
+            revisao.IniciarCenario("Home");
+            Barra();
+            await roteiro.ExecutarTrecho(async (id, fala) =>
+            {
+                Validar();
+                string npc = roteiro.NpcDaEtapa(id);
+                contexto[npc] = fala;
+                await atores[npc].Falar(fala, false);
+            }, async (id, tipo, modelo) =>
+            {
+                Validar();
+                string npc = roteiro.NpcDaEtapa(id);
+                bool registrado = false;
+                await atores[npc].Exercicio(tipo, modelo, correto =>
+                {
+                    registrado = avaliacao.RegistrarResultadoApresentado(id, correto, false, contexto.GetValueOrDefault(npc));
+                    if (registrado) Barra();
+                }, token, painel => painel.ConfigurarCheckpointDinamico(piloto, id, "normal", token));
+                if (!registrado) throw new InvalidOperationException("Exercício terminou sem resultado: " + id);
+            }, acoes, token, cursor, async id =>
+            {
+                Validar();
+                if (id == "home.review")
+                {
+                    await piloto.ContinuarTrilha(token);
+                    return;
+                }
+                if (id == "home.exit" || id == "home.dinner.table")
+                    await piloto.SalvarManual(token, reprocessarPendente: false);
+                if ((string)piloto.Estado?["snapshot"]?["cursor"] == id)
+                    await piloto.Registrar(new JObject { ["kind"] = "advance", ["step_id"] = id }, token);
+            });
+        }
+        finally
+        {
+            visitaEmAndamento = false;
+            if (mae != null && SessaoCenario.Atual.Permite("Home", visita) && CheckpointJogo.Instance == null)
+            {
+                foreach (var ator in atores.Values)
+                    ator.Limpar();
+                GameProgress.EstaEmDialogo = false;
+                mae.FinalizarInteracaoFamilia();
+            }
+        }
+    }
+#endif
 
     internal async Task RetomarSaidaCheckpoint(int visita)
     {

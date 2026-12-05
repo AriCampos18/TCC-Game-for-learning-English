@@ -520,6 +520,14 @@ public sealed class AuthenticationUIController : MonoBehaviour
             retomar = recepcao.RetomarPilotoHotel;
         if (idCenario == 3 && FindAnyObjectByType<ClothingSellerNPC>(FindObjectsInactive.Include) is { } vendedor && vendedor != null)
             retomar = vendedor.RetomarPilotoLoja;
+        if (idCenario == 7 && FindAnyObjectByType<RestaurantWaiterNPC>(FindObjectsInactive.Include) is { } garcom && garcom != null)
+            retomar = garcom.RetomarPilotoRestaurant;
+        if (idCenario == 1)
+            retomar = RoteiroMarketDinamico.Retomar;
+        if (idCenario == 5 && FindAnyObjectByType<FamiliaManager>(FindObjectsInactive.Include) is { } familia && familia != null)
+            retomar = familia.RetomarPilotoHome;
+        if (idCenario == 2)
+            retomar = RoteiroAirportDinamico.Retomar;
         if (idCenario == 8)
             retomar = RoteiroCollegeDinamico.Retomar;
         if (selecao == null || final == null || retomar == null)

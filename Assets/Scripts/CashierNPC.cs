@@ -1583,7 +1583,27 @@ else if (nivelAtual == "A2-B1")
         throw new InvalidOperationException("Tipo de exercício não suportado: " + exercicio.GetType().Name);
     }
 
-    protected override Task IniciarInteracao() => ExecutarAtendimento(0);
+#if UNITY_EDITOR
+    internal ApresentadorDinamico ApresentadorMarket() => new(this, modalExercicio, modalLegenda,
+        cumprimento, (texto, ocultar) => PlayAudioETexto(texto, !ocultar),
+         (tipo, modelo, resultado, token, configurar) => ApresentarExercicioMarket(tipo, modelo, resultado, token, configurar, tipo == TipoExercicio.Associacao),
+        TravarControlePlayer, LiberarControlePlayer, async () => { FocarFalaRetomada(); await VirarParaPlayer(); },
+        () =>
+        {
+            if (modalLegenda != null) modalLegenda.SetActive(false);
+            if (textoPularDialogo != null) textoPularDialogo.gameObject.SetActive(false);
+        }, null);
+#endif
+
+    protected override Task IniciarInteracao()
+    {
+#if UNITY_EDITOR
+        if (CheckpointDinamicoEditor.Ativo is { Market: true } piloto)
+            return RoteiroMarketDinamico.Atender(piloto, ApresentadorMarket(), false);
+#endif
+        return ExecutarAtendimento(0);
+    }
+
 
     private async Task ExecutarAtendimento(int inicio, string total = null, bool sacolaJaColetada = false,
         bool? incluirExerciciosRetirados = null)
@@ -1876,7 +1896,12 @@ else if (nivelAtual == "A2-B1")
         };
     }
 
-    public async Task AbrirExercicio(TipoExercicio tipo, ExercicioBase ex, bool faseAssociacao = false)
+    public Task AbrirExercicio(TipoExercicio tipo, ExercicioBase ex, bool faseAssociacao = false) =>
+        ApresentarExercicioMarket(tipo, ex, faseAssociacao: faseAssociacao);
+
+    private async Task ApresentarExercicioMarket(TipoExercicio tipo, ExercicioBase ex,
+        System.Action<bool?> resultado = null, System.Threading.CancellationToken token = default,
+        System.Action<ModalExercicio> configurar = null, bool faseAssociacao = false)
     {
         Debug.Log("Abrindo exercício: " + tipo);
 
@@ -1896,13 +1921,17 @@ else if (nivelAtual == "A2-B1")
 
         DefinirCursorDesktop(true);
 
-        modalExercicio.Abrir(tipo, ex, this, faseAssociacao: faseAssociacao);
+        modalExercicio.Abrir(tipo, ex, this, faseAssociacao: faseAssociacao, resultadoEmTeste: resultado);
+        configurar?.Invoke(modalExercicio);
 
         if (legenda != null)
             legenda.AjustarPosicaoPeloEstadoDoJogo();
 
         while (!modalExercicio.exercicioFinalizado)
         {
+            token.ThrowIfCancellationRequested();
+            if (resultado != null && (modalExercicio.panel == null || !modalExercicio.panel.activeInHierarchy))
+                throw new System.OperationCanceledException();
             if (enquadrarNpc)
                 transform.SetPositionAndRotation(posicaoExercicio, rotacaoExercicio);
             await Task.Yield();
@@ -1956,8 +1985,9 @@ else if (nivelAtual == "A2-B1")
         );
     }
 
-    private async Task MostrarProdutosNoBalcao()
+    private async Task MostrarProdutosNoBalcao(bool validarVisita = false)
     {
+        int visita = SessaoCenario.Atual.Versao;
         if (checkoutVisualJaFeito) return;
 
         checkoutVisualJaFeito = true;
@@ -1986,16 +2016,18 @@ else if (nivelAtual == "A2-B1")
             produtosInstanciadosNoCaixa.Add(produtoVisual);
         }
 
+        var lote = produtosInstanciadosNoCaixa.ToArray();
         await Task.Delay((int)(tempoProdutosNoBalcao * 1000));
 
-        foreach (GameObject obj in produtosInstanciadosNoCaixa)
+        foreach (GameObject obj in lote)
         {
+            produtosInstanciadosNoCaixa.Remove(obj);
             if (obj != null)
                 Destroy(obj);
         }
 
-        produtosInstanciadosNoCaixa.Clear();
-
+        if (validarVisita)
+            ValidarVisita(visita);
         PrepararSacolaVisual();
     }
 
@@ -2019,6 +2051,28 @@ else if (nivelAtual == "A2-B1")
         }
     }
 
+#if UNITY_EDITOR
+    internal Task MostrarBalcaoPiloto() => MostrarProdutosNoBalcao(validarVisita: true);
+    internal Task PegarChocolatePiloto() => PegarChocolate();
+
+    internal void RestaurarCaixaPiloto(bool balcao, bool chocolate, bool liberada, bool coletada)
+    {
+        if (chocolate && produtoChocolate != null)
+        {
+            produtoChocolate.SetActive(false);
+            chocolateFoiOcultado = true;
+        }
+        if (balcao && !checkoutVisualJaFeito)
+        {
+            checkoutVisualJaFeito = true;
+            PrepararSacolaVisual();
+        }
+        missaoSacolaLiberada = liberada;
+        sacolaFoiPega = coletada;
+        if (coletada && sacolaFinal != null) sacolaFinal.SetActive(false);
+    }
+#endif
+
     internal void ReiniciarMarket()
     {
         sacolaFoiPega = aguardandoPegarSacola = missaoSacolaLiberada = checkoutVisualJaFeito = false;
@@ -2034,12 +2088,17 @@ else if (nivelAtual == "A2-B1")
         if (!PertenceAoCenarioAtivo || !missaoSacolaLiberada || sacolaFoiPega)
             return;
         sacolaFoiPega = true;
+#if UNITY_EDITOR
+        RoteiroMarketDinamico.RegistrarSacola();
+#endif
         MissionManager.Instance?.RegistrarEventoMarket("marco_fluxo", "sacola_coletada");
     }
 
-    private async Task PlayAudioETexto(int i, bool mostrarLegenda = true)
+    private Task PlayAudioETexto(int i, bool mostrarLegenda = true) => PlayAudioETexto(dialogoAtual[i], mostrarLegenda);
+
+    private async Task PlayAudioETexto(string texto, bool mostrarLegenda = true)
     {
-        ultimaFraseDita = dialogoAtual[i];
+        ultimaFraseDita = texto;
         await ApresentarFalaDoRoteiro(backendManager, audioSource, idNpcParaVoz,
             nomeExibicaoLegenda, ultimaFraseDita, modalLegenda, textoPularDialogo,
             mostrarLegenda: mostrarLegenda, aguardarAvanco: mostrarLegenda);
@@ -2080,6 +2139,9 @@ else if (nivelAtual == "A2-B1")
     }
     public override bool PodeInteragir()
     {
+#if UNITY_EDITOR
+        if (!RoteiroMarketDinamico.PodeAtender(this)) return false;
+#endif
         if (!base.PodeInteragir())
             return false;
 

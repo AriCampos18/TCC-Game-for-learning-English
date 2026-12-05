@@ -327,10 +327,14 @@ internal sealed class CheckpointDinamicoEditor
     internal JObject Manifesto => manifesto;
     internal bool Hotel => (int?)manifesto?["scenario_id"] == 4;
     internal bool Loja => (int?)manifesto?["scenario_id"] == 3;
+    internal bool Restaurant => (int?)manifesto?["scenario_id"] == 7;
+    internal bool Market => (int?)manifesto?["scenario_id"] == 1;
+    internal bool Home => (int?)manifesto?["scenario_id"] == 5;
+    internal bool Airport => (int?)manifesto?["scenario_id"] == 2;
     internal bool College => (int?)manifesto?["scenario_id"] == 8;
     private JToken baseDoCursor, eventoDoCursor, manifestoDoCursor;
     private string atorDoCursor;
-    internal string AtorCollege
+    internal string AtorMultiplosNpcs
     {
         get
         {
@@ -341,7 +345,7 @@ internal sealed class CheckpointDinamicoEditor
             {
                 var estado = Estado;
                 string cursor = (string)estado?["snapshot"]?["cursor"];
-                atorDoCursor = estado == null ? MissoesCollege.Recepcao
+                atorDoCursor = estado == null ? (string)((JArray)manifesto["steps"])[0]["npc"]
                     : (string)((JArray)manifesto["steps"]).FirstOrDefault(p => (string)p["step_id"] == cursor)?["npc"];
                 baseDoCursor = confirmado;
                 eventoDoCursor = ultimo;
@@ -350,7 +354,7 @@ internal sealed class CheckpointDinamicoEditor
             return atorDoCursor;
         }
     }
-    internal string EtapaRevisao => College ? "college.review" : Loja ? "clothing.review" : Hotel ? "hotel.review" : "visitor.review";
+    internal string EtapaRevisao => Restaurant ? "restaurant.review" : Market ? "market.review" : Home ? "home.review" : Airport ? "airport.review" : College ? "college.review" : Loja ? "clothing.review" : Hotel ? "hotel.review" : "visitor.review";
 
     internal static Func<string, string> ContextoHotel(JObject estado)
     {
@@ -386,7 +390,7 @@ internal sealed class CheckpointDinamicoEditor
     internal async Task ContinuarTrilha(CancellationToken ct)
     {
         var snapshot = Estado?["snapshot"] as JObject;
-        if (Hotel || Loja || College ? RevisaoDeCenarioPronta(snapshot) : RevisaoProntaParaFinalizar(snapshot))
+        if (Hotel || Loja || College || Airport || Home || Market || Restaurant ? RevisaoDeCenarioPronta(snapshot) : RevisaoProntaParaFinalizar(snapshot))
             await Registrar(new JObject { ["kind"] = "advance", ["step_id"] = EtapaRevisao }, ct);
         Debug.Log("[Piloto Visitor Center] Sincronizando a conclusão da revisão.");
         await Sincronizar(ct);
@@ -416,11 +420,16 @@ internal sealed class CheckpointDinamicoEditor
         (string)snapshot?["cursor"] == EtapaRevisao
         && snapshot["results"] is JObject resultados && resultados.Count == (int?)snapshot["planned"]
         && snapshot["review"] is JArray fila && JToken.DeepEquals(fila, snapshot["review_done"])
+        && (!Market || ((bool?)snapshot["missions"]?["market.basket"] == true
+            && (bool?)snapshot["missions"]?["market.bag"] == true))
+        && (!Airport || ((bool?)snapshot["missions"]?["airport.gate.reached"] == true
+            && (!(manifesto["steps"] as JArray).Any(e => (string)e["step_id"] == "airport.card.available")
+                || (bool?)snapshot["missions"]?["airport.card.read"] == true)))
         && (!College || !(manifesto["steps"] as JArray).Any(e => (string)e["step_id"] == "college.document.offer")
             || (bool?)snapshot["missions"]?["college.document.read"] == true)
         && (!Loja || (bool?)snapshot["missions"]?["clothing.fitting.complete"] == true)
         && (manifesto["steps"] as JArray).Where(e => (string)e["kind"] == "action"
-                && (string)e["step_id"] != EtapaRevisao)
+                && (string)e["step_id"] != EtapaRevisao && (string)e["step_id"] != "market.shop")
             .All(e => (bool?)snapshot["missions"]?[(string)e["step_id"]] == true);
 
     internal static bool RevisaoProntaParaFinalizar(JObject snapshot)
@@ -451,10 +460,14 @@ internal sealed class CheckpointDinamicoEditor
         var snapshot = Estado?["snapshot"] as JObject;
         string cursor = (string)snapshot?["cursor"];
         if (cursor is "visitor.park.arrive" or "visitor.park.dwell" or "visitor.arrival_association" or "visitor.review"
-            or "college.secretary.start" or "college.document.wait" or "college.review")
+            or "college.secretary.start" or "college.document.wait" or "college.review"
+            or "airport.checkin.start" or "airport.gate.wait" or "airport.review"
+            || Home && FamiliaManager.PassoComPoseLivre(cursor, (string)manifesto["level"])
+            || Market && RoteiroMarketDinamico.PassoComPoseLivre(cursor)
+            || Restaurant && RestaurantWaiterNPC.PassoLivreRestaurant(cursor))
         {
             var selecao = UnityEngine.Object.FindAnyObjectByType<ModalSelecaoCenario>(FindObjectsInactive.Include);
-            var pose = CheckpointJogo.PoseLivre(selecao, College ? "College" : "Visitor Center");
+            var pose = CheckpointJogo.PoseLivre(selecao, Restaurant ? "Restaurant" : Market ? "Market" : Home ? "Home" : Airport ? "Airport" : College ? "College" : "Visitor Center");
             if (pose != null && !JToken.DeepEquals(pose, snapshot["pose"]))
                 await Registrar(new JObject { ["kind"] = "pose", ["step_id"] = cursor, ["pose"] = pose }, ct);
         }
@@ -703,7 +716,35 @@ internal sealed class CheckpointDinamicoEditor
                 case "start":
                     if ((string)evento["greeting"] is string saudacao)
                         snapshot["greeting"] = saudacao;
+                    if (Restaurant) snapshot["restaurant_table"] = evento["table"].DeepClone();
+                    if (Market) snapshot["total"] = RoteiroMarketDinamico.Total((string)manifesto["level"]);
                     if (Hotel) snapshot["checkout_date"] = evento["checkout_date"].DeepClone();
+                    break;
+                case "restaurant_meal_counter":
+                    snapshot["restaurant_at_counter"] = true;
+                    break;
+                case "restaurant_consumed":
+                    snapshot["restaurant_consumed"] = true;
+                    break;
+                case "market_basket":
+                    snapshot["market_basket"] = evento["basket"].DeepClone();
+                    snapshot["missions"]["market.basket"] = true;
+                    break;
+                case "market_product":
+                    snapshot["market_inventory"] = ((int?)snapshot["market_inventory"] ?? 0) | (1 << (int)evento["product"]);
+                    break;
+                case "market_select":
+                    snapshot["cursor"] = RoteiroMarketDinamico.Inicio((string)evento["npc"]);
+                    snapshot["pose"] = JValue.CreateNull();
+                    break;
+                case "market_bag":
+                    snapshot["missions"]["market.bag"] = true;
+                    break;
+                case "boarding_pass_read":
+                    snapshot["missions"]["airport.card.read"] = true;
+                    break;
+                case "gate_reached":
+                    snapshot["missions"]["airport.gate.reached"] = true;
                     break;
                 case "document_read":
                     snapshot["missions"]["college.document.read"] = true;
@@ -718,12 +759,13 @@ internal sealed class CheckpointDinamicoEditor
                         "action.conversation.finished" => "conversation", "visitor.park.release" => "park_released",
                         "visitor.park.arrive" => "park_arrived", "visitor.park.dwell" => "park_completed", _ => null
                     };
-                    if ((Hotel || Loja || College) && id != EtapaRevisao && indice >= 0 && (string)etapas[indice]["kind"] == "action")
+                    if ((Hotel || Loja || College || Airport || Home || Market || Restaurant) && id != EtapaRevisao && indice >= 0 && (string)etapas[indice]["kind"] == "action")
                         marco = id;
-                    if (!Hotel && !Loja && !College && marco == null && MissoesVisitorCenter.EventosDoRoteiro((string)manifesto["level"]).Any(e => e.Id == id))
+                    if (!Hotel && !Loja && !College && !Airport && !Home && !Market && !Restaurant && marco == null && MissoesVisitorCenter.EventosDoRoteiro((string)manifesto["level"]).Any(e => e.Id == id))
                         marco = id;
                     if (marco != null) snapshot["missions"][marco] = true;
-                    if (College && id == "college.secretary.start") snapshot["pose"] = JValue.CreateNull();
+                    if (Restaurant && id == "restaurant.table.return") snapshot["pose"] = JValue.CreateNull();
+                    if ((College && id == "college.secretary.start") || (Airport && id == "airport.checkin.start")) snapshot["pose"] = JValue.CreateNull();
                     break;
                 case "skip":
                     snapshot["results"][id] = "skipped";
@@ -771,6 +813,7 @@ internal sealed class CheckpointDinamicoEditor
                             string fala = (string)etapas.Take(indice).Reverse()
                                 .FirstOrDefault(e => (string)e["kind"] == "line" && (string)e["npc"] == (string)etapas[indice]["npc"])?["text"];
                             snapshot["review_context"][id] = Hotel ? ContextoHotel(snapshot)(fala)
+                                : Market ? RoteiroMarketDinamico.Contextualizar(fala, snapshot)
                                 : fala?.Replace("{{greeting}}", (string)snapshot["greeting"] ?? "");
                         }
                         avancar = true;
@@ -778,7 +821,8 @@ internal sealed class CheckpointDinamicoEditor
                     break;
             }
             if (avancar && indice >= 0)
-                snapshot["cursor"] = indice + 1 < etapas.Count ? etapas[indice + 1]["step_id"].DeepClone() : JValue.CreateNull();
+                snapshot["cursor"] = Market && id is ("market.bakery.finished" or "market.shelf.finished")
+                    ? new JValue("market.shop") : indice + 1 < etapas.Count ? etapas[indice + 1]["step_id"].DeepClone() : JValue.CreateNull();
         }
         snapshot["correct"] = ((JObject)snapshot["results"]).Properties().Count(p => (string)p.Value == "correct")
             + ((JArray)snapshot["recovered"]).Count;

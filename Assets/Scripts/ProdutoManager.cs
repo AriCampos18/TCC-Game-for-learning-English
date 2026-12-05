@@ -154,7 +154,8 @@ public class ProdutoManager : MonoBehaviour
             produto.gameObject.SetActive(false);
         }
 
-        if (!produtosPegos.Contains(produto.tipo))
+        bool novoProduto = !produtosPegos.Contains(produto.tipo);
+        if (novoProduto)
             produtosPegos.Add(produto.tipo);
 
         switch (produto.tipo)
@@ -184,6 +185,9 @@ public class ProdutoManager : MonoBehaviour
                 break;
         }
 
+#if UNITY_EDITOR
+        if (novoProduto) RoteiroMarketDinamico.RegistrarProduto(produto.tipo);
+#endif
         if (MissaoProdutosConcluida())
         {
             MissionManager.Instance.ConcluirMissaoMarket("interagir_produtos", "marco_fluxo", "produtos_obrigatorios_coletados");

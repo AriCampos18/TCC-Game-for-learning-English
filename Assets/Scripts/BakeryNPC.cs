@@ -1111,7 +1111,31 @@ public class BakeryNPC : InteracaoNPC, IRoteiroNpcCheckpoint
         throw new InvalidOperationException("Tipo de exercício não suportado: " + exercicio.GetType().Name);
     }
 
-    protected override Task IniciarInteracao() => ExecutarAtendimento(0, false);
+#if UNITY_EDITOR
+    internal ApresentadorDinamico ApresentadorMarket() => new(this, modalExercicio, modalLegenda,
+        null, (texto, _) => PlayAudioETexto(texto),
+        ApresentarExercicioMarket,
+        TravarControlePlayer, LiberarControlePlayer, async () => { FocarFalaRetomada(); await VirarParaPlayer(); },
+        () =>
+        {
+            if (modalLegenda != null) modalLegenda.SetActive(false);
+            if (textoPularDialogo != null) textoPularDialogo.gameObject.SetActive(false);
+        }, null);
+#endif
+
+    protected override Task IniciarInteracao()
+    {
+#if UNITY_EDITOR
+        if (CheckpointDinamicoEditor.Ativo is { Market: true } piloto)
+            return RoteiroMarketDinamico.Atender(piloto, ApresentadorMarket(), false);
+#endif
+        return ExecutarAtendimento(0, false);
+    }
+
+
+#if UNITY_EDITOR
+    public override bool PodeInteragir() => base.PodeInteragir() && RoteiroMarketDinamico.PodeAtender(this);
+#endif
 
     private async Task ExecutarAtendimento(int inicio, bool retomada)
     {
@@ -1396,6 +1420,29 @@ public class BakeryNPC : InteracaoNPC, IRoteiroNpcCheckpoint
         return roteiro;
     }
 
+#if UNITY_EDITOR
+    private GameObject ProdutoDoPiloto(string id) => id switch
+    {
+        "breadLoaf" => breadLoaf,
+        "cake" => cake,
+        "sandwich" => sandwich,
+        "sourdough" => sourdough,
+        _ => throw new System.InvalidOperationException("Produto da padaria desconhecido.")
+    };
+
+    internal Task EntregarProdutoPiloto(string id, bool falar) => PegarProduto(ProdutoDoPiloto(id), falar);
+
+    internal void RestaurarProdutoPiloto(string id)
+    {
+        var produto = ProdutoDoPiloto(id);
+        if (produto != null && produto.activeSelf)
+        {
+            produtosExibidos.Add(produto);
+            produto.SetActive(false);
+        }
+    }
+#endif
+
     private readonly HashSet<GameObject> produtosExibidos = new HashSet<GameObject>();
 
     protected override void ReiniciarVisita()
@@ -1424,7 +1471,12 @@ public class BakeryNPC : InteracaoNPC, IRoteiroNpcCheckpoint
         }
     }
 
-    public async Task AbrirExercicio(TipoExercicio tipo, ExercicioBase ex)
+    public Task AbrirExercicio(TipoExercicio tipo, ExercicioBase ex) =>
+        ApresentarExercicioMarket(tipo, ex);
+
+    private async Task ApresentarExercicioMarket(TipoExercicio tipo, ExercicioBase ex,
+        System.Action<bool?> resultado = null, System.Threading.CancellationToken token = default,
+        System.Action<ModalExercicio> configurar = null)
     {
         Debug.Log("Abrindo exercício: " + tipo);
 
@@ -1439,7 +1491,8 @@ public class BakeryNPC : InteracaoNPC, IRoteiroNpcCheckpoint
 
         DefinirCursorDesktop(true);
 
-        modalExercicio.Abrir(tipo, ex, this);
+        modalExercicio.Abrir(tipo, ex, this, resultadoEmTeste: resultado);
+        configurar?.Invoke(modalExercicio);
 
         if (legenda != null) 
         {
@@ -1448,6 +1501,9 @@ public class BakeryNPC : InteracaoNPC, IRoteiroNpcCheckpoint
 
         while (!modalExercicio.exercicioFinalizado)
         {
+            token.ThrowIfCancellationRequested();
+            if (resultado != null && (modalExercicio.panel == null || !modalExercicio.panel.activeInHierarchy))
+                throw new System.OperationCanceledException();
             await Task.Yield();
         }
 
@@ -1467,9 +1523,11 @@ public class BakeryNPC : InteracaoNPC, IRoteiroNpcCheckpoint
         }
     }
 
-    private async Task PlayAudioETexto(int i)
+    private Task PlayAudioETexto(int i) => PlayAudioETexto(dialogoAtual[i]);
+
+    private async Task PlayAudioETexto(string texto)
     {
-        ultimaFraseDita = dialogoAtual[i];
+        ultimaFraseDita = texto;
         await ApresentarFalaDoRoteiro(backendManager, audioSource, idNpcParaVoz,
             nomeExibicaoLegenda, ultimaFraseDita, modalLegenda, textoPularDialogo);
     }

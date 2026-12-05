@@ -95,10 +95,33 @@ public class ShelfNPC : InteracaoNPC, IRoteiroNpcCheckpoint
 
     public override bool PodeInteragir()
     {
+        #if UNITY_EDITOR
+        if (!RoteiroMarketDinamico.PodeAtender(this)) return false;
+#endif
         return base.PodeInteragir() && podeInteragirCenario;
     }
 
-    protected override Task IniciarInteracao() => ExecutarAtendimento(0, false);
+#if UNITY_EDITOR
+    internal ApresentadorDinamico ApresentadorMarket() => new(this, modalExercicio, modalLegenda,
+        null, (texto, _) => PlayAudioETexto(texto),
+        ApresentarExercicioMarket,
+        TravarControlePlayer, LiberarControlePlayer, async () => { FocarFalaRetomada(); await VirarParaPlayer(); },
+        () =>
+        {
+            if (modalLegenda != null) modalLegenda.SetActive(false);
+            if (textoPularDialogo != null) textoPularDialogo.gameObject.SetActive(false);
+        }, null);
+#endif
+
+    protected override Task IniciarInteracao()
+    {
+#if UNITY_EDITOR
+        if (CheckpointDinamicoEditor.Ativo is { Market: true } piloto)
+            return RoteiroMarketDinamico.Atender(piloto, ApresentadorMarket(), false);
+#endif
+        return ExecutarAtendimento(0, false);
+    }
+
 
     private async Task ExecutarAtendimento(int inicio, bool retomada)
     {
@@ -197,6 +220,46 @@ public class ShelfNPC : InteracaoNPC, IRoteiroNpcCheckpoint
             await ExecutarAtendimento(cursor.Indice, true);
         };
     }
+
+#if UNITY_EDITOR
+    internal void RestaurarParadasPiloto(int paradas)
+    {
+        AtualizarVisita();
+        nivelAtual = SessaoCenario.Atual.Nivel;
+        if (indiceDestinoPrateleira == paradas && paradasMarketConcluidas == paradas) return;
+        var rota = RotaPrateleiras();
+        if (paradas < 1 || rota == null || rota.Count < paradas || rota[paradas - 1] == null
+            || agent == null || !agent.isOnNavMesh)
+            throw new InvalidOperationException("Rota das prateleiras indisponível.");
+        var ponto = rota[paradas - 1];
+        agent.ResetPath();
+        if (!agent.Warp(ponto.position))
+            throw new InvalidOperationException("Não foi possível restaurar a posição do atendente.");
+        indiceDestinoPrateleira = paradasMarketConcluidas = paradas;
+        npcPosicaoOriginal = ponto.position;
+        npcRotacaoOriginal = ponto.rotation;
+        transform.SetPositionAndRotation(ponto.position, ponto.rotation);
+    }
+
+    internal async Task SeguirParadaPiloto(int ordem)
+    {
+        nivelAtual = SessaoCenario.Atual.Nivel;
+        indiceDestinoPrateleira = paradasMarketConcluidas;
+        if (paradasMarketConcluidas != ordem - 1)
+            throw new InvalidOperationException("Parada da prateleira fora da rota.");
+        if (crosshair != null) crosshair.SetActive(true);
+        try { await FluxoSeguirNPCAtelarPrateleira(preservarTracking: true); }
+        finally { if (crosshair != null) crosshair.SetActive(false); }
+        if (paradasMarketConcluidas != ordem)
+            throw new InvalidOperationException("A parada da prateleira não foi concluída.");
+    }
+
+    internal void LiberarProdutosPiloto()
+    {
+        nivelAtual = SessaoCenario.Atual.Nivel;
+        LiberarProdutosDoRoteiro();
+    }
+#endif
 
     private async Task SeguirRoteiro()
     {
@@ -374,7 +437,7 @@ public class ShelfNPC : InteracaoNPC, IRoteiroNpcCheckpoint
         return roteiro;
     }
 
-    private async Task FluxoSeguirNPCAtelarPrateleira()
+    private async Task FluxoSeguirNPCAtelarPrateleira(bool preservarTracking = false)
     {
         int visita = SessaoCenario.Atual.Versao;
         if (agent != null)
@@ -474,7 +537,7 @@ public class ShelfNPC : InteracaoNPC, IRoteiroNpcCheckpoint
         // =========================================================================
         // ✨ CORREÇÃO INTEGRAL DE ENQUADRAMENTO (IGUAL AO SISTEMA DO BOTÃO F)
         // =========================================================================
-        if (movimentoPlayer != null)
+        if (movimentoPlayer != null && (!preservarTracking || !ModoVR))
         {
             // 1. Descobre onde está o centro do NPC para mirar a câmera
             Vector3 alvoFoco;
@@ -915,7 +978,12 @@ else if (nivelAtual == "A2-B1")
         return AbrirExercicio(tipo, fallback);
     }
 
-    public async Task AbrirExercicio(TipoExercicio tipo, ExercicioBase ex)
+    public Task AbrirExercicio(TipoExercicio tipo, ExercicioBase ex) =>
+        ApresentarExercicioMarket(tipo, ex);
+
+    private async Task ApresentarExercicioMarket(TipoExercicio tipo, ExercicioBase ex,
+        System.Action<bool?> resultado = null, System.Threading.CancellationToken token = default,
+        System.Action<ModalExercicio> configurar = null)
     {
         Debug.Log("Abrindo exercício: " + tipo);
 
@@ -931,7 +999,8 @@ else if (nivelAtual == "A2-B1")
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
 
-        modalExercicio.Abrir(tipo, ex, this);
+        modalExercicio.Abrir(tipo, ex, this, resultadoEmTeste: resultado);
+        configurar?.Invoke(modalExercicio);
 
         if (legenda != null) 
         {
@@ -940,6 +1009,9 @@ else if (nivelAtual == "A2-B1")
 
         while (!modalExercicio.exercicioFinalizado)
         {
+            token.ThrowIfCancellationRequested();
+            if (resultado != null && (modalExercicio.panel == null || !modalExercicio.panel.activeInHierarchy))
+                throw new System.OperationCanceledException();
             await Task.Yield();
         }
 

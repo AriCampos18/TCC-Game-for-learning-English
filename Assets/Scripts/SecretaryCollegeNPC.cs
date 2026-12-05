@@ -1814,7 +1814,7 @@ else if (nivelAtual == "A2-B1")
     }
 
 #if UNITY_EDITOR
-    internal ApresentadorCollege ApresentadorCollege() => new(this, modalExercicio, modalLegenda,
+    internal ApresentadorDinamico ApresentadorCollege() => new(this, modalExercicio, modalLegenda,
         cumprimento, PlayAudioETexto, ApresentarExercicioCollege, TravarControlePlayer, LiberarControlePlayer,
         async () => { FocarFalaRetomada(); await VirarParaPlayer(); }, () => { if (modalLegenda != null) modalLegenda.SetActive(false); if (textoPularDialogo != null) textoPularDialogo.gameObject.SetActive(false); }, () => { nivelAtual = SessaoCenario.Atual.Nivel; GarantirDocumentoRV(); return documentoCurso; }, ConfirmarConsultaDoDocumento);
 #endif

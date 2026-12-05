@@ -1005,6 +1005,11 @@
 //     }
 // }
 
+#if UNITY_EDITOR
+using Newtonsoft.Json.Linq;
+using System.Threading;
+#endif
+
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using UnityEngine;
@@ -2212,6 +2217,13 @@ else if (nivelAtual == "A2-B1")
 
     protected override async Task IniciarInteracao()
     {
+#if UNITY_EDITOR
+        if (CheckpointDinamicoEditor.Ativo is { Restaurant: true } piloto)
+        {
+            await ExecutarPilotoRestaurant(piloto, false);
+            return;
+        }
+#endif
         int visita = SessaoCenario.Atual.Versao;
         LiberarOlharNaMesa(mostrarMira: false);
         nivelAtual = DadosJogador.nivelUsuario;
@@ -2235,6 +2247,320 @@ else if (nivelAtual == "A2-B1")
 
         await FinalizarAtendimento(visita);
     }
+
+#if UNITY_EDITOR
+    private const string InicioClientePiloto = "restaurant.customer.start";
+    private const string FimClientePiloto = "restaurant.customer.finished";
+    private const string VoltaMesaPiloto = "restaurant.table.return";
+    private const string ConsumoPiloto = "restaurant.meal.eat";
+    private const string RevisaoPiloto = "restaurant.review";
+    private TaskCompletionSource<bool> inicioClientePiloto;
+    private TaskCompletionSource<bool> fimClientePiloto;
+
+    internal static bool PassoLivreRestaurant(string cursor) => cursor is InicioClientePiloto or VoltaMesaPiloto;
+
+    private static bool MarcoPiloto(JObject snapshot, string id) =>
+        (bool?)snapshot?["missions"]?[id] == true;
+
+    internal Task ConfirmarInicioClientePiloto()
+    {
+        if (!PodeReceberConversaDoCliente(SessaoCenario.Atual.Nivel) || inicioClientePiloto == null)
+            return Task.CompletedTask;
+        inicioClientePiloto.TrySetResult(true);
+        return fimClientePiloto.Task;
+    }
+
+    internal async Task RetomarPilotoRestaurant()
+    {
+        if (CheckpointDinamicoEditor.Ativo is not { Restaurant: true } piloto) return;
+        int visita = SessaoCenario.Atual.Versao;
+        try { await ExecutarPilotoRestaurant(piloto, true); }
+        catch (OperationCanceledException) { }
+        catch (Exception erro) { CheckpointJogo.DiagnosticarFalha("Restaurant dynamic pilot", erro, this); }
+        finally
+        {
+            if (SessaoCenario.Atual.Corresponde(visita) && mesaAtual != null)
+            {
+                mesaAtual.Encerrar();
+                mesaAtual = null;
+                if (CheckpointJogo.Instance == null)
+                {
+                    GameProgress.EstaEmDialogo = false;
+                    LiberarControlePlayer();
+                }
+            }
+        }
+    }
+
+    private ApresentadorDinamico ApresentadorRestaurant() => new(this, modalExercicio, modalLegenda,
+        cumprimento, (texto, _) => PlayAudioETexto(texto), ApresentarExercicioRestaurante,
+        TravarControlePlayer, LiberarControlePlayer, async () => { FocarFalaRetomada(); await VirarParaPlayer(); },
+        () =>
+        {
+            if (modalLegenda != null) modalLegenda.SetActive(false);
+            if (textoPularDialogo != null) textoPularDialogo.gameObject.SetActive(false);
+        }, null);
+
+    private static void EmitirEtapaPiloto(string id)
+    {
+        const string prefixo = "restaurant.event.";
+        if (id.StartsWith(prefixo, StringComparison.Ordinal))
+            Emitir("exercicio_encerrado", id.Substring(prefixo.Length).Replace('.', '/'));
+        else if (id == "restaurant.table.stand")
+            Emitir("marco_fluxo", "mesa_levantou");
+        else if (id == FimClientePiloto)
+            Emitir("conversa_encerrada", MissoesRestaurant.Cliente);
+        else if (id == VoltaMesaPiloto)
+            Emitir("marco_fluxo", "mesa_retornou");
+    }
+
+    private void RestaurarMesaPiloto(JObject snapshot, JArray passos)
+    {
+        var mesas = MesasCheckpoint();
+        string chave = (string)snapshot["restaurant_table"];
+        var mesa = mesas.SingleOrDefault(m => IdentificarMesa(m, mesas) == chave);
+        if (mesa == null || !mesa.isActiveAndEnabled)
+            throw new System.IO.InvalidDataException("A mesa do roteiro dinâmico está indisponível.");
+
+        AtualizarVisita();
+        ultimaVisita = VisitaAtual;
+        mesaAtual = mesa;
+        string cursor = (string)snapshot["cursor"];
+        bool emPe = MarcoPiloto(snapshot, "restaurant.table.stand") && !MarcoPiloto(snapshot, VoltaMesaPiloto);
+        mesa.RetomarPosicao(!emPe);
+        cameraLivreNaMesa = !emPe;
+        Emitir("marco_fluxo", "mesa_sentou");
+
+        // Reproduz somente os marcos concluídos, sem executar ações físicas novamente.
+        foreach (var passo in passos)
+        {
+            string id = (string)passo["step_id"];
+            if (MarcoPiloto(snapshot, id))
+                EmitirEtapaPiloto(id);
+            if (id == ConsumoPiloto && (bool?)snapshot["restaurant_consumed"] == true)
+                Emitir("marco_fluxo", MissoesRestaurant.RefeicaoConcluida);
+        }
+
+        var refeicao = InteracaoRestaurant.EstadoRefeicao.Oculta;
+        if (MarcoPiloto(snapshot, "restaurant.takeaway.deliver"))
+            refeicao = InteracaoRestaurant.EstadoRefeicao.Embalada;
+        else if ((bool?)snapshot["restaurant_consumed"] == true)
+            refeicao = InteracaoRestaurant.EstadoRefeicao.Restante;
+        else if (MarcoPiloto(snapshot, "restaurant.meal.deliver") && cursor == ConsumoPiloto)
+            refeicao = InteracaoRestaurant.EstadoRefeicao.Servida;
+        mesa.ApresentarRefeicao(refeicao);
+
+        bool noBalcao = !MarcoPiloto(snapshot, "restaurant.arrive")
+            || (MarcoPiloto(snapshot, "restaurant.customer.counter") && !MarcoPiloto(snapshot, "restaurant.meal.deliver"))
+            || (MarcoPiloto(snapshot, "restaurant.meal.counter") && !MarcoPiloto(snapshot, "restaurant.meal.deliver"))
+            || (MarcoPiloto(snapshot, "restaurant.takeaway.counter") && !MarcoPiloto(snapshot, "restaurant.takeaway.deliver"))
+            || (cursor == ConsumoPiloto && (bool?)snapshot["restaurant_at_counter"] == true
+                && (bool?)snapshot["restaurant_consumed"] != true);
+        RestaurarParada(noBalcao ? pontoBalcao : pontoMesa);
+    }
+
+    private async Task ExecutarPilotoRestaurant(CheckpointDinamicoEditor piloto, bool retomada)
+    {
+        int visita = SessaoCenario.Atual.Versao;
+        using var vida = CancellationTokenSource.CreateLinkedTokenSource(piloto.Token, destroyCancellationToken);
+        var token = vida.Token;
+        nivelAtual = SessaoCenario.Atual.Nivel;
+        void Validar()
+        {
+            token.ThrowIfCancellationRequested();
+            ValidarVisita(visita);
+        }
+        if (piloto.Estado == null)
+        {
+            string mesa = IdentificarMesa(mesaAtual, MesasCheckpoint());
+            if (mesa == null || !mesaAtual.Sentado)
+                throw new InvalidOperationException("Sente-se em uma mesa válida para iniciar o roteiro.");
+            await piloto.Registrar(new JObject { ["kind"] = "start", ["greeting"] = cumprimento, ["table"] = mesa },
+                token, aguardarServidor: !piloto.TemManifesto);
+        }
+
+        var estado = piloto.Estado;
+        var snapshot = (JObject)estado["snapshot"];
+        string cursor = (string)snapshot["cursor"];
+        if (cursor == null || piloto.RevisaoDeCenarioPronta(snapshot))
+        {
+            await piloto.ContinuarTrilha(token);
+            return;
+        }
+
+        var passos = (JArray)piloto.Manifesto["steps"];
+        if (retomada) RestaurarMesaPiloto(snapshot, passos);
+        Validar();
+        string Contextualizar(string texto) => texto.Replace("{{greeting}}", (string)snapshot["greeting"] ?? cumprimento);
+        var roteiro = RoteiroDinamico.ValidarManifesto(piloto.Manifesto, (string)estado["script_digest"], Contextualizar);
+        var garcom = ApresentadorRestaurant();
+        var atores = new Dictionary<string, ApresentadorDinamico> { [MissoesRestaurant.Garcom] = garcom };
+        if (nivelAtual is "A2-B1" or "B1")
+        {
+            var cliente = FindObjectsByType<RestaurantClient>(FindObjectsInactive.Include)
+                .SingleOrDefault(npc => npc.VinculadoAoGarcom(this));
+            if (cliente == null) throw new InvalidOperationException("Cliente do Restaurant indisponível.");
+            atores[MissoesRestaurant.Cliente] = cliente.ApresentadorRestaurant();
+        }
+
+        var contexto = new Dictionary<string, string>();
+        foreach (var passo in passos.TakeWhile(p => (string)p["step_id"] != cursor))
+            if ((string)passo["kind"] == "line")
+                contexto[(string)passo["npc"]] = Contextualizar((string)passo["text"]);
+        foreach (var ator in atores)
+            ator.Value.Npc.ultimaFraseDita = contexto.GetValueOrDefault(ator.Key) ?? "";
+
+        GameProgress.EstaEmDialogo = true;
+        TravarControlePlayer();
+        if (retomada)
+        {
+            var selecao = FindAnyObjectByType<ModalSelecaoCenario>(FindObjectsInactive.Include);
+            if (PassoLivreRestaurant(cursor) && selecao != null && snapshot["pose"] is JObject pose)
+                CheckpointJogo.AplicarPoseDaRetomada(selecao, pose, "Restaurant", false, null);
+            else if (roteiro.NpcDaEtapa(cursor) == MissoesRestaurant.Cliente && cursor != InicioClientePiloto)
+            {
+                var cliente = atores[MissoesRestaurant.Cliente];
+                selecao?.PosicionarJuntoAoNpcCheckpoint(cliente.Npc);
+                await cliente.Enquadrar();
+            }
+        }
+        Validar();
+
+        var avaliacao = AvaliacaoRoteiroDinamico.RestaurarEmTeste(roteiro, estado);
+        var revisao = RevisaoManager.Instance;
+        if (revisao == null) throw new InvalidOperationException("Revisão do Restaurant indisponível.");
+        void Barra() => ProgressoNivelManager.Instance?.AtualizarVisual(piloto.Aproveitamento(avaliacao));
+        async Task Caminhar(Transform destino)
+        {
+            LiberarOlharNaMesa();
+            await IrAte(destino, visita, token);
+        }
+
+        var acoes = new Dictionary<string, Func<Task>>
+        {
+            ["restaurant.arrive"] = () => Caminhar(pontoMesa),
+            ["restaurant.customer.counter"] = () => Caminhar(pontoBalcao),
+            ["restaurant.table.stand"] = LevantarParaCliente,
+            [InicioClientePiloto] = async () =>
+            {
+                if (mesaAtual.Sentado)
+                    throw new InvalidOperationException("Levante-se antes de conversar com o cliente.");
+                inicioClientePiloto = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                fimClientePiloto = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                using var cancelar = token.Register(() => inicioClientePiloto?.TrySetCanceled());
+                AbrirConversaComCliente();
+                try { await inicioClientePiloto.Task; }
+                finally { aguardandoConversaComCliente = false; }
+                Validar();
+                GameProgress.EstaEmDialogo = true;
+                TravarControlePlayer();
+                if (crosshair != null) crosshair.SetActive(false);
+            },
+            [FimClientePiloto] = () =>
+            {
+                EmitirEtapaPiloto(FimClientePiloto);
+                atores[MissoesRestaurant.Cliente].Limpar();
+                fimClientePiloto?.TrySetResult(true);
+                return Task.CompletedTask;
+            },
+            [VoltaMesaPiloto] = RetornarParaMesa,
+            ["restaurant.meal.counter"] = () => Caminhar(pontoBalcao),
+            ["restaurant.meal.prepare"] = () => AguardarPreparo(true, visita, token),
+            ["restaurant.meal.deliver"] = () => Caminhar(pontoMesa),
+            ["restaurant.takeaway.counter"] = () => Caminhar(pontoBalcao),
+            ["restaurant.takeaway.prepare"] = () => AguardarPreparo(false, visita, token),
+            ["restaurant.takeaway.deliver"] = async () =>
+            {
+                await Caminhar(pontoMesa);
+                mesaAtual.ApresentarRefeicao(InteracaoRestaurant.EstadoRefeicao.Embalada);
+            },
+            [ConsumoPiloto] = async () =>
+            {
+                var pendentes = new List<Task>();
+                void Registrar(string kind) => pendentes.Add(piloto.Registrar(new JObject
+                {
+                    ["kind"] = kind, ["step_id"] = ConsumoPiloto
+                }, token));
+                var atual = (JObject)piloto.Estado["snapshot"];
+                await Comer(InteracaoRestaurant.EstadoRefeicao.Restante, visita,
+                    () =>
+                    {
+                        if ((bool?)atual["restaurant_at_counter"] != true)
+                            Registrar("restaurant_meal_counter");
+                    },
+                    () =>
+                    {
+                        if ((bool?)atual["restaurant_consumed"] != true)
+                            Registrar("restaurant_consumed");
+                    });
+                await Task.WhenAll(pendentes);
+            },
+            [RevisaoPiloto] = () =>
+            {
+                mesaAtual.ApresentarRefeicao(InteracaoRestaurant.EstadoRefeicao.Oculta);
+                EnquadrarAtendimento();
+                return revisao.ApresentarRevisaoDinamicaEmTeste(this, modalExercicio, modalLegenda,
+                    avaliacao, Barra, token, piloto, id => atores[roteiro.NpcDaEtapa(id)]);
+            }
+        };
+        foreach (var id in passos.Select(p => (string)p["step_id"]).Where(p => p.StartsWith("restaurant.event.", StringComparison.Ordinal)))
+            acoes[id] = () => { EmitirEtapaPiloto(id); return Task.CompletedTask; };
+
+        revisao.IniciarCenario("Restaurant");
+        Barra();
+        try
+        {
+            await roteiro.ExecutarTrecho(async (id, fala) =>
+            {
+                Validar();
+                string npc = roteiro.NpcDaEtapa(id);
+                contexto[npc] = fala;
+                if (npc == MissoesRestaurant.Garcom)
+                {
+                    if (nivelAtual == "A2" && id == "restaurant.line.restaurant_waiter_npc.4")
+                        LiberarOlharNaMesa(mostrarMira: false);
+                    else
+                        EnquadrarAtendimento();
+                }
+                await atores[npc].Falar(fala, false);
+            }, async (id, tipo, modelo) =>
+            {
+                Validar();
+                string npc = roteiro.NpcDaEtapa(id);
+                if (npc == MissoesRestaurant.Garcom) EnquadrarAtendimento();
+                bool registrado = false;
+                await atores[npc].Exercicio(tipo, modelo, correto =>
+                {
+                    registrado = avaliacao.RegistrarResultadoApresentado(id, correto, false, contexto.GetValueOrDefault(npc));
+                    if (registrado) Barra();
+                }, token, painel => painel.ConfigurarCheckpointDinamico(piloto, id, "normal", token));
+                if (!registrado) throw new InvalidOperationException("Exercício terminou sem resultado: " + id);
+            }, acoes, token, cursor, async id =>
+            {
+                Validar();
+                if (id == RevisaoPiloto)
+                {
+                    await piloto.ContinuarTrilha(token);
+                    return;
+                }
+                if ((string)piloto.Estado?["snapshot"]?["cursor"] == id)
+                    await piloto.Registrar(new JObject { ["kind"] = "advance", ["step_id"] = id }, token);
+                if (id == "restaurant.table.stand" || id == FimClientePiloto)
+                    await piloto.SalvarManual(token, reprocessarPendente: false);
+            });
+        }
+        finally
+        {
+            aguardandoConversaComCliente = false;
+            inicioClientePiloto?.TrySetCanceled();
+            fimClientePiloto?.TrySetCanceled();
+            inicioClientePiloto = fimClientePiloto = null;
+            if (SessaoCenario.Atual.Corresponde(visita))
+                foreach (var ator in atores.Values)
+                    ator.Limpar();
+        }
+    }
+#endif
 
     private async Task FinalizarAtendimento(int visita)
     {
@@ -2724,13 +3050,7 @@ else if (nivelAtual == "A2-B1")
                     }
                     if (vaiAoBalcao && marcoParada != marcoPronto)
                     {
-                        float duracaoPreparo = preparandoPedido ? DuracaoPreparoPedido : DuracaoPreparoEmbalagem;
-                        float fimPreparo = Time.time + duracaoPreparo;
-                        while (Time.time < fimPreparo)
-                        {
-                            await Awaitable.NextFrameAsync();
-                            ValidarVisita(visita);
-                        }
+                        await AguardarPreparo(preparandoPedido, visita);
                         marcoParada = marcoPronto;
                         roteiro.AtualizarCursor();
                     }
@@ -2757,6 +3077,17 @@ else if (nivelAtual == "A2-B1")
         return roteiro;
     }
 
+    private async Task AguardarPreparo(bool pedido, int visita, System.Threading.CancellationToken token = default)
+    {
+        float fim = Time.time + (pedido ? DuracaoPreparoPedido : DuracaoPreparoEmbalagem);
+        while (Time.time < fim)
+        {
+            await Awaitable.NextFrameAsync();
+            ValidarVisita(visita);
+            token.ThrowIfCancellationRequested();
+        }
+    }
+
     private async Task AbrirExercicioDoPonto(string pointKey, int ordem, ExercicioBase fallback)
     {
         int visita = SessaoCenario.Atual.Versao;
@@ -2780,7 +3111,11 @@ else if (nivelAtual == "A2-B1")
             Emitir("exercicio_encerrado", $"{NpcKey}/{pointKey}/{ordem}");
     }
 
-    public async Task AbrirExercicio(TipoExercicio tipo, ExercicioBase ex)
+    public Task AbrirExercicio(TipoExercicio tipo, ExercicioBase ex) => ApresentarExercicioRestaurante(tipo, ex);
+
+    private async Task ApresentarExercicioRestaurante(TipoExercicio tipo, ExercicioBase ex,
+        System.Action<bool?> resultado = null, System.Threading.CancellationToken token = default,
+        System.Action<ModalExercicio> configurar = null)
     {
         int visita = SessaoCenario.Atual.Versao;
         ModalLegenda legenda = modalLegenda != null ? modalLegenda.GetComponent<ModalLegenda>() : null;
@@ -2796,10 +3131,14 @@ else if (nivelAtual == "A2-B1")
         {
             ValidarVisita(visita);
             DefinirCursorDesktop(true);
-            modalExercicio.Abrir(tipo, ex, this);
+            modalExercicio.Abrir(tipo, ex, this, resultadoEmTeste: resultado);
+            configurar?.Invoke(modalExercicio);
             legenda?.AjustarPosicaoPeloEstadoDoJogo();
             while (!modalExercicio.exercicioFinalizado)
             {
+                token.ThrowIfCancellationRequested();
+                if (resultado != null && (modalExercicio.panel == null || !modalExercicio.panel.activeInHierarchy))
+                    throw new System.OperationCanceledException();
                 await Awaitable.NextFrameAsync();
                 ValidarVisita(visita);
             }
@@ -2822,13 +3161,17 @@ else if (nivelAtual == "A2-B1")
             && nivel == nivelAtual && (nivel == "A2-B1" || nivel == "B1");
     }
 
-    private async Task AguardarConversaComCliente()
+    private void AbrirConversaComCliente()
     {
         conversaClienteConcluida = false;
         aguardandoConversaComCliente = true;
         GameProgress.EstaEmDialogo = false;
         LiberarControlePlayer();
+    }
 
+    private async Task AguardarConversaComCliente()
+    {
+        AbrirConversaComCliente();
         while (!conversaClienteConcluida)
         {
             await Task.Yield();
@@ -2847,9 +3190,11 @@ else if (nivelAtual == "A2-B1")
             conversaClienteConcluida = true;
     }
 
-    private async Task PlayAudioETexto(int i)
+    private Task PlayAudioETexto(int i) => PlayAudioETexto(dialogoAtual[i]);
+
+    private async Task PlayAudioETexto(string texto)
     {
-        ultimaFraseDita = dialogoAtual[i];
+        ultimaFraseDita = texto;
         await ApresentarFalaDoRoteiro(backendManagerComum, audioSourceComum, idNpcParaVoz,
             nomeExibicaoLegenda, ultimaFraseDita, modalLegenda, textoPularDialogo);
     }

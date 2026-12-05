@@ -493,7 +493,7 @@ public class ModalSelecaoCenario : MonoBehaviour
 
         var sessao = SessaoCenario.Atual;
 #if UNITY_EDITOR
-        if ((cenario is "Visitor Center" or "Hotel" or "Clothing Store" or "College") && AuthenticationUIController.Instance is { } auth)
+        if ((cenario is "Visitor Center" or "Hotel" or "Clothing Store" or "College" or "Airport" or "Home" or "Market" or "Restaurant") && AuthenticationUIController.Instance is { } auth)
         {
             preparando = true;
             try { if (await auth.TentarSelecionarPiloto(cenario)) return; }

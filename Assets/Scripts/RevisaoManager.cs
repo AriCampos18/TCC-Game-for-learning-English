@@ -682,7 +682,7 @@ public class RevisaoManager : MonoBehaviour
     internal async Task ApresentarRevisaoDinamicaEmTeste(InteracaoNPC npc, ModalExercicio modal,
         GameObject legenda, AvaliacaoRoteiroDinamico avaliacao, System.Action atualizarBarra, CancellationToken token,
         CheckpointDinamicoEditor checkpoint = null,
-        System.Func<string, ApresentadorCollege> resolverApresentador = null)
+        System.Func<string, ApresentadorDinamico> resolverApresentador = null)
     {
         string cenario = npc.Cenario;
         if (CheckpointJogo.Instance != null || !SessaoCenario.Atual.Permite(cenario, visitaAtual))

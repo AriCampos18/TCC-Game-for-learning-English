@@ -756,7 +756,30 @@ public class RestaurantClient : InteracaoNPC, IRoteiroNpcCheckpoint
             && garcom.PodeReceberConversaDoCliente(SessaoCenario.Atual.Nivel);
     }
 
-    protected override Task IniciarInteracao() => ExecutarConversa(0, null, null);
+    protected override Task IniciarInteracao()
+    {
+#if UNITY_EDITOR
+        if (CheckpointDinamicoEditor.Ativo is { Restaurant: true })
+        {
+            ultimaVisita = VisitaAtual;
+            return garcom != null ? garcom.ConfirmarInicioClientePiloto() : Task.CompletedTask;
+        }
+#endif
+        return ExecutarConversa(0, null, null);
+    }
+
+#if UNITY_EDITOR
+    internal bool VinculadoAoGarcom(RestaurantWaiterNPC candidato) => garcom == candidato;
+
+    internal ApresentadorDinamico ApresentadorRestaurant() => new(this, modalExercicio, modalLegenda,
+        null, (texto, _) => PlayAudioETexto(texto), ApresentarExercicioRestaurante,
+        TravarControlePlayer, LiberarControlePlayer, async () => { FocarFalaRetomada(); await VirarParaPlayer(); },
+        () =>
+        {
+            if (modalLegenda != null) modalLegenda.SetActive(false);
+            if (textoPularDialogo != null) textoPularDialogo.gameObject.SetActive(false);
+        }, null);
+#endif
 
     private async Task ExecutarConversa(int inicio, string[] estadoMesa, Func<Task> concluir)
     {
@@ -885,7 +908,11 @@ public class RestaurantClient : InteracaoNPC, IRoteiroNpcCheckpoint
         return AbrirExercicio(tipo, fallback);
     }
 
-    public async Task AbrirExercicio(TipoExercicio tipo, ExercicioBase ex)
+    public Task AbrirExercicio(TipoExercicio tipo, ExercicioBase ex) => ApresentarExercicioRestaurante(tipo, ex);
+
+    private async Task ApresentarExercicioRestaurante(TipoExercicio tipo, ExercicioBase ex,
+        System.Action<bool?> resultado = null, System.Threading.CancellationToken token = default,
+        System.Action<ModalExercicio> configurar = null)
     {
         //Debug.Log("Abrindo exercício: " + tipo);
 
@@ -900,7 +927,8 @@ public class RestaurantClient : InteracaoNPC, IRoteiroNpcCheckpoint
 
         DefinirCursorDesktop(true);
 
-        modalExercicio.Abrir(tipo, ex, this);
+        modalExercicio.Abrir(tipo, ex, this, resultadoEmTeste: resultado);
+        configurar?.Invoke(modalExercicio);
 
         if (legenda != null) 
         {
@@ -909,6 +937,9 @@ public class RestaurantClient : InteracaoNPC, IRoteiroNpcCheckpoint
 
         while (!modalExercicio.exercicioFinalizado)
         {
+            token.ThrowIfCancellationRequested();
+            if (resultado != null && (modalExercicio.panel == null || !modalExercicio.panel.activeInHierarchy))
+                throw new System.OperationCanceledException();
             await Task.Yield();
         }
 
@@ -928,9 +959,11 @@ public class RestaurantClient : InteracaoNPC, IRoteiroNpcCheckpoint
         }
     }
 
-    private async Task PlayAudioETexto(int i)
+    private Task PlayAudioETexto(int i) => PlayAudioETexto(dialogoAtual[i]);
+
+    private async Task PlayAudioETexto(string texto)
     {
-        ultimaFraseDita = dialogoAtual[i];
+        ultimaFraseDita = texto;
         await ApresentarFalaDoRoteiro(backendManagerComum, audioSourceComum, idNpcParaVoz,
             nomeExibicaoLegenda, ultimaFraseDita, modalLegenda, textoPularDialogo);
     }

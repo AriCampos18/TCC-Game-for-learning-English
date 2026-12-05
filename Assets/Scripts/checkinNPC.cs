@@ -1051,6 +1051,9 @@ public class checkinNPC : InteracaoNPC, IRoteiroNpcCheckpoint
             string ponto = nivelAtual == "A1" ? "portao_12"
                 : nivelAtual == "A1-A2" || nivelAtual == "A2" ? "portao_18" : "portao_24";
             EmitirEventoMissao("permanencia_confirmada", ponto);
+#if UNITY_EDITOR
+            MarcoFisicoAirport?.Invoke("gate_reached");
+#endif
             CapturarCaminhoCheckpoint();
             TentarConcluirMissaoPortao();
         }
@@ -1139,6 +1142,10 @@ public class checkinNPC : InteracaoNPC, IRoteiroNpcCheckpoint
         GameProgress.EstaEmDialogo = true;
         TravarControlePlayer();
         RegistrarConsultaCartaoEmbarque();
+#if UNITY_EDITOR
+        if (cartaoEmbarqueConsultado)
+            MarcoFisicoAirport?.Invoke("boarding_pass_read");
+#endif
         if (instrucoesCartaoEmbarque != null)
             instrucoesCartaoEmbarque.enabled = false;
     }
@@ -1234,6 +1241,50 @@ public class checkinNPC : InteracaoNPC, IRoteiroNpcCheckpoint
             Debug.LogWarning("checkinNPC: atribua o ponto de chegada do portão no Inspector.");
     }
 
+#if UNITY_EDITOR
+    internal event System.Action<string> MarcoFisicoAirport;
+
+    internal Transform PontoPortaoPiloto => SessaoCenario.Atual.Nivel switch
+    {
+        "A1" => pontoChegadaPortao12,
+        "A1-A2" or "A2" => pontoChegadaPortao18,
+        _ => pontoChegadaPortao24
+    };
+
+    internal void PrepararPortaoPiloto(bool chegou)
+    {
+        nivelAtual = SessaoCenario.Atual.Nivel;
+        var ponto = PontoPortaoPiloto;
+        var marcador = nivelAtual switch
+        {
+            "A1" => marcadorPortao12,
+            "A1-A2" or "A2" => marcadorPortao18,
+            _ => marcadorPortao24
+        };
+        AguardarChegadaAoPortao(MissaoPortaoCheckpoint(nivelAtual), ponto, marcador);
+        chegadaPortaoConfirmada = chegou;
+    }
+
+    internal void PrepararEmbarquePiloto(bool lido, bool chegou, bool prepararPortao)
+    {
+        nivelAtual = SessaoCenario.Atual.Nivel;
+        fluxoCheckinConcluido = true;
+        cartaoEmbarqueConsultado = lido;
+        if (prepararPortao || (lido && nivelAtual is "A1" or "A2-B1"))
+            PrepararPortaoPiloto(chegou);
+        if (instrucoesCartaoEmbarque != null)
+        {
+            instrucoesCartaoEmbarque.text = "B: View boarding pass";
+            instrucoesCartaoEmbarque.enabled = !lido && MissaoConsultaCartao() != null && CartaoEmbarqueConfigurado();
+        }
+        TentarConcluirMissaoPortao();
+    }
+
+    internal bool EmbarquePilotoConcluido => chegadaPortaoConfirmada && !cartaoEmbarqueAberto
+        && (MissaoConsultaCartao() == null || cartaoEmbarqueConsultado)
+        && MissionManager.Instance?.MissaoConcluida(idMissaoChegadaPortao) == true;
+#endif
+
     private static string MissaoPortaoCheckpoint(string nivel) => nivel switch
     {
         "A1" => "aeroporto_a1_5",
@@ -1251,6 +1302,9 @@ public class checkinNPC : InteracaoNPC, IRoteiroNpcCheckpoint
 
     private void CapturarCaminhoCheckpoint()
     {
+#if UNITY_EDITOR
+        if (CheckpointDinamicoEditor.Ativo is { Airport: true }) return;
+#endif
         if (!fluxoCheckinConcluido || cartaoEmbarqueAberto || MissionManager.Instance?.UsaCatalogoAirport != true)
             return;
         string missao = MissaoConsultaCartao();
@@ -1317,6 +1371,9 @@ public class checkinNPC : InteracaoNPC, IRoteiroNpcCheckpoint
         if (marcadorPortaoAtual != null)
             marcadorPortaoAtual.SetActive(false);
 
+#if UNITY_EDITOR
+        if (CheckpointDinamicoEditor.Ativo is { Airport: true }) return;
+#endif
         FinalizarCenarioAposChegadaPortao();
     }
 
@@ -1965,6 +2022,10 @@ else if (nivelAtual == "A2-B1")
         if (!base.PodeInteragir())
             return false;
 
+#if UNITY_EDITOR
+        if (!RoteiroAirportDinamico.PodeAtender(this))
+            return false;
+#endif
         if (DadosJogador.nivelUsuario == "A2" &&
             !System.Array.Exists(FindObjectsByType<AirportInfoNPC>(FindObjectsSortMode.None),
                 npc => npc.OrientacoesConcluidasNaVisita))
@@ -1985,7 +2046,27 @@ else if (nivelAtual == "A2-B1")
         };
     }
 
-    protected override Task IniciarInteracao() => ExecutarAtendimento(0, false);
+    protected override Task IniciarInteracao()
+    {
+#if UNITY_EDITOR
+        if (CheckpointDinamicoEditor.Ativo is { Airport: true } piloto)
+            return RoteiroAirportDinamico.Atender(piloto, ApresentadorAirport(), false);
+#endif
+        return ExecutarAtendimento(0, false);
+    }
+
+#if UNITY_EDITOR
+    internal ApresentadorDinamico ApresentadorAirport() => new(this, modalExercicio, modalLegenda,
+        cumprimento, (texto, _) => PlayAudioETexto(texto), ApresentarExercicioAirport,
+        TravarControlePlayer, LiberarControlePlayer,
+        async () => { FocarFalaRetomada(); await VirarParaPlayer(); },
+        () =>
+        {
+            if (modalLegenda != null) modalLegenda.SetActive(false);
+            if (textoPularDialogo != null) textoPularDialogo.gameObject.SetActive(false);
+        }, null);
+#endif
+
 
     private async Task ExecutarAtendimento(int inicio, bool retomada)
     {
@@ -2213,7 +2294,11 @@ else if (nivelAtual == "A2-B1")
         EmitirEventoMissao("exercicio_encerrado", $"{NpcKey}/{pointKey}/{ordem}");
     }
 
-    public async Task AbrirExercicio(TipoExercicio tipo, ExercicioBase ex)
+    public Task AbrirExercicio(TipoExercicio tipo, ExercicioBase ex) => ApresentarExercicioAirport(tipo, ex);
+
+    private async Task ApresentarExercicioAirport(TipoExercicio tipo, ExercicioBase ex,
+        System.Action<bool?> resultado = null, System.Threading.CancellationToken token = default,
+        System.Action<ModalExercicio> configurar = null)
     {
         //Debug.Log("Abrindo exercício: " + tipo);
 
@@ -2228,7 +2313,8 @@ else if (nivelAtual == "A2-B1")
 
         DefinirCursorDesktop(true);
 
-        modalExercicio.Abrir(tipo, ex, this);
+        modalExercicio.Abrir(tipo, ex, this, resultadoEmTeste: resultado);
+        configurar?.Invoke(modalExercicio);
 
         if (legenda != null) 
         {
@@ -2237,6 +2323,9 @@ else if (nivelAtual == "A2-B1")
 
         while (!modalExercicio.exercicioFinalizado)
         {
+            token.ThrowIfCancellationRequested();
+            if (resultado != null && (modalExercicio.panel == null || !modalExercicio.panel.activeInHierarchy))
+                throw new System.OperationCanceledException("Exercício fechado antes do resultado.");
             await Task.Yield();
         }
 
@@ -2256,9 +2345,11 @@ else if (nivelAtual == "A2-B1")
         }
     }
 
-    private async Task PlayAudioETexto(int i)
+    private Task PlayAudioETexto(int i) => PlayAudioETexto(dialogoAtual[i]);
+
+    private async Task PlayAudioETexto(string texto)
     {
-        ultimaFraseDita = dialogoAtual[i];
+        ultimaFraseDita = texto;
         await ApresentarFalaDoRoteiro(backendManager, audioSource, idNpcParaVoz,
             nomeExibicaoLegenda, ultimaFraseDita, modalLegenda, textoPularDialogo);
     }

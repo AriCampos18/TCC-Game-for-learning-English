@@ -980,7 +980,7 @@ else if (nivelAtual == "A2-B1")
     }
 
 #if UNITY_EDITOR
-    internal ApresentadorCollege ApresentadorCollege() => new(this, modalExercicio, modalLegendaComum,
+    internal ApresentadorDinamico ApresentadorCollege() => new(this, modalExercicio, modalLegendaComum,
         cumprimento, (texto, _) => PlayAudioETexto(texto, true), ApresentarExercicioCollege, TravarControlePlayer, LiberarControlePlayer,
         async () => { FocarFalaRetomada(); await VirarParaPlayer(); }, () => { if (modalLegendaComum != null) modalLegendaComum.SetActive(false); if (textoPularDialogoComum != null) textoPularDialogoComum.gameObject.SetActive(false); }, null);
 #endif
