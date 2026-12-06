@@ -21447,7 +21447,7 @@ MonoBehaviour:
   pontoClothingStore: {fileID: 373202307}
   modalFinalManager: {fileID: 1228883876}
   modalSelecaoCenario: {fileID: 140530638}
-  usarRoteiroVersionadoPiloto: 1
+  usarRoteiroVersionadoPiloto: 0
 --- !u!114 &140530643
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -72018,9 +72018,10 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::VRVirtualKeyboard
   keyboardPanel: {fileID: 449130055}
   allowedFields: []
-  distanciaRV: 0.4
-  deslocamentoVerticalRV: -0.1
-  inclinacaoRV: 42
+  distanciaRV: 0.62
+  deslocamentoVerticalRV: -0.27
+  inclinacaoRV: 26
+  espacoEntreTeclas: 4
 --- !u!114 &449130058
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -174979,7 +174980,7 @@ MonoBehaviour:
   openLoginButton: {fileID: 341934883}
   virtualKeyboard: {fileID: 449130057}
   botaoEsqueciSenha: {fileID: 1101199639}
-  ativarPilotoVisitorCenterA1: 1
+  ativarPilotoVisitorCenterA1: 0
 --- !u!1001 &1085231416
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -261067,6 +261068,8 @@ MonoBehaviour:
     m_Bits: 8
   modalAvisoMouse: {fileID: 1578346313}
   vrRayOrigin: {fileID: 142133843}
+  origemEsquerdaRV: {fileID: 1102024625}
+  alcanceRV: 3
   vrInteractAction: {fileID: 83097790271614945, guid: c348712bda248c246b8c49b3db54643f, type: 3}
 --- !u!114 &1657554091
 MonoBehaviour:
@@ -336127,7 +336130,28 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   uiMode: 0
   cameraCompartilhada: {fileID: 1657554089}
-  distanciaAutenticacaoRV: 1
+  distanciaAutenticacaoRV: 1.3
+  confortoModais:
+    anguloDeInicio: 11
+    anguloDeParada: 4
+    distanciaDeInicio: 0.14
+    distanciaDeParada: 0.05
+    resposta: 5
+  confortoTeclado:
+    anguloDeInicio: 15
+    anguloDeParada: 6
+    distanciaDeInicio: 0.2
+    distanciaDeParada: 0.07
+    resposta: 4
+  distanciaCanvasRV: 1.5
+  escalaCanvasRV: 0.002
+  inclinacaoMaximaCanvasRV: 12
+  dimensoesHudRV: {x: 1500, y: 940}
+  escalaHudRV: 0.78
+  margemInferiorLegendaRV: 0.26
+  deslocamentoNpcExercicioRV: 1.2
+  proximidadeEstavelTecladoRV: 0.09
+  folgaSolturaTecladoRV: 0.0035
   jogador: {fileID: 380104559}
   canvasesInterface:
   - {fileID: 583093667}

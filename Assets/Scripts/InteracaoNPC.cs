@@ -271,15 +271,15 @@ public class InteracaoNPC : MonoBehaviour
         int visita = SessaoCenario.Atual.Versao;
         AudioClip clip = await CarregarAudioDaFala(backend, fala, voz, visita);
         ValidarVisita(visita);
-        bool exibirLegenda = mostrarLegenda || clip == null;
+        bool exibirLegenda = ModoVR || mostrarLegenda || clip == null;
 
         try
         {
             await AguardarConfiguracoes(visita);
             if (avisoAvanco != null)
                 avisoAvanco.gameObject.SetActive(false);
-            if (exibirLegenda && legenda != null)
-                legenda.GetComponent<ModalLegenda>().MostrarLegenda(nome, fala,
+            if (exibirLegenda && legenda != null && legenda.TryGetComponent<ModalLegenda>(out var painelLegenda))
+                painelLegenda.MostrarLegenda(nome, fala,
                     aguardarAvanco || clip == null ? avisoAvanco : null);
 
             if (clip != null)
@@ -420,7 +420,8 @@ public class InteracaoNPC : MonoBehaviour
             return Input.GetMouseButton(0);
 
         var controle = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
-        return controle.TryGetFeatureValue(CommonUsages.primaryButton, out bool pressionado) && pressionado;
+        return (controle.TryGetFeatureValue(CommonUsages.primaryButton, out bool pressionado) && pressionado)
+            || OVRInput.Get(OVRInput.RawButton.A, OVRInput.Controller.RTouch);
     }
 
     // Centraliza o controle do cursor. No VR, a interface é controlada pelo raio XR.
@@ -626,8 +627,19 @@ public class InteracaoNPC : MonoBehaviour
 
         direitaPlana.Normalize();
 
-        Vector3 posicaoAlvoNPC = cam.position + (frentePlana * 1.5f) + (-direitaPlana * 0.6f);
+        float lateral = ModoVR && ModoJogoManager.Instance != null
+            ? ModoJogoManager.Instance.DeslocamentoNpcExercicioRV : 0.6f;
+        Vector3 posicaoAlvoNPC = cam.position + frentePlana * 1.5f - direitaPlana * lateral;
         posicaoAlvoNPC.y = AlturaDoNpcNoExercicio(posicaoAlvoNPC, npcPosicaoOriginal.y);
+        if (ModoVR)
+        {
+            Vector3 trajeto = posicaoAlvoNPC - npcPosicaoOriginal;
+            if (trajeto.sqrMagnitude > 0.01f && System.Array.Exists(Physics.SphereCastAll(
+                npcPosicaoOriginal + Vector3.up * 0.8f, 0.22f, trajeto.normalized, trajeto.magnitude,
+                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore), hit =>
+                !hit.transform.IsChildOf(transform) && !hit.transform.IsChildOf(movimentoPlayer.transform)))
+                return;
+        }
 
         Vector3 direcaoOlhar = cam.position - posicaoAlvoNPC;
         direcaoOlhar.y = 0f;
@@ -640,10 +652,12 @@ public class InteracaoNPC : MonoBehaviour
         Vector3 npcInicio = transform.position;
         Quaternion rotNPCInicio = transform.rotation;
 
+        int visita = SessaoCenario.Atual.Versao;
         float t = 0f;
         while (t < 1f)
         {
-            t += Time.deltaTime * 2f;
+            if (ModoVR) ValidarVisita(visita);
+            t += (ModoVR ? Time.unscaledDeltaTime : Time.deltaTime) * 2f;
             transform.position = Vector3.Lerp(npcInicio, posicaoAlvoNPC, t);
             transform.rotation = Quaternion.Slerp(rotNPCInicio, rotNPCFinal, t);
             await Task.Yield();

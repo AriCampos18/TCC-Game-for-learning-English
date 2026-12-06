@@ -54,7 +54,16 @@ public class ModoJogoManager : MonoBehaviour
 
     [Header("Apresentação desktop")]
     [SerializeField] private Camera cameraCompartilhada;
-    [SerializeField, Min(0.5f)] private float distanciaAutenticacaoRV = 1f;
+    [SerializeField, Min(0.5f)] private float distanciaAutenticacaoRV = 1.3f;
+    [Header("Conforto visual em RV")]
+    [SerializeField] private PerfilConfortoRV confortoModais = new(11f, 4f, 0.14f, 0.05f, 5f);
+    [SerializeField] private PerfilConfortoRV confortoTeclado = new(15f, 6f, 0.20f, 0.07f, 4f);
+    [SerializeField, Min(0.5f)] private float distanciaCanvasRV = 1.5f;
+    [SerializeField, Min(0.0001f)] private float escalaCanvasRV = 0.002f;
+    [SerializeField, Range(0f, 20f)] private float inclinacaoMaximaCanvasRV = 12f;
+    [SerializeField] private Vector2 dimensoesHudRV = new(1500f, 940f);
+    [SerializeField, Range(0.5f, 1f)] private float escalaHudRV = 0.78f;
+    internal PerfilConfortoRV ConfortoTeclado => confortoTeclado;
     [SerializeField] private Transform jogador;
     [SerializeField] private Canvas[] canvasesInterface;
 
@@ -87,12 +96,10 @@ public class ModoJogoManager : MonoBehaviour
     private Quaternion rotacaoOriginalRig, rotacaoOriginalOffset;
     private Transform offsetCamera;
     private ApresentacaoCanvas[] apresentacoesRV;
-    private Canvas canvasGameplayRV;
     private ApresentacaoCanvas gameplayRV;
     private RectTransform quadroHudRV;
     private readonly Dictionary<RectTransform, float> profundidadesAutenticacaoRV = new();
     private ElementoHudRV[] elementosHudRV;
-    private GameObject[] paineisExclusivosGameplay;
     private PointableCanvasModule moduloMeta;
     private InputSystemUIInputModule moduloDesktop;
     private bool? eventosConfiguradosRV;
@@ -107,7 +114,19 @@ public class ModoJogoManager : MonoBehaviour
         public PonteiroCanvasRaiz(Canvas canvas) => Canvas = canvas;
         public void ProcessPointerEvent(PointerEvent evento) => WhenPointerEventRaised?.Invoke(evento);
     }
-    private RayInteractor raioDireito;
+    private RayInteractor raioDireito, raioEsquerdo;
+    private OVRCameraRig cameraRigMeta;
+    internal Transform OrigemControleEsquerdoRV => cameraRigMeta != null ? cameraRigMeta.leftControllerAnchor : null;
+    internal Transform OrigemDoJogador => jogador;
+    [SerializeField, Range(0f, 1f)] private float margemInferiorLegendaRV = 0.26f;
+    internal float MargemInferiorLegendaRV => margemInferiorLegendaRV;
+    [SerializeField, Min(0.6f)] private float deslocamentoNpcExercicioRV = 1.2f;
+    internal float DeslocamentoNpcExercicioRV => deslocamentoNpcExercicioRV;
+#if UNITY_EDITOR
+    private bool? ultimoBloqueioRV;
+#endif
+    [SerializeField, Min(0.01f)] private float proximidadeEstavelTecladoRV = 0.09f;
+    [SerializeField, Min(0.001f)] private float folgaSolturaTecladoRV = 0.0035f;
     private ControllerSelector seletorDireito;
     private ControllerButtonUsage botoesDireito;
     private int quadroInteracaoUi = -1;
@@ -138,7 +157,7 @@ public class ModoJogoManager : MonoBehaviour
         internal OVRInput.Hand Lado;
         internal PokeInteractor Interator;
 
-        internal bool Rastreada => Mao != null && Mao.isActiveAndEnabled && Mao.IsTracked
+        internal bool Rastreada => Mao != null && Mao.isActiveAndEnabled && Mao.IsTracked && Mao.IsDataValid
             && Esqueleto != null && Esqueleto.IsDataValid;
 
         internal Transform PontaDoIndicador()
@@ -188,6 +207,7 @@ public class ModoJogoManager : MonoBehaviour
         private readonly Transform pai;
         private readonly int indice;
         private readonly Vector3 posicao;
+        private readonly Vector2 ancoraMin, ancoraMax, pivo, tamanho;
 
         internal ElementoHudRV(RectTransform elemento)
         {
@@ -195,11 +215,18 @@ public class ModoJogoManager : MonoBehaviour
             pai = elemento.parent;
             indice = elemento.GetSiblingIndex();
             posicao = elemento.anchoredPosition3D;
+            ancoraMin = elemento.anchorMin;
+            ancoraMax = elemento.anchorMax;
+            pivo = elemento.pivot;
+            tamanho = elemento.sizeDelta;
         }
 
-        internal void Montar(RectTransform quadro, Vector2 margem)
+        internal void Montar(RectTransform quadro, Vector2 ancora, Vector2 margem)
         {
+            var dimensoes = elemento.rect.size;
             elemento.SetParent(quadro, false);
+            elemento.anchorMin = elemento.anchorMax = elemento.pivot = ancora;
+            elemento.sizeDelta = dimensoes;
             elemento.anchoredPosition3D = new Vector3(margem.x, margem.y, 0f);
         }
 
@@ -208,6 +235,10 @@ public class ModoJogoManager : MonoBehaviour
             if (elemento == null || pai == null) return;
             elemento.SetParent(pai, false);
             elemento.SetSiblingIndex(indice);
+            elemento.anchorMin = ancoraMin;
+            elemento.anchorMax = ancoraMax;
+            elemento.pivot = pivo;
+            elemento.sizeDelta = tamanho;
             elemento.anchoredPosition3D = posicao;
         }
     }
@@ -276,13 +307,29 @@ public class ModoJogoManager : MonoBehaviour
                 paineisRecuperacao.Add(new PainelRecuperacaoDesktop(painel, altura));
         }
 
-        internal void DefinirVR(Camera cameraVR)
+        private readonly PoseConfortavelRV seguimento = new();
+
+        internal void DefinirVR(Camera cameraVR, float distancia, float escala, float inclinacao)
         {
             canvas.renderMode = RenderMode.WorldSpace;
             canvas.worldCamera = cameraVR;
-            rect.SetParent(cameraVR.transform, false);
-            rect.SetLocalPositionAndRotation(Vector3.forward * 1.5f, Quaternion.identity);
-            rect.localScale = Vector3.one * 0.002f;
+            rect.SetParent(null, false);
+            rect.localScale = Vector3.one * escala;
+            seguimento.Reiniciar();
+            AtualizarPoseVR(cameraVR, default, false, 0f, distancia, inclinacao);
+        }
+
+        internal void AtualizarPoseVR(Camera cameraVR, PerfilConfortoRV perfil, bool congelar, float delta,
+            float distancia, float inclinacao)
+        {
+            if (rect == null || cameraVR == null) return;
+            var vista = cameraVR.transform;
+            float pitch = Mathf.Clamp(-Mathf.Asin(vista.forward.y) * Mathf.Rad2Deg, -inclinacao, inclinacao);
+            var orientacao = PoseConfortavelRV.Horizontal(vista.rotation) * Quaternion.Euler(pitch, 0f, 0f);
+            if (!seguimento.Atualizar(vista.position, orientacao, perfil, congelar, delta))
+                return;
+            rect.SetPositionAndRotation(seguimento.Posicao + seguimento.Rotacao * (Vector3.forward * distancia),
+                seguimento.Rotacao);
         }
 
         internal void DefinirDesktop()
@@ -436,6 +483,14 @@ public class ModoJogoManager : MonoBehaviour
         if (apresentacaoDesktop) OcultarInterfaceSimulador();
         else if (ModoVR)
         {
+#if UNITY_EDITOR
+            var subsistemas = new List<XRInputSubsystem>();
+            SubsystemManager.GetSubsystems(subsistemas);
+            foreach (var xr in subsistemas)
+                if (xr.running)
+                    Debug.Log($"[RV/Origem] modo={xr.GetTrackingOriginMode()} alturaRastreada=" +
+                        $"{(jogador != null ? jogador.InverseTransformPoint(cameraCompartilhada.transform.position).y : 0f):F3} m", this);
+#endif
             ConfigurarEventoUi(true);
             PrepararSuperficiesXR();
             AtualizarSuperficiesXR(true);
@@ -488,6 +543,7 @@ public class ModoJogoManager : MonoBehaviour
                 rigMeta = jogador.Find("[BuildingBlock] Camera Rig");
                 if (rigMeta != null)
                 {
+                    cameraRigMeta = rigMeta.GetComponent<OVRCameraRig>();
                     posicaoOriginalRig = rigMeta.localPosition;
                     rotacaoOriginalRig = rigMeta.localRotation;
                 }
@@ -520,6 +576,9 @@ public class ModoJogoManager : MonoBehaviour
         UnityEngine.SceneManagement.SceneManager.sceneLoaded -= AoCarregarCena;
         RestaurarDistanciasAutenticacaoRV();
         RestaurarHudRV();
+        RestaurarGameplayRV();
+        if (apresentacoesRV != null)
+            foreach (var estado in apresentacoesRV) estado.Restaurar();
         LimparPonteirosRaiz();
         Instance = null;
     }
@@ -550,16 +609,26 @@ public class ModoJogoManager : MonoBehaviour
         if (vr && tecladoVR != null) tecladoVR.ObservarSelecao(cameraCompartilhada);
         bool entradaAberta = selecaoCenario != null && selecaoCenario.EntradaAberta;
         bool autenticacaoAberta = AuthenticationUIController.Instance?.EstaAberta == true;
-        bool permitirLocomocao = vr && !entradaAberta && !autenticacaoAberta
-            && !InteracaoRestaurant.EmTransicaoRefeicao
-            && (controleJogador == null || controleJogador.ControleAtivo);
+        bool entradaRV = selecaoCenario != null && selecaoCenario.EntradaBloqueiaLocomocaoRV;
+        bool controleAtivo = controleJogador == null || controleJogador.ControleAtivo;
+        bool bloqueioAtividade = InteracaoRestaurant.EmTransicaoRefeicao || BotaoConfiguracoes.DialogoSuspenso;
+        bool permitirLocomocao = vr && PodeLocomoverRV(entradaRV, autenticacaoAberta, bloqueioAtividade, controleAtivo);
+#if UNITY_EDITOR
+        if (vr && ultimoBloqueioRV != permitirLocomocao)
+        {
+            ultimoBloqueioRV = permitirLocomocao;
+            Debug.Log($"[RV/Locomoção] liberada={permitirLocomocao} seleçãoOuIntrodução={entradaRV} " +
+                $"autenticação={autenticacaoAberta} atividadeBloqueia={bloqueioAtividade} controle={controleAtivo} " +
+                $"emJogo={SessaoCenario.Atual.EmJogo} timeScale={Time.timeScale}", this);
+        }
+        if (!vr) ultimoBloqueioRV = null;
+#endif
         if (mediadorXR != null) mediadorXR.enabled = vr;
         if (movimentoXR != null) movimentoXR.enabled = permitirLocomocao;
         var checkpoint = CheckpointJogo.Instance;
         bool sessaoTemConfiguracoes = checkpoint != null;
 
-        sessaoTemConfiguracoes |= CheckpointDinamicoEditor.Ativo != null
-            && SessaoCenario.Atual.Permite("Visitor Center") && SessaoCenario.Atual.Nivel == "A1";
+        sessaoTemConfiguracoes |= CheckpointDinamicoEditor.Ativo != null;
         bool hudDisponivel = hud != null
             && hud.modalBarraProgressao != null && hud.modalBarraProgressao.activeInHierarchy
             && hud.modalMissoes != null && hud.modalMissoes.activeInHierarchy;
@@ -579,6 +648,9 @@ public class ModoJogoManager : MonoBehaviour
             AlternarModoUI();
         }
     }
+
+    internal static bool PodeLocomoverRV(bool entrada, bool autenticacao, bool atividadeBloqueia, bool controleAtivo) =>
+        controleAtivo && !entrada && !autenticacao && !atividadeBloqueia;
 
     internal bool SelecaoDeCenarioAberta => selecaoCenario != null && selecaoCenario.SelecaoAberta;
 
@@ -631,7 +703,7 @@ public class ModoJogoManager : MonoBehaviour
             var local = painel.InverseTransformPoint(ponta.position);
             var maisProximo = painel.TransformPoint(new Vector3(
                 Mathf.Clamp(local.x, area.xMin, area.xMax), Mathf.Clamp(local.y, area.yMin, area.yMax), 0f));
-            if ((ponta.position - maisProximo).sqrMagnitude <= 0.09f * 0.09f)
+            if ((ponta.position - maisProximo).sqrMagnitude <= proximidadeEstavelTecladoRV * proximidadeEstavelTecladoRV)
                 return true;
         }
         return false;
@@ -727,7 +799,18 @@ public class ModoJogoManager : MonoBehaviour
             if (item.Key != null && item.Key.worldCamera == RaycasterModalVR.CameraDeProjecao)
                 item.Key.worldCamera = item.Value;
         camerasInterfaceAntesDoRaycast.Clear();
-        if (tecladoVR != null && ModoVR) tecladoVR.AplicarCursorDoRaio();
+        if (ModoVR)
+        {
+            bool pressionando = pressionandoTecladoRV.HasValue
+                || (raioDireito != null && raioDireito.SelectedInteractable != null)
+                || (raioEsquerdo != null && raioEsquerdo.SelectedInteractable != null);
+            if (apresentacoesRV != null)
+                foreach (var painel in apresentacoesRV)
+                    painel.AtualizarPoseVR(cameraCompartilhada, confortoModais, pressionando, Time.unscaledDeltaTime, distanciaCanvasRV, inclinacaoMaximaCanvasRV);
+            gameplayRV?.AtualizarPoseVR(cameraCompartilhada, confortoModais, pressionando, Time.unscaledDeltaTime, distanciaCanvasRV, inclinacaoMaximaCanvasRV);
+            if (hud != null && hud.crosshair != null && hud.crosshair.activeSelf) hud.crosshair.SetActive(false);
+            if (tecladoVR != null) tecladoVR.AplicarCursorDoRaio();
+        }
     }
 
     private void AtualizarInterfaceXR(bool vr)
@@ -743,10 +826,31 @@ public class ModoJogoManager : MonoBehaviour
                 vr ? Quaternion.identity : rotacaoOriginalRig);
         if (offsetCamera != null)
             offsetCamera.localRotation = vr ? Quaternion.identity : rotacaoOriginalOffset;
-        cameraCompartilhada.transform.localPosition = vr ? Vector3.zero : posicaoCameraVR;
+        if (!vr)
+            cameraCompartilhada.transform.localPosition = posicaoCameraVR;
+        else
+        {
+            // This manager can initialize before OVRCameraRig has assigned its anchors.
+            var olho = cameraRigMeta != null ? cameraRigMeta.centerEyeAnchor : null;
+            if (olho == null && offsetCamera != null && offsetCamera.parent != null
+                && offsetCamera.parent.name == "CenterEyeAnchor")
+                olho = offsetCamera.parent;
+            var camera = cameraCompartilhada.transform;
+            // MainCamera is an untracked render child. CenterEyeAnchor owns headset tracking.
+            if (olho != null && camera != olho && camera.IsChildOf(olho))
+                camera.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
+        }
 
         if (vr)
         {
+#if UNITY_EDITOR
+            var subsistemas = new List<XRInputSubsystem>();
+            SubsystemManager.GetSubsystems(subsistemas);
+            foreach (var xr in subsistemas)
+                if (xr.running)
+                    Debug.Log($"[RV/Origem] modo={xr.GetTrackingOriginMode()} alturaRastreada=" +
+                        $"{(jogador != null ? jogador.InverseTransformPoint(cameraCompartilhada.transform.position).y : 0f):F3} m", this);
+#endif
             ConfigurarEventoUi(true);
             PrepararSuperficiesXR();
             foreach (var item in raiosModais)
@@ -764,23 +868,15 @@ public class ModoJogoManager : MonoBehaviour
                     {
                         var estado = new ApresentacaoCanvas(raiz);
                         estados.Add(estado);
-                        estado.DefinirVR(cameraCompartilhada);
+                        estado.DefinirVR(cameraCompartilhada, distanciaCanvasRV, escalaCanvasRV, inclinacaoMaximaCanvasRV);
                         foreach (string caminho in PaineisAutenticacaoRV)
                             if (raiz.transform.Find(caminho) is RectTransform painel)
                                 AproximarPainelAutenticacaoRV(painel);
                     }
                     else
                     {
-                        canvasGameplayRV = raiz;
-                        var paineis = new List<GameObject>();
-                        foreach (string nome in new[] { "ModalBoasVindas", "ModalNivelamento", "ModalRespostaNivelamento",
-                            "ModalInstrucoes", "ModalEscolhaCenario", "ModalFinal", "ModalExercíciosPanel", "ModalErroSpeaking",
-                            "ModalAvisoCamposVazio", "ModalAvisoRevisao" })
-                        {
-                            var painel = raiz.transform.Find(nome);
-                            if (painel != null) paineis.Add(painel.gameObject);
-                        }
-                        paineisExclusivosGameplay = paineis.ToArray();
+                        gameplayRV = new ApresentacaoCanvas(raiz);
+                        gameplayRV.DefinirVR(cameraCompartilhada, distanciaCanvasRV, escalaCanvasRV, inclinacaoMaximaCanvasRV);
                     }
                 }
             apresentacoesRV = estados.ToArray();
@@ -812,13 +908,16 @@ public class ModoJogoManager : MonoBehaviour
     internal void AproximarPainelAutenticacaoRV(RectTransform painel)
     {
         if (!ModoVR || cameraCompartilhada == null || painel == null || painel.parent == null
-            || !painel.IsChildOf(cameraCompartilhada.transform) || profundidadesAutenticacaoRV.ContainsKey(painel))
+            || profundidadesAutenticacaoRV.ContainsKey(painel))
             return;
 
+        var canvas = painel.GetComponentInParent<Canvas>(true);
+        if (canvas == null || canvas.rootCanvas == null) return;
+        var raiz = canvas.rootCanvas;
         profundidadesAutenticacaoRV.Add(painel, painel.localPosition.z);
-        var vista = cameraCompartilhada.transform;
-        float profundidade = vista.InverseTransformPoint(painel.position).z;
-        painel.position += vista.TransformVector(Vector3.forward * (distanciaAutenticacaoRV - profundidade));
+        var frente = raiz.transform.forward;
+        float profundidade = Vector3.Dot(painel.position - cameraCompartilhada.transform.position, frente);
+        painel.position += frente * (distanciaAutenticacaoRV - profundidade);
     }
 
     internal RectTransform PainelAutenticacaoDoCampoRV(Transform campo)
@@ -865,7 +964,6 @@ public class ModoJogoManager : MonoBehaviour
         var canvas = icone.GetComponentInParent<Canvas>(true);
         if (canvas == null || canvas.rootCanvas == null
             || canvas.rootCanvas.transform is not RectTransform raiz
-            || !raiz.IsChildOf(cameraCompartilhada.transform)
             || barra.parent is not RectTransform)
             return;
 
@@ -875,13 +973,13 @@ public class ModoJogoManager : MonoBehaviour
         quadroHudRV.SetParent(raiz, false);
         quadroHudRV.SetAsFirstSibling();
         quadroHudRV.anchorMin = quadroHudRV.anchorMax = Vector2.one * 0.5f;
-        quadroHudRV.sizeDelta = new Vector2(1250f, 850f);
+        quadroHudRV.sizeDelta = dimensoesHudRV;
         // Aproveita a distância de 1,5 m da interface e reduz o tamanho angular do HUD.
-        quadroHudRV.localScale = Vector3.one * 0.72f;
+        quadroHudRV.localScale = Vector3.one * escalaHudRV;
         quadroHudRV.anchoredPosition3D = new Vector3(0f, 0f, 10f);
-        elementosHudRV[0].Montar(quadroHudRV, new Vector2(-24f, -24f));
-        elementosHudRV[1].Montar(quadroHudRV, new Vector2(-24f, 18f));
-        elementosHudRV[2].Montar(quadroHudRV, new Vector2(52f, -52f));
+        elementosHudRV[0].Montar(quadroHudRV, Vector2.one, new Vector2(-24f, -24f));
+        elementosHudRV[1].Montar(quadroHudRV, Vector2.one, new Vector2(-24f, -40f - barra.rect.height));
+        elementosHudRV[2].Montar(quadroHudRV, Vector2.up, new Vector2(44f, -24f));
     }
 
     private void RestaurarHudRV()
@@ -1036,18 +1134,6 @@ public class ModoJogoManager : MonoBehaviour
     private void AtualizarSuperficiesXR(bool vr)
     {
         if (!vr) return;
-        if (canvasGameplayRV != null && paineisExclusivosGameplay != null
-            && System.Array.Exists(paineisExclusivosGameplay, painel => painel.activeInHierarchy))
-        {
-            if (gameplayRV == null)
-            {
-                gameplayRV = new ApresentacaoCanvas(canvasGameplayRV);
-                gameplayRV.DefinirVR(cameraCompartilhada);
-            }
-        }
-        else
-            RestaurarGameplayRV();
-
         foreach (var item in raiosModais)
         {
             if (item.ponto == null || item.painel == null || item.canvas == null) continue;
@@ -1085,12 +1171,15 @@ public class ModoJogoManager : MonoBehaviour
         if (maosTecladoRV == null) return;
         foreach (var mao in maosTecladoRV)
         {
-            var ponta = ativo && filtroToqueTecladoRV && toqueTecladoRV != null && mao.Rastreada
-                && OVRInput.GetControllerIsInHandState(mao.Lado) != OVRInput.ControllerInHandState.ControllerInHand
+            var ponta = PodeUsarToqueTecladoRV(ativo && filtroToqueTecladoRV && toqueTecladoRV != null,
+                mao.Rastreada, OVRInput.GetControllerIsInHandState(mao.Lado) == OVRInput.ControllerInHandState.ControllerInHand)
                 ? mao.PontaDoIndicador() : null;
             PrepararToqueDoIndicador(mao, ponta);
         }
     }
+
+    internal static bool PodeUsarToqueTecladoRV(bool tecladoAtivo, bool maoRastreada, bool controleNaMao) =>
+        tecladoAtivo && maoRastreada && !controleNaMao;
 
     private void AtualizarRastreamentoMaosRV()
     {
@@ -1154,6 +1243,7 @@ public class ModoJogoManager : MonoBehaviour
             objeto.transform.SetParent(mao.Mao.transform, false);
             mao.Interator = objeto.AddComponent<PokeInteractor>();
             mao.Interator.InjectAllPokeInteractor(ponta);
+            mao.Interator.InjectOptionalTouchReleaseThreshold(folgaSolturaTecladoRV);
             mao.Interator.SetTimeProvider(() => Time.unscaledTime);
             objeto.SetActive(true);
             mao.Interator.InjectOptionalInteractableFilters(new List<IGameObjectFilter>
@@ -1409,11 +1499,13 @@ public class ModoJogoManager : MonoBehaviour
             foreach (var raio in jogador.GetComponentsInChildren<RayInteractor>(true))
             {
                 var seletor = raio.GetComponentInChildren<ControllerSelector>(true);
-                if (seletor == null || seletor.Controller?.Handedness != Handedness.Right) continue;
+                if (seletor == null) continue;
+                if (seletor.Controller?.Handedness == Handedness.Left && raioEsquerdo == null)
+                    raioEsquerdo = raio;
+                if (seletor.Controller?.Handedness != Handedness.Right || seletorDireito != null) continue;
                 raioDireito = raio;
                 seletorDireito = seletor;
                 botoesDireito = seletor.ControllerButtonUsage;
-                break;
             }
         if (seletorDireito == null) return;
         bool interfaceAlvo = RaioDireitoNaInterface();
@@ -1425,11 +1517,12 @@ public class ModoJogoManager : MonoBehaviour
                 ? botoesDireito | ControllerButtonUsage.PrimaryButton : botoesDireito;
     }
 
-    private bool RaioDireitoNaInterface()
+    private bool RaioDireitoNaInterface() => RaioNaInterface(raioDireito);
+
+    private bool RaioNaInterface(RayInteractor raio)
     {
-        if (raioDireito == null || !raioDireito.isActiveAndEnabled) return false;
-        var alvo = raioDireito.SelectedInteractable != null
-            ? raioDireito.SelectedInteractable : raioDireito.Interactable;
+        if (raio == null || !raio.isActiveAndEnabled) return false;
+        var alvo = raio.SelectedInteractable != null ? raio.SelectedInteractable : raio.Interactable;
         if (alvo == null || !alvo.TryGetComponent<PointableCanvas>(out var ponto))
             return false;
         foreach (var item in raiosModais)
@@ -1438,8 +1531,20 @@ public class ModoJogoManager : MonoBehaviour
         return false;
     }
 
+    internal bool ObterRaioMetaRV(bool direito, out Ray raio)
+    {
+        var interator = direito ? raioDireito : raioEsquerdo;
+        if (interator != null && interator.isActiveAndEnabled && interator.Forward.sqrMagnitude > 0.5f)
+        {
+            raio = new Ray(interator.Origin, interator.Forward);
+            return true;
+        }
+        raio = default;
+        return false;
+    }
+
     internal bool InterfaceConsomeInteracaoVR =>
-        ModoVR && (quadroInteracaoUi == Time.frameCount || RaioDireitoNaInterface());
+        ModoVR && (quadroInteracaoUi == Time.frameCount || RaioDireitoNaInterface() || RaioNaInterface(raioEsquerdo));
 
     public void AlternarModoUI()
     {
@@ -1471,5 +1576,74 @@ public class ModoJogoManager : MonoBehaviour
             Cursor.visible = cursorLivre;
         }
         InteracaoRestaurant.DiagnosticarChamadaCamera($"DefinirModoUI({ativar})");
+    }
+}
+
+
+[System.Serializable]
+internal struct PerfilConfortoRV
+{
+    [Min(0f)] public float anguloDeInicio;
+    [Min(0f)] public float anguloDeParada;
+    [Min(0f)] public float distanciaDeInicio;
+    [Min(0f)] public float distanciaDeParada;
+    [Min(0.1f)] public float resposta;
+
+    public PerfilConfortoRV(float anguloInicio, float anguloParada, float distanciaInicio, float distanciaParada, float resposta)
+    {
+        anguloDeInicio = anguloInicio;
+        anguloDeParada = anguloParada;
+        distanciaDeInicio = distanciaInicio;
+        distanciaDeParada = distanciaParada;
+        this.resposta = resposta;
+    }
+}
+
+internal sealed class PoseConfortavelRV
+{
+    private bool inicializada, seguindo;
+    private Vector3 alvoPosicao;
+    private Quaternion alvoRotacao;
+    internal Vector3 Posicao { get; private set; }
+    internal Quaternion Rotacao { get; private set; }
+
+    internal void Reiniciar() => inicializada = seguindo = false;
+
+    internal static Quaternion Horizontal(Quaternion rotacao)
+    {
+        Vector3 frente = Vector3.ProjectOnPlane(rotacao * Vector3.forward, Vector3.up);
+        return Quaternion.LookRotation(frente.sqrMagnitude > 0.0001f
+            ? frente : Vector3.Cross(rotacao * Vector3.right, Vector3.up), Vector3.up);
+    }
+
+    internal bool Atualizar(Vector3 posicao, Quaternion rotacao, PerfilConfortoRV perfil, bool congelar, float delta)
+    {
+        if (!inicializada || (posicao - Posicao).sqrMagnitude > 9f)
+        {
+            inicializada = true;
+            seguindo = false;
+            Posicao = alvoPosicao = posicao;
+            Rotacao = alvoRotacao = rotacao;
+            return true;
+        }
+        if (congelar) return false;
+        float angulo = Quaternion.Angle(Rotacao, rotacao);
+        float distancia = Vector3.Distance(Posicao, posicao);
+        float limiarAngular = seguindo ? Mathf.Min(perfil.anguloDeParada, perfil.anguloDeInicio) : perfil.anguloDeInicio;
+        float limiarPosicional = seguindo ? Mathf.Min(perfil.distanciaDeParada, perfil.distanciaDeInicio) : perfil.distanciaDeInicio;
+        if (angulo > limiarAngular || distancia > limiarPosicional)
+        {
+            seguindo = true;
+            alvoPosicao = posicao;
+            alvoRotacao = rotacao;
+        }
+        else seguindo = false;
+
+        if ((Posicao - alvoPosicao).sqrMagnitude < 0.000001f && Quaternion.Angle(Rotacao, alvoRotacao) < 0.05f)
+            return false;
+        float peso = 1f - Mathf.Exp(-Mathf.Max(0.1f, perfil.resposta) * delta);
+        Posicao = Vector3.Lerp(Posicao, alvoPosicao, peso);
+        Rotacao = Quaternion.Slerp(Rotacao, alvoRotacao, peso);
+        return true;
     }
 }

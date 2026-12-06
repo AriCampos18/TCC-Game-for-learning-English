@@ -22,11 +22,12 @@ public sealed class VRVirtualKeyboard : MonoBehaviour
 
     [Header("Keyboard pose in VR")]
     [Tooltip("Horizontal distance in meters from the headset to the keyboard center.")]
-    [SerializeField, Min(0.25f)] private float distanciaRV = 0.40f;
+    [SerializeField, Min(0.25f)] private float distanciaRV = 0.62f;
     [Tooltip("Vertical offset in meters relative to the headset. Negative values lower the keyboard.")]
-    [SerializeField] private float deslocamentoVerticalRV = -0.10f;
+    [SerializeField] private float deslocamentoVerticalRV = -0.27f;
     [Tooltip("Upward tilt of the key face in degrees from vertical.")]
-    [SerializeField, Range(0f, 75f)] private float inclinacaoRV = 42f;
+    [SerializeField, Range(0f, 75f)] private float inclinacaoRV = 26f;
+    [SerializeField, Range(2f, 6f)] private float espacoEntreTeclas = 4f;
 
     private readonly HashSet<TMP_InputField> allowedFieldSet = new HashSet<TMP_InputField>();
     private readonly Dictionary<TMP_InputField, UnityAction<string>> fieldHandlers =
@@ -207,18 +208,19 @@ public sealed class VRVirtualKeyboard : MonoBehaviour
         rect.localScale = Vector3.one * 0.00105f;
         canvas.renderMode = RenderMode.WorldSpace;
         canvas.worldCamera = camera;
-        ObterPose(camera.transform, rect, out var posicao, out var rotacao);
+        seguimento.Reiniciar();
+        seguimento.Atualizar(camera.transform.position, RotacaoHorizontal(camera.transform), default, false, 0f);
+        ObterPose(seguimento.Posicao, seguimento.Rotacao, rect, out var posicao, out var rotacao);
         rect.SetPositionAndRotation(posicao, rotacao);
         AjustarFolgaAutenticacao(camera.transform, rect);
         seguirDepoisDe = Time.unscaledTime;
         posicionado = true;
     }
 
-    private void ObterPose(Transform vista, RectTransform teclado, out Vector3 posicao, out Quaternion rotacao)
+    private void ObterPose(Vector3 origem, Quaternion direcao, RectTransform teclado, out Vector3 posicao, out Quaternion rotacao)
     {
-        Quaternion direcao = RotacaoHorizontal(vista);
         rotacao = direcao * Quaternion.Euler(inclinacaoRV, 0f, 0f);
-        posicao = vista.position + direcao * Vector3.forward * distanciaRV + Vector3.up * deslocamentoVerticalRV;
+        posicao = origem + direcao * Vector3.forward * distanciaRV + Vector3.up * deslocamentoVerticalRV;
 
         float limiteInferior = Mathf.Tan(AnguloInferiorConfortavel * Mathf.Deg2Rad);
         var escala = teclado.lossyScale;
@@ -226,7 +228,7 @@ public sealed class VRVirtualKeyboard : MonoBehaviour
         for (int i = 0; i < 2; i++)
         {
             float y = i == 0 ? teclado.rect.yMin : teclado.rect.yMax;
-            var borda = Quaternion.Inverse(direcao) * (posicao - vista.position
+            var borda = Quaternion.Inverse(direcao) * (posicao - origem
                 + rotacao * new Vector3(0f, y * escala.y, 0f));
             elevar = Mathf.Max(elevar, -borda.y - borda.z * limiteInferior);
         }
@@ -375,6 +377,8 @@ public sealed class VRVirtualKeyboard : MonoBehaviour
         campoDoRaio = null;
     }
 
+    private readonly PoseConfortavelRV seguimento = new();
+
     private void LateUpdate()
     {
         var modo = ModoJogoManager.Instance;
@@ -389,10 +393,10 @@ public sealed class VRVirtualKeyboard : MonoBehaviour
         if (Time.unscaledTime < seguirDepoisDe) return;
 
         var vista = modo.CameraDaInterfaceRV.transform;
-        ObterPose(vista, rect, out var posicao, out var rotacao);
-        float peso = 1f - Mathf.Exp(-5f * Time.unscaledDeltaTime);
-        rotacao = Quaternion.Slerp(rect.rotation, rotacao, peso);
-        rect.SetPositionAndRotation(Vector3.Lerp(rect.position, posicao, peso), rotacao);
+        if (!seguimento.Atualizar(vista.position, RotacaoHorizontal(vista), modo.ConfortoTeclado, false, Time.unscaledDeltaTime))
+            return;
+        ObterPose(seguimento.Posicao, seguimento.Rotacao, rect, out var posicao, out var rotacao);
+        rect.SetPositionAndRotation(posicao, rotacao);
         AjustarFolgaAutenticacao(vista, rect);
     }
 
@@ -531,14 +535,16 @@ public sealed class VRVirtualKeyboard : MonoBehaviour
             new[] { "A", "S", "D", "F", "G", "H", "J", "K", "L", "Ç", "Ã", "Õ", "Ê", "Ô", "Â" },
             new[] { "Z", "X", "C", "V", "B", "N", "M", ",", "?", "!", "'", "/", ":", "À", "Ü" },
             new[] { "#", "$", "%", "&", "*", "(", ")", "=", "[", "]", "{", "}", ";", "^", "~" },
-            new[] { CapsKey, SpaceKey, BackspaceKey, ClearKey, "ENTER", DoneKey }
+            new[] { CapsKey, ClearKey, SpaceKey, BackspaceKey, "ENTER", DoneKey }
         };
         if (TryGetComponent<Image>(out var fundo))
             fundo.color = new Color32(23, 29, 41, 255);
         for (int linha = 0; linha < linhas.Length; linha++)
         {
             var teclas = linhas[linha];
-            float largura = 500f / teclas.Length;
+            float pesoTotal = 0f;
+            foreach (var tecla in teclas) pesoTotal += PesoDaTecla(tecla);
+            float x = -250f;
             for (int coluna = 0; coluna < teclas.Length; coluna++)
             {
                 string tecla = teclas[coluna];
@@ -546,8 +552,10 @@ public sealed class VRVirtualKeyboard : MonoBehaviour
                 var rect = (RectTransform)objeto.transform;
                 rect.SetParent(transform, false);
                 rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 1f);
-                rect.sizeDelta = new Vector2(largura - 4f, 32f);
-                rect.anchoredPosition = new Vector2(-250f + largura * (coluna + 0.5f), -22f - linha * 38f);
+                float largura = 500f * PesoDaTecla(tecla) / pesoTotal;
+                rect.sizeDelta = new Vector2(largura - espacoEntreTeclas, 38f - espacoEntreTeclas);
+                rect.anchoredPosition = new Vector2(x + largura * 0.5f, -22f - linha * 38f);
+                x += largura;
                 objeto.GetComponent<Image>().color = new Color32(56, 70, 91, 255);
 
                 var texto = new GameObject("Legenda", typeof(RectTransform), typeof(TextMeshProUGUI)).GetComponent<TextMeshProUGUI>();
@@ -563,11 +571,26 @@ public sealed class VRVirtualKeyboard : MonoBehaviour
         }
     }
 
+    private static float PesoDaTecla(string tecla) => tecla switch
+    {
+        SpaceKey => 4.4f,
+        CapsKey or BackspaceKey or DoneKey => 1.45f,
+        _ => 1f
+    };
+
+    private (int Inicio, int Fim) SelecaoDoCampo(int tamanho)
+    {
+        if (focusedField == campoDoRaio) return (Mathf.Clamp(cursor, 0, tamanho), Mathf.Clamp(cursor, 0, tamanho));
+        int a = Mathf.Clamp(focusedField.selectionStringAnchorPosition, 0, tamanho);
+        int b = Mathf.Clamp(focusedField.selectionStringFocusPosition, 0, tamanho);
+        return a <= b ? (a, b) : (b, a);
+    }
+
     private void InsertText(string value)
     {
         string currentText = focusedField.text ?? string.Empty;
-        int caret = Mathf.Clamp(cursor, 0, currentText.Length);
-        if (focusedField.characterLimit > 0 && currentText.Length >= focusedField.characterLimit)
+        var (caret, fim) = SelecaoDoCampo(currentText.Length);
+        if (focusedField.characterLimit > 0 && currentText.Length - (fim - caret) + value.Length > focusedField.characterLimit)
             return;
         if (focusedField.characterValidation == TMP_InputField.CharacterValidation.Digit
             || focusedField.characterValidation == TMP_InputField.CharacterValidation.Integer)
@@ -580,14 +603,20 @@ public sealed class VRVirtualKeyboard : MonoBehaviour
             if (validado == '\0') return;
             value = validado.ToString();
         }
-        focusedField.text = currentText.Insert(caret, value);
+        focusedField.text = currentText.Remove(caret, fim - caret).Insert(caret, value);
         AtualizarCursor(caret + value.Length);
     }
 
     private void DeletePreviousCharacter()
     {
         string currentText = focusedField.text ?? string.Empty;
-        int caret = Mathf.Clamp(cursor, 0, currentText.Length);
+        var (caret, fim) = SelecaoDoCampo(currentText.Length);
+        if (fim > caret)
+        {
+            focusedField.text = currentText.Remove(caret, fim - caret);
+            AtualizarCursor(caret);
+            return;
+        }
         if (caret == 0) return;
 
         int inicio = caret - 1;

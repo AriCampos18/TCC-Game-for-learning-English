@@ -14,10 +14,15 @@ public class RaioCentralInteracao : MonoBehaviour
     [Header("Interação VR")]
     [Tooltip("Transform do ponto de origem do raio do controle direito.")]
     public Transform vrRayOrigin;
+    [SerializeField] private Transform origemEsquerdaRV;
+    [SerializeField, Min(0.1f)] private float alcanceRV = 3f;
 
     [Tooltip("Input Action vinculada ao botão A do controle direito.")]
     public InputActionReference vrInteractAction;
 
+    private readonly RaycastHit[] hitsRV = new RaycastHit[24];
+    private static readonly IComparer<RaycastHit> ordemHitsRV = Comparer<RaycastHit>.Create(
+        (a, b) => a.distance.CompareTo(b.distance));
     private DestacarObjeto lastHighlighted;
     private InteracaoRestaurant conjuntoRestaurant;
     private InteracaoNPC lastNPC;
@@ -164,26 +169,46 @@ public class RaioCentralInteracao : MonoBehaviour
         }
 
         Ray ray;
+        RaycastHit hit;
+        bool hitSomething;
+        float alcance = ModoVR ? alcanceRV : distance;
 
         if (ModoVR)
         {
-            // No VR, o raio parte do controle direito.
-            //Aqui, a interação é bloqueada caso o raio do controle direito não esteja definido, e assim, evita erros de referência nula.
-            if (vrRayOrigin == null)
+            var modo = ModoJogoManager.Instance;
+            if (modo != null && modo.InterfaceConsomeInteracaoVR)
             {
                 MostrarAvisoRefeicao(false);
-                if (modalAvisoMouse != null)
-                    modalAvisoMouse.SetActive(false);
-
+                if (modalAvisoMouse != null) modalAvisoMouse.SetActive(false);
                 ClearLast();
                 return;
             }
 
-            ray = new Ray(vrRayOrigin.position, vrRayOrigin.forward);
+            bool Escolher(Transform origem, OVRInput.Controller controle, out Ray candidato, out RaycastHit alvo)
+            {
+                candidato = default;
+                alvo = default;
+                if (origem == null || !origem.gameObject.activeInHierarchy
+                    || !ControleRastreadoRV(controle)) return false;
+                if (modo == null || !modo.ObterRaioMetaRV(controle == OVRInput.Controller.RTouch, out candidato))
+                    candidato = new Ray(origem.position, origem.forward);
+                bool EhAlvo(Collider colisor) => AlvoDisponivelRV(colisor, cartaoHotel, mesaHome, etapaRestaurant);
+                return MirarAmbienteRV(candidato, alcance, modo != null ? modo.OrigemDoJogador : null, EhAlvo, out alvo);
+            }
+
+            var esquerda = origemEsquerdaRV != null ? origemEsquerdaRV : modo?.OrigemControleEsquerdoRV;
+            hitSomething = Escolher(vrRayOrigin, OVRInput.Controller.RTouch, out ray, out hit)
+                || Escolher(esquerda, OVRInput.Controller.LTouch, out ray, out hit);
+            if (!hitSomething)
+            {
+                MostrarAvisoRefeicao(false);
+                if (modalAvisoMouse != null) modalAvisoMouse.SetActive(false);
+                ClearLast();
+                return;
+            }
         }
         else
         {
-            // No desktop, mantém o raio no centro da câmera.
             if (Camera.main == null)
             {
                 MostrarAvisoRefeicao(false);
@@ -191,25 +216,13 @@ public class RaioCentralInteracao : MonoBehaviour
                 return;
             }
 
-            ray = Camera.main.ViewportPointToRay(
-                new Vector3(0.5f, 0.5f, 0f)
-            );
-        }
-
-        RaycastHit hit; //armazena a colisão
-        bool hitSomething = Physics.Raycast(
-            ray,
-            out hit,
-            distance,
-            interactLayer
-        ); //guarda um bool que indica se houve colisão com algum objeto na layer de interação
-
-        // Alguns avatares mantêm o collider na camada Default do modelo importado.
-        // Considere apenas o primeiro sólido fora da máscara, para não mirar um NPC através de uma parede.
-        if (TentarAtingirNpcForaDaMascara(ray, hitSomething ? hit.distance : distance, out var hitNpc))
-        {
-            hit = hitNpc;
-            hitSomething = true;
+            ray = Camera.main.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
+            hitSomething = Physics.Raycast(ray, out hit, distance, interactLayer);
+            if (TentarAtingirNpcForaDaMascara(ray, hitSomething ? hit.distance : distance, out var hitNpc))
+            {
+                hit = hitNpc;
+                hitSomething = true;
+            }
         }
 
         // No PC: F interage com NPC.
@@ -254,7 +267,7 @@ public class RaioCentralInteracao : MonoBehaviour
                 ClearLast();
                 return;
             }
-            if (etapaRestaurant.MirarRefeicao(ray, hitSomething ? hit.distance : distance, interactLayer, out var refeicao))
+            if (!ModoVR && etapaRestaurant.MirarRefeicao(ray, hitSomething ? hit.distance : distance, interactLayer, out var refeicao))
             {
                 hit = refeicao;
                 hitSomething = true;
@@ -369,6 +382,57 @@ public class RaioCentralInteracao : MonoBehaviour
 
             ClearLast();
         }
+    }
+
+    private static bool ControleRastreadoRV(OVRInput.Controller controle)
+    {
+        if (OVRInput.GetControllerPositionTracked(controle)) return true;
+        var lado = controle == OVRInput.Controller.RTouch ? XRNode.RightHand : XRNode.LeftHand;
+        var dispositivo = InputDevices.GetDeviceAtXRNode(lado);
+        return dispositivo.isValid && dispositivo.TryGetFeatureValue(UnityEngine.XR.CommonUsages.isTracked, out bool rastreado) && rastreado;
+    }
+
+    private bool AlvoDisponivelRV(Collider colisor, CartaoQuartoHotel cartao, InteracaoHome mesaHome,
+        InteracaoRestaurant etapaRestaurant)
+    {
+        if (cartao != null) return colisor.GetComponentInParent<CartaoQuartoHotel>() == cartao;
+        if (mesaHome != null) return mesaHome.CorrespondeAMesa(colisor);
+        if (etapaRestaurant != null)
+            return etapaRestaurant.AlvoDaRefeicao(colisor) || etapaRestaurant.PodeMirarConjuntoNaEtapa(colisor);
+        var npc = colisor.GetComponentInParent<InteracaoNPC>();
+        if (npc != null) return NpcDisponivel(npc);
+        if (MissionManager.Instance?.UsaCatalogoRestaurant == true
+            && InteracaoRestaurant.MesaDoAlvo(colisor) is { } mesa && mesa != null && mesa.PodeSentar(colisor))
+            return true;
+        return SessaoCenario.Atual.Permite("Market") && colisor.GetComponentInParent<DestacarObjeto>() != null
+            && AlvoMarket(colisor.gameObject);
+    }
+
+    private bool MirarAmbienteRV(Ray raio, float alcance, Transform jogador,
+        System.Func<Collider, bool> ehAlvo, out RaycastHit alvo)
+    {
+        var hits = hitsRV;
+        int quantidade = Physics.RaycastNonAlloc(raio, hits, alcance, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Collide);
+        if (quantidade == hits.Length)
+        {
+            hits = Physics.RaycastAll(raio, alcance, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Collide);
+            quantidade = hits.Length;
+        }
+        System.Array.Sort(hits, 0, quantidade, ordemHitsRV);
+        for (int i = 0; i < quantidade; i++)
+        {
+            var hit = hits[i];
+            var colisor = hit.collider;
+            if (colisor == null || (jogador != null && colisor.transform.IsChildOf(jogador))) continue;
+            if (ehAlvo(colisor))
+            {
+                alvo = hit;
+                return true;
+            }
+            if (!colisor.isTrigger) break;
+        }
+        alvo = default;
+        return false;
     }
 
     private bool TentarAtingirNpcForaDaMascara(Ray raio, float alcance, out RaycastHit hit)

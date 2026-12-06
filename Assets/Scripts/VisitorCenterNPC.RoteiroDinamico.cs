@@ -225,9 +225,10 @@ public partial class VisitorCenterNPC
                 var selecao = FindAnyObjectByType<ModalSelecaoCenario>(FindObjectsInactive.Include);
                 if (emTrajeto)
                     RestaurarPoseDinamicaEmTeste(selecao, snapshot, null);
-                else if (EnquadrarAoIniciarInteracao)
+                if (!emTrajeto && snapshot != null && selecao != null)
+                    selecao.PosicionarJuntoAoNpcCheckpoint(this);
+                if (!emTrajeto && EnquadrarAoIniciarInteracao)
                 {
-                    if (snapshot != null && selecao != null) selecao.PosicionarJuntoAoNpcCheckpoint(this);
                     if (!ModoVR) FocarNPCNoDesktop();
                     await VirarParaPlayer();
                 }

@@ -170,6 +170,9 @@ public class ModalSelecaoCenario : MonoBehaviour
     internal bool EntradaAberta => isActiveAndEnabled
         || (modalFinalManager != null && modalFinalManager.IntroducaoAberta);
 
+    internal bool EntradaBloqueiaLocomocaoRV => SelecaoAberta || preparando
+        || (modalFinalManager != null && modalFinalManager.IntroducaoAberta);
+
     private bool preparando;
     private bool selecaoInterrompida;
     private ScrollRect rolagem;

@@ -1432,6 +1432,14 @@ public class ModalExercicio : MonoBehaviour
 
         exercicioFinalizado = false;
         panel.SetActive(true);
+#if UNITY_EDITOR
+        if (ModoVR && ModoJogoManager.Instance?.CameraDaInterfaceRV is Camera cameraRV && cameraRV != null)
+        {
+            var canvas = panel.GetComponentInParent<Canvas>(true);
+            Debug.Log($"[RV/Exercício] modalidade={tipo} visívelNaHierarquia={panel.activeInHierarchy} " +
+                $"canvas={canvas?.rootCanvas?.renderMode} centro={cameraRV.WorldToViewportPoint(panel.transform.position):F2}", panel);
+        }
+#endif
 
         aguardandoOkFinal = false;
 

@@ -103,6 +103,8 @@ public sealed class InteracaoHome : MonoBehaviour
         }
     }
 
+    internal bool CorrespondeAMesa(Collider alvo) => MesaDisponivel == this && alvo == mesa && !mesaConfirmada;
+
     internal void TentarInteragirComMesa(Collider alvo)
     {
         if (!SessaoCenario.Atual.Permite("Home", visitaMesa))

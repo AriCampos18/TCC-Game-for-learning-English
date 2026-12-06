@@ -421,13 +421,18 @@ internal sealed partial class CheckpointJogo
 
     internal void PosicionarPrimeiraFalaRetomada(int visita, InteracaoNPC ator)
     {
-        if (visitaFalaRetomada != visita) return;
+        if (visitaFalaRetomada != visita || ator == null) return;
         visitaFalaRetomada = 0;
         // O roteiro do Restaurant já restaura a cadeira ou o ponto em pé da mesa.
         if (ator == null || ator.Cenario == "Restaurant") return;
         var selecao = FindAnyObjectByType<ModalSelecaoCenario>(FindObjectsInactive.Include);
-        if (selecao != null && selecao.PosicionarJuntoAoNpcCheckpoint(ator))
-            ator.FocarFalaRetomada();
+        bool posicionou = selecao != null && selecao.PosicionarJuntoAoNpcCheckpoint(ator);
+        if (posicionou) ator.FocarFalaRetomada();
+#if UNITY_EDITOR
+        if (ModoJogoManager.Instance is { ModoVR: true })
+            Debug.Log($"[RV/Retomada] npc={ator.CheckpointNpcKey} versao={SessaoCenario.Atual.Roteiro?.Id} " +
+                $"posicionamentoSeguro={posicionou}", ator);
+#endif
     }
     internal bool RetomadaInterna => continuarMarco != null;
     internal bool TemMarcoInterno => (string)dispositivo?.Atual?["phase"] == "scenario_active"
@@ -1351,7 +1356,9 @@ internal sealed partial class CheckpointJogo
                                 RegistrarPoseAposFluxo(selecao, depoisDaPose, "abrir exerc?cio de revis?o", log);
                         if (retomarRoteiro != null)
                         {
-                            visitaFalaRetomada = visita["line_key"] != null ? versao : 0;
+                            bool conversaVisitorRV = ModoJogoManager.Instance is { ModoVR: true }
+                                && cenario == "Visitor Center" && visita["next_exercise"] is not JObject;
+                            visitaFalaRetomada = visita["line_key"]?.Type == JTokenType.String || conversaVisitorRV ? versao : 0;
                             try { await apresentador.ExecutarRoteiroRetomado(versao, retomarRoteiro); }
                             finally { if (visitaFalaRetomada == versao) visitaFalaRetomada = 0; }
                         }

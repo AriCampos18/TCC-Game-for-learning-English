@@ -16,6 +16,12 @@ public class ModalLegenda : MonoBehaviour
 
     public void MostrarLegenda(string fonte, string texto, TextMeshProUGUI avisoAvanco = null)
     {
+        if (rect == null) rect = GetComponent<RectTransform>();
+        if (rect == null || fonteLegenda == null || textoLegenda == null)
+        {
+            Debug.LogWarning("Legenda: referências de apresentação incompletas.", this);
+            return;
+        }
         fonteLegenda.text = fonte;
         textoLegenda.text = texto;
         textoAvanco = avisoAvanco != null && avisoAvanco.transform.parent == transform ? avisoAvanco : null;
@@ -60,7 +66,14 @@ public class ModalLegenda : MonoBehaviour
     public void AjustarPosicaoPeloEstadoDoJogo()
     {
         // Se o modal de exercício existe e está ativo na tela (mesmo com Time.timeScale = 0)
-        if (modalExercicio != null && modalExercicio.panel.activeSelf)
+        if (ModoJogoManager.Instance is { ModoVR: true } modo)
+        {
+            if (rect == null) rect = GetComponent<RectTransform>();
+            rect.anchorMin = rect.anchorMax = new Vector2(0.5f, modo.MargemInferiorLegendaRV);
+            rect.pivot = new Vector2(0.5f, 0f);
+            rect.anchoredPosition = Vector2.zero;
+        }
+        else if (modalExercicio != null && modalExercicio.panel != null && modalExercicio.panel.activeSelf)
         {
             MoverParaExercicio();
         }

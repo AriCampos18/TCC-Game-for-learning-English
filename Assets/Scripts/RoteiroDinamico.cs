@@ -1517,6 +1517,10 @@ internal sealed class RoteiroDinamico
             iniciar |= etapa.Id == cursor;
             if (!iniciar) continue;
             cancelamento.ThrowIfCancellationRequested();
+#if UNITY_EDITOR
+            if (ModoJogoManager.Instance is { ModoVR: true })
+                UnityEngine.Debug.Log($"[RV/Roteiro] etapa={etapa.Id} tipo={etapa.Tipo} origem={(cursor == null ? "inicio" : "retomada")}");
+#endif
             switch (etapa.Tipo)
             {
                 case "line":
