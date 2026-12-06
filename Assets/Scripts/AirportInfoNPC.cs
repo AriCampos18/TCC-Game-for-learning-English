@@ -923,14 +923,12 @@ else if (nivelAtual == "A2-B1")
 
     protected override Task IniciarInteracao()
     {
-#if UNITY_EDITOR
+
         if (CheckpointDinamicoEditor.Ativo is { Airport: true } piloto)
             return RoteiroAirportDinamico.Atender(piloto, ApresentadorAirport(), false);
-#endif
         return ExecutarAtendimento(0, false);
     }
 
-#if UNITY_EDITOR
     internal ApresentadorDinamico ApresentadorAirport() => new(this, modalExercicio, modalLegenda,
         cumprimento, (texto, _) => PlayAudioETexto(texto), ApresentarExercicioAirport,
         TravarControlePlayer, LiberarControlePlayer,
@@ -940,10 +938,8 @@ else if (nivelAtual == "A2-B1")
             if (modalLegenda != null) modalLegenda.SetActive(false);
             if (textoPularDialogo != null) textoPularDialogo.gameObject.SetActive(false);
         }, null);
-#endif
-#if UNITY_EDITOR
+
     public override bool PodeInteragir() => base.PodeInteragir() && RoteiroAirportDinamico.PodeAtender(this);
-#endif
 
 
     private async Task ExecutarAtendimento(int inicio, bool retomada)

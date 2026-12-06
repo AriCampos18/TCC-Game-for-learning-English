@@ -83,19 +83,23 @@ internal sealed class CheckpointApi
             ["checkpoint"] = pendente.Estado.DeepClone()
         }, ct);
 
-#if UNITY_EDITOR
     internal Task<JObject> LerPilotoDinamico(CancellationToken ct, int? cenario = null) =>
         Enviar(cenario.HasValue ? $"api/game/editor-dynamic/pilot?selection_scenario={cenario}" : "api/game/editor-dynamic/pilot", null, ct);
 
-    internal Task<JObject> LerDinamicoEmTeste(string visita, CancellationToken ct) =>
-        Enviar($"api/game/editor-dynamic/{visita}", null, ct);
+    internal Task<JObject> AbrirDinamicoPublicado(CancellationToken ct, int? cenario = null, string admissao = null) =>
+        Enviar(cenario.HasValue ? $"api/game/dynamic/open?scenario={cenario}" : "api/game/dynamic/open", null, ct, admissao: admissao);
 
-    internal Task<JObject> SalvarDinamicoEmTeste(string visita, JObject envio, CancellationToken ct) =>
-        Enviar($"api/game/editor-dynamic/{visita}", envio, ct, aplicarPrazo: false, reciboCompleto: true);
-#endif
+    private static string RotaDinamica(string visita, bool publicado) =>
+        publicado ? $"api/game/dynamic/visits/{visita}" : $"api/game/editor-dynamic/{visita}";
+
+    internal Task<JObject> LerDinamicoEmTeste(string visita, CancellationToken ct, bool publicado = false) =>
+        Enviar(RotaDinamica(visita, publicado), null, ct);
+
+    internal Task<JObject> SalvarDinamicoEmTeste(string visita, JObject envio, CancellationToken ct, bool publicado = false) =>
+        Enviar(RotaDinamica(visita, publicado), envio, ct, aplicarPrazo: false, reciboCompleto: true);
 
     private async Task<JObject> Enviar(string rota, JObject corpo, CancellationToken ct, bool aplicarPrazo = true,
-        bool reciboCompleto = false)
+        bool reciboCompleto = false, string admissao = null)
     {
         using (var prazo = CancellationTokenSource.CreateLinkedTokenSource(ct))
         {
@@ -116,6 +120,7 @@ internal sealed class CheckpointApi
                 using (var request = new HttpRequestMessage(corpo == null ? HttpMethod.Get : HttpMethod.Post, new Uri(url, rota)))
                 {
                     request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", sessao.AccessToken);
+                    if (admissao != null) request.Headers.Add("X-TCC-Dynamic-Admission", admissao);
                     if (reciboCompleto) request.Headers.Add("X-TCC-Checkpoint-Receipt", "state");
                     if (corpo != null)
                         request.Content = new StringContent(corpo.ToString(Formatting.None), Encoding.UTF8, "application/json");

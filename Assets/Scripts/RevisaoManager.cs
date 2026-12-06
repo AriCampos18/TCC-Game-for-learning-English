@@ -678,7 +678,6 @@ public class RevisaoManager : MonoBehaviour
         }
     }
 
-#if UNITY_EDITOR
     internal async Task ApresentarRevisaoDinamicaEmTeste(InteracaoNPC npc, ModalExercicio modal,
         GameObject legenda, AvaliacaoRoteiroDinamico avaliacao, System.Action atualizarBarra, CancellationToken token,
         CheckpointDinamicoEditor checkpoint = null,
@@ -724,7 +723,6 @@ public class RevisaoManager : MonoBehaviour
                 throw new System.InvalidOperationException("A revisao terminou sem resultado.");
         }
     }
-#endif
 
     private async Task<bool> AbrirExercicioRevisao(
         ModalExercicio modalExercicio,

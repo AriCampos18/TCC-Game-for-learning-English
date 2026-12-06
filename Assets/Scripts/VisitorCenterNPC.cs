@@ -1103,9 +1103,8 @@ public partial class VisitorCenterNPC: InteracaoNPC, IRoteiroNpcCheckpoint
 
         if (dentroDaArea && !GameProgress.EstaEmDialogo)
         {
-#if UNITY_EDITOR
+
             if (roteiroDinamicoEmTeste) chegouAoParqueEmTeste = true;
-#endif
             if (avisoCityPark == null && painelAvisoCityPark != null && !painelAvisoCityPark.activeSelf)
                 avisoCityPark = AvisoCompacto.AbrirNoPainel(painelAvisoCityPark, mensagemChegadaCityPark, inferior: true);
             movimento.y = 0f;
@@ -1150,11 +1149,10 @@ public partial class VisitorCenterNPC: InteracaoNPC, IRoteiroNpcCheckpoint
                 if (!finalizacaoIniciada)
                 {
                     finalizacaoIniciada = true;
-#if UNITY_EDITOR
+
                     if (roteiroDinamicoEmTeste)
                         parqueConcluidoEmTeste = true;
                     else
-#endif
                         FinalizarCenarioAposChegada();
                 }
             }

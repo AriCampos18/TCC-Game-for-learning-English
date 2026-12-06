@@ -686,7 +686,7 @@ using System.Threading.Tasks;
 
 public class ModalExercicio : MonoBehaviour
 {
-#if UNITY_EDITOR
+
     private CheckpointDinamicoEditor checkpointDinamico;
     private System.Threading.CancellationToken cancelamentoDinamico;
     private string passoDinamico, faseDinamica;
@@ -792,7 +792,6 @@ public class ModalExercicio : MonoBehaviour
             CheckpointJogo.DiagnosticarFalha("dynamic speaking skip", erro, this);
         }
     }
-#endif
     // Detecta o uso de um headset XR (incluindo Quest Link).
     private bool ModoVR => XRSettings.isDeviceActive;
 
@@ -899,10 +898,9 @@ public class ModalExercicio : MonoBehaviour
             aguardandoOkFinal = false;
             Fechar();
         }
-#if UNITY_EDITOR
+
         else if (checkpointDinamico != null)
             await ConfirmarDinamico(versao);
-#endif
         else
         {
             bool acertouExercicio = false;
@@ -1657,9 +1655,8 @@ public class ModalExercicio : MonoBehaviour
         versaoExercicio++;
         exercicioFinalizado = true;
         resultadoRoteiroEmTeste = null;
-#if UNITY_EDITOR
+
         checkpointDinamico = null;
-#endif
         RestaurarApresentacaoModal();
         if (panel != null)
             panel.SetActive(false);
@@ -1682,7 +1679,7 @@ public class ModalExercicio : MonoBehaviour
 
     public void FinalizarExercicio()
     {
-#if UNITY_EDITOR
+
         if (checkpointDinamico != null)
         {
             if (tipoAtual == TipoExercicio.Speaking && !modoRevisao && confirmarResposta.interactable
@@ -1690,7 +1687,6 @@ public class ModalExercicio : MonoBehaviour
                 _ = PularSpeakingDinamico(versaoExercicio);
             return;
         }
-#endif
         if (tipoAtual == TipoExercicio.Speaking && !modoRevisao && !exercicioFinalizado && ExercicioVigente(versaoExercicio))
         {
             if (resultadoRoteiroEmTeste != null)

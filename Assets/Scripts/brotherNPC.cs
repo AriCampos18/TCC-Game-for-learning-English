@@ -1038,7 +1038,6 @@ else if (nivelAtual == "A2-B1")
         LiberarControlePlayer();
     }
 
-#if UNITY_EDITOR
     internal ApresentadorDinamico ApresentadorHome() => new(this, modalExercicio, modalLegenda,
         null, (texto, _) => PlayAudioETexto(texto), ApresentarExercicioHome,
         TravarControlePlayer, LiberarControlePlayer, async () => { FocarFalaRetomada(); await VirarParaPlayer(); },
@@ -1047,7 +1046,6 @@ else if (nivelAtual == "A2-B1")
             if (modalLegenda != null) modalLegenda.SetActive(false);
             if (textoPularDialogo != null) textoPularDialogo.gameObject.SetActive(false);
         }, null);
-#endif
 
     private Task PlayAudioETexto(int i) => PlayAudioETexto(dialogoAtual[i]);
 

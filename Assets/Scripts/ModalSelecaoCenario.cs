@@ -492,11 +492,10 @@ public class ModalSelecaoCenario : MonoBehaviour
         }
 
         var sessao = SessaoCenario.Atual;
-#if UNITY_EDITOR
         if ((cenario is "Visitor Center" or "Hotel" or "Clothing Store" or "College" or "Airport" or "Home" or "Market" or "Restaurant") && AuthenticationUIController.Instance is { } auth)
         {
             preparando = true;
-            try { if (await auth.TentarSelecionarPiloto(cenario)) return; }
+            try { if (await auth.TentarSelecionarDinamico(cenario)) return; }
             catch (Exception erro)
             {
                 CheckpointJogo.DiagnosticarFalha("dynamic scenario selection", erro, this);
@@ -505,7 +504,7 @@ public class ModalSelecaoCenario : MonoBehaviour
             }
             finally { preparando = false; }
         }
-#endif
+
         int visita = sessao.Preparar(cenario, DadosJogador.nivelUsuario);
         if (visita == 0)
         {
@@ -697,6 +696,25 @@ public class ModalSelecaoCenario : MonoBehaviour
             return true;
         }
         return Rejeitar($"sem piso na faixa do raycast; sola estimada={sola.ToString("F4")}");
+    }
+
+    internal Action CapturarSelecaoParaPreparacao()
+    {
+        var destinoOriginal = player.position;
+        var orientacaoOriginal = player.rotation;
+        bool selecaoVisivel = modalSelecaoCenario != null && modalSelecaoCenario.activeSelf;
+        return () =>
+        {
+            if (this == null || player == null) return;
+            TransportarJogador(destinoOriginal);
+            player.rotation = orientacaoOriginal;
+            if (modalSelecaoCenario != null) modalSelecaoCenario.SetActive(selecaoVisivel);
+            if (selecaoVisivel)
+            {
+                AtualizarCards();
+                ModoJogoManager.Instance?.DefinirModoUI(true);
+            }
+        };
     }
 
     internal async Task PrepararEntradaCheckpoint(string cenario, int visita, CancellationToken ct,

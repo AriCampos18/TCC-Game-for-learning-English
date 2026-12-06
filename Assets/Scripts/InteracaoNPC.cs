@@ -459,13 +459,11 @@ public class InteracaoNPC : MonoBehaviour
         if (iniciandoInteracao != null || !PodeInteragir() || (GameProgress.EstaEmDialogo && !PodeIniciarComDialogo))
             return;
 
-#if UNITY_EDITOR
         if (this is VisitorCenterNPC visitante && CheckpointDinamicoEditor.Ativo != null)
         {
             await visitante.ExecutarPilotoComDiagnostico();
             return;
         }
-#endif
         int visita = SessaoCenario.Atual.Versao;
         iniciandoInteracao = this;
         interagindo = true;

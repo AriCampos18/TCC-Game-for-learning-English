@@ -1,10 +1,9 @@
 using System;
-#if UNITY_EDITOR
+
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using Newtonsoft.Json.Linq;
-#endif
 using UnityEngine;
 using System.Threading.Tasks;
 
@@ -22,7 +21,7 @@ public class FamiliaManager : MonoBehaviour
 
     public async Task IniciarVisita()
     {
-#if UNITY_EDITOR
+
         if (CheckpointDinamicoEditor.Ativo is { Home: true } piloto)
         {
             try { await ExecutarPilotoHome(piloto, piloto.Estado != null); }
@@ -33,7 +32,6 @@ public class FamiliaManager : MonoBehaviour
             }
             return;
         }
-#endif
         int visita = SessaoCenario.Atual.Versao;
         if (!SessaoCenario.Atual.Permite("Home") || visitaEmAndamento || visitaComAssociacaoAposSaida == visita)
             return;
@@ -86,7 +84,6 @@ public class FamiliaManager : MonoBehaviour
         }
     }
 
-#if UNITY_EDITOR
     internal bool VisitaDinamicaEmAndamento => visitaEmAndamento;
 
     internal static bool PassoComPoseLivre(string id, string nivel)
@@ -293,7 +290,6 @@ public class FamiliaManager : MonoBehaviour
             }
         }
     }
-#endif
 
     internal async Task RetomarSaidaCheckpoint(int visita)
     {

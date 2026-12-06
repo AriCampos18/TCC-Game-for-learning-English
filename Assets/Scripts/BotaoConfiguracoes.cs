@@ -348,7 +348,7 @@ public class BotaoConfiguracoes : MonoBehaviour
 
         bool mesmoContexto = mesmaVisita && emJogoAnterior == SessaoCenario.Atual.EmJogo
             && emDialogoAnterior == GameProgress.EstaEmDialogo;
-#if UNITY_EDITOR
+
         if (mesmoContexto && CheckpointDinamicoEditor.Ativo != null)
         {
             ModoJogoManager.Instance?.DefinirModoUI(false);
@@ -359,7 +359,6 @@ public class BotaoConfiguracoes : MonoBehaviour
             }
             return;
         }
-#endif
         if (mesmoContexto && ModoJogoManager.Instance != null)
             ModoJogoManager.Instance.DefinirModoUI(modoInterfaceAnterior);
         if (mesmoContexto && !XRSettings.isDeviceActive)

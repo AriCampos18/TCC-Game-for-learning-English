@@ -557,10 +557,9 @@ public class ModoJogoManager : MonoBehaviour
         if (movimentoXR != null) movimentoXR.enabled = permitirLocomocao;
         var checkpoint = CheckpointJogo.Instance;
         bool sessaoTemConfiguracoes = checkpoint != null;
-#if UNITY_EDITOR
+
         sessaoTemConfiguracoes |= CheckpointDinamicoEditor.Ativo != null
             && SessaoCenario.Atual.Permite("Visitor Center") && SessaoCenario.Atual.Nivel == "A1";
-#endif
         bool hudDisponivel = hud != null
             && hud.modalBarraProgressao != null && hud.modalBarraProgressao.activeInHierarchy
             && hud.modalMissoes != null && hud.modalMissoes.activeInHierarchy;

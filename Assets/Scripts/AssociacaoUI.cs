@@ -25,7 +25,7 @@ public class AssociacaoUI : MonoBehaviour
     private int indiceInglesSelecionado = -1;
     private int tentativasRestantes;
     private bool processandoPar;
-#if UNITY_EDITOR
+
     private Func<string, string, System.Threading.Tasks.Task<bool>> persistirParEmTeste;
     private int aberturaEmTeste;
 
@@ -46,7 +46,6 @@ public class AssociacaoUI : MonoBehaviour
             MarcarParConcluido(botoesIngles[en]);
         }
     }
-#endif
     private RectTransform areaAssociacao, areaColunas;
     private ScrollRect rolagem;
     private TextMeshProUGUI feedbackAssociacao;
@@ -65,10 +64,9 @@ public class AssociacaoUI : MonoBehaviour
         RectTransform enunciado = null, RectTransform continuar = null)
     {
         LimparBotoes();
-#if UNITY_EDITOR
+
         persistirParEmTeste = null;
         aberturaEmTeste++;
-#endif
         exercicio = novoExercicio;
         TodasAssociacoesConcluidas = false;
         TentativasEsgotadas = false;
@@ -422,13 +420,12 @@ public class AssociacaoUI : MonoBehaviour
 
         string palavraPortugues = exercicio.opcoesPort[indicePortuguesSelecionado];
         string palavraIngles = exercicio.opcoesIngles[indiceInglesSelecionado];
-#if UNITY_EDITOR
+
         if (persistirParEmTeste != null)
         {
             _ = PersistirParEmTeste(palavraPortugues, palavraIngles, aberturaEmTeste);
             return;
         }
-#endif
         bool correto = false;
         foreach (ParAssociacao par in exercicio.associacaoCorreta)
         {
@@ -442,7 +439,6 @@ public class AssociacaoUI : MonoBehaviour
         AplicarResultadoPar(correto);
     }
 
-#if UNITY_EDITOR
     private async System.Threading.Tasks.Task PersistirParEmTeste(string portugues, string ingles, int abertura)
     {
         processandoPar = true;
@@ -468,7 +464,6 @@ public class AssociacaoUI : MonoBehaviour
         processandoPar = false;
         AplicarResultadoPar(correto);
     }
-#endif
 
     private void AplicarResultadoPar(bool correto)
     {

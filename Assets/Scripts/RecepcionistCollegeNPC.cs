@@ -972,21 +972,17 @@ else if (nivelAtual == "A2-B1")
 
     protected override Task IniciarInteracao()
     {
-#if UNITY_EDITOR
+
         if (CheckpointDinamicoEditor.Ativo is { College: true } piloto)
             return RoteiroCollegeDinamico.Atender(piloto, ApresentadorCollege(), false);
-#endif
         return ExecutarAtendimento(0);
     }
 
-#if UNITY_EDITOR
     internal ApresentadorDinamico ApresentadorCollege() => new(this, modalExercicio, modalLegendaComum,
         cumprimento, (texto, _) => PlayAudioETexto(texto, true), ApresentarExercicioCollege, TravarControlePlayer, LiberarControlePlayer,
         async () => { FocarFalaRetomada(); await VirarParaPlayer(); }, () => { if (modalLegendaComum != null) modalLegendaComum.SetActive(false); if (textoPularDialogoComum != null) textoPularDialogoComum.gameObject.SetActive(false); }, null);
-#endif
-#if UNITY_EDITOR
+
     public override bool PodeInteragir() => base.PodeInteragir() && RoteiroCollegeDinamico.PodeAtender(this);
-#endif
 
 
     private async Task ExecutarAtendimento(int inicio)

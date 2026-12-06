@@ -1111,7 +1111,6 @@ public class BakeryNPC : InteracaoNPC, IRoteiroNpcCheckpoint
         throw new InvalidOperationException("Tipo de exercício não suportado: " + exercicio.GetType().Name);
     }
 
-#if UNITY_EDITOR
     internal ApresentadorDinamico ApresentadorMarket() => new(this, modalExercicio, modalLegenda,
         null, (texto, _) => PlayAudioETexto(texto),
         ApresentarExercicioMarket,
@@ -1121,21 +1120,16 @@ public class BakeryNPC : InteracaoNPC, IRoteiroNpcCheckpoint
             if (modalLegenda != null) modalLegenda.SetActive(false);
             if (textoPularDialogo != null) textoPularDialogo.gameObject.SetActive(false);
         }, null);
-#endif
 
     protected override Task IniciarInteracao()
     {
-#if UNITY_EDITOR
+
         if (CheckpointDinamicoEditor.Ativo is { Market: true } piloto)
             return RoteiroMarketDinamico.Atender(piloto, ApresentadorMarket(), false);
-#endif
         return ExecutarAtendimento(0, false);
     }
 
-
-#if UNITY_EDITOR
     public override bool PodeInteragir() => base.PodeInteragir() && RoteiroMarketDinamico.PodeAtender(this);
-#endif
 
     private async Task ExecutarAtendimento(int inicio, bool retomada)
     {
@@ -1420,7 +1414,6 @@ public class BakeryNPC : InteracaoNPC, IRoteiroNpcCheckpoint
         return roteiro;
     }
 
-#if UNITY_EDITOR
     private GameObject ProdutoDoPiloto(string id) => id switch
     {
         "breadLoaf" => breadLoaf,
@@ -1441,7 +1434,6 @@ public class BakeryNPC : InteracaoNPC, IRoteiroNpcCheckpoint
             produto.SetActive(false);
         }
     }
-#endif
 
     private readonly HashSet<GameObject> produtosExibidos = new HashSet<GameObject>();
 

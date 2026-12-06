@@ -185,9 +185,7 @@ public class ProdutoManager : MonoBehaviour
                 break;
         }
 
-#if UNITY_EDITOR
         if (novoProduto) RoteiroMarketDinamico.RegistrarProduto(produto.tipo);
-#endif
         if (MissaoProdutosConcluida())
         {
             MissionManager.Instance.ConcluirMissaoMarket("interagir_produtos", "marco_fluxo", "produtos_obrigatorios_coletados");

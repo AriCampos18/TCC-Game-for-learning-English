@@ -1,4 +1,3 @@
-#if UNITY_EDITOR
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -311,6 +310,8 @@ internal sealed class CheckpointDinamicoEditor
     private readonly CheckpointDispositivo local;
     private readonly string visita, digest, escritor, baseLegada;
     private readonly long versao;
+    private bool publicado;
+    private string admissao;
     private readonly SemaphoreSlim fila = new(1, 1);
     private bool encerrando;
     private readonly SemaphoreSlim envioRemoto = new(1, 1);
@@ -354,7 +355,13 @@ internal sealed class CheckpointDinamicoEditor
             return atorDoCursor;
         }
     }
-    internal string EtapaRevisao => Restaurant ? "restaurant.review" : Market ? "market.review" : Home ? "home.review" : Airport ? "airport.review" : College ? "college.review" : Loja ? "clothing.review" : Hotel ? "hotel.review" : "visitor.review";
+    internal string EtapaRevisao => RevisaoDoCenario((int?)manifesto?["scenario_id"] ?? 6);
+
+    private static string RevisaoDoCenario(int cenario) => cenario switch
+    {
+        1 => "market.review", 2 => "airport.review", 3 => "clothing.review", 4 => "hotel.review",
+        5 => "home.review", 7 => "restaurant.review", 8 => "college.review", _ => "visitor.review"
+    };
 
     internal static Func<string, string> ContextoHotel(JObject estado)
     {
@@ -511,6 +518,16 @@ internal sealed class CheckpointDinamicoEditor
         var exercicio = passo?["exercise"] as JObject ?? throw new InvalidDataException("Exercicio fora do manifesto.");
         if (Hotel)
             exercicio = RoteiroDinamico.AplicarContexto(exercicio, ContextoHotel((JObject)Estado["snapshot"]));
+        else if (Market)
+        {
+            var snapshot = (JObject)Estado["snapshot"];
+            exercicio = RoteiroDinamico.AplicarContexto(exercicio, texto => RoteiroMarketDinamico.Contextualizar(texto, snapshot));
+        }
+        else if (Restaurant)
+        {
+            var saudacao = (string)Estado["snapshot"]["greeting"];
+            exercicio = RoteiroDinamico.AplicarContexto(exercicio, texto => texto.Replace("{{greeting}}", saudacao));
+        }
         bool? localmente = AvaliarObjetivo(exercicio, resposta);
         var evento = new JObject
         {
@@ -579,16 +596,18 @@ internal sealed class CheckpointDinamicoEditor
     }
 
     internal static async Task<CheckpointDinamicoEditor> Abrir(string backend, SessionManager sessao,
-        Guid visitaId, long versao, string digest, CancellationToken ct, JObject manifesto = null, JObject inicial = null)
+        Guid visitaId, long versao, string digest, CancellationToken ct, JObject manifesto = null, JObject inicial = null,
+        bool publicado = false, CheckpointJogo anterior = null)
     {
-        if (CheckpointJogo.Instance != null || !Uri.TryCreate(backend, UriKind.Absolute, out var url)
-            || !url.IsLoopback || url.Scheme is not ("http" or "https")
+        if ((CheckpointJogo.Instance != null && CheckpointJogo.Instance != anterior)
+            || !Uri.TryCreate(backend, UriKind.Absolute, out var url)
+            || (!publicado && !url.IsLoopback) || url.Scheme is not ("http" or "https")
             || sessao.AuthenticatedUserId is not int conta || visitaId == Guid.Empty)
             throw new InvalidOperationException("O checkpoint dinamico exige um ambiente de teste local.");
 
         string visita = visitaId.ToString();
         var api = new CheckpointApi(backend, sessao, conta);
-        var resposta = inicial ?? await api.LerDinamicoEmTeste(visita, ct);
+        var resposta = inicial ?? await api.LerDinamicoEmTeste(visita, ct, publicado);
         var remoto = (inicial?["game"] as JObject) ?? await api.Estado(ct);
         var estado = resposta["state"] as JObject;
         long revisao = (long)remoto["revision"];
@@ -618,8 +637,9 @@ internal sealed class CheckpointDinamicoEditor
                 throw new InvalidDataException("Fila dinamica conflitante. Arquivo local preservado.");
             if (confirmados > 0)
             {
-                ValidarResultadoPrevisto(eventos[(int)confirmados - 1], estado);
+                bool divergente = ResultadoDivergente(eventos[(int)confirmados - 1], estado);
                 for (int i = 0; i < confirmados; i++) eventos.RemoveAt(0);
+                if (divergente) ArquivarPrevisoes(local);
             }
         }
         if (estado == null && pendente != null && (string)pendente.Estado["visit_id"] == visita)
@@ -638,14 +658,19 @@ internal sealed class CheckpointDinamicoEditor
             && visitaRemota["dynamic"]?["cursor"]?.Type != JTokenType.Null)
             throw new InvalidDataException("Outra visita esta ativa.");
 
-        string escritor = Guid.NewGuid().ToString();
-        var posse = await api.Assumir(escritor, Guid.NewGuid().ToString(), geracao, ct);
-        if ((long)posse["revision"] != revisao)
-            throw new InvalidDataException("A revisao mudou antes da posse.");
+        string escritor = anterior != null
+            ? anterior.EscritorParaDinamico(revisao, geracao, vinculo) : Guid.NewGuid().ToString();
+        if (anterior == null)
+        {
+            var posse = await api.Assumir(escritor, Guid.NewGuid().ToString(), geracao, ct);
+            if ((long)posse["revision"] != revisao)
+                throw new InvalidDataException("A revisao mudou antes da posse.");
+            geracao = (long)posse["writer_epoch"];
+        }
 
         local ??= new CheckpointDispositivo { Conta = conta, Ambiente = api.Ambiente };
         local.Vinculo = vinculo;
-        local.Geracao = (long)posse["writer_epoch"];
+        local.Geracao = geracao;
         if (pendente == null)
         {
             local.Revisao = revisao;
@@ -655,6 +680,8 @@ internal sealed class CheckpointDinamicoEditor
         }
         var sessaoEditor = new CheckpointDinamicoEditor(api, arquivo, local, visita, versao, digest, escritor,
             (string)remoto["legacy_base"], sessao);
+        sessaoEditor.publicado = publicado;
+        sessaoEditor.admissao = (string)inicial?["admission"];
         sessaoEditor.manifesto = (estado?["manifest"] as JObject) ?? manifesto;
         sessaoEditor.progressoInicial = (remoto["checkpoint"] as JObject)?["progression"] as JObject;
         if (pendente != null)
@@ -684,10 +711,18 @@ internal sealed class CheckpointDinamicoEditor
             : local.Atual == null ? "Ainda não há ponto seguro para salvar" : "Sincronizado com o servidor";
     }
 
-    private JObject ProjetarEstado()
+    private JObject ProjetarEstado() => ProjetarEventos(
+        manifesto, digest, local.Pendente != null ? local.MarcoAnterior : local.Atual, local.EventosDinamicos);
+
+    internal static JObject ProjetarEventos(JObject manifesto, string digest, JObject confirmado, JArray eventos)
     {
-        var estado = (JObject)(local.Pendente != null ? local.MarcoAnterior : local.Atual)?.DeepClone();
-        if (!TemFila || manifesto?["steps"] is not JArray etapas) return estado;
+        var estado = (JObject)confirmado?.DeepClone();
+        if (eventos?.Count is not > 0 || manifesto?["steps"] is not JArray etapas) return estado;
+        int cenario = (int)manifesto["scenario_id"];
+        bool Market = cenario == 1, Airport = cenario == 2, Loja = cenario == 3, Hotel = cenario == 4,
+            Home = cenario == 5, Restaurant = cenario == 7, College = cenario == 8;
+        string EtapaRevisao = RevisaoDoCenario(cenario);
+        bool inicio = estado == null;
         estado ??= new JObject
         {
             ["manifest"] = manifesto.DeepClone(),
@@ -699,12 +734,49 @@ internal sealed class CheckpointDinamicoEditor
                 ["planned"] = etapas.Count(e => (string)e["kind"] == "exercise"),
                 ["correct"] = 0, ["results"] = new JObject(), ["review"] = new JArray(),
                 ["review_done"] = new JArray(), ["recovered"] = new JArray(), ["review_context"] = new JObject(),
-                ["matched_pairs"] = new JObject(), ["missions"] = new JObject()
+                ["matched_pairs"] = new JObject(), ["missions"] = new JObject(), ["pose"] = JValue.CreateNull()
             }
         };
         var snapshot = (JObject)estado["snapshot"];
         var tentativas = (JArray)estado["attempts"];
-        foreach (var item in local.EventosDinamicos)
+        if (inicio)
+        {
+            var missoes = (JObject)snapshot["missions"];
+            if (cenario == 6)
+            {
+                foreach (string id in new[] { "conversation", "park_released", "park_arrived", "park_completed" })
+                    missoes[id] = false;
+                foreach (var evento in MissoesVisitorCenter.EventosDoRoteiro((string)manifesto["level"]))
+                    missoes[evento.Id] = false;
+            }
+            else
+            {
+                foreach (var etapa in etapas.Where(e => (string)e["kind"] == "action"))
+                {
+                    string id = (string)etapa["step_id"];
+                    if (id != EtapaRevisao && id != "market.shop") missoes[id] = false;
+                }
+                if (Market)
+                {
+                    missoes["market.basket"] = missoes["market.bag"] = false;
+                    snapshot["market_inventory"] = 0;
+                    snapshot["market_basket"] = JValue.CreateNull();
+                }
+                if (Airport)
+                {
+                    missoes["airport.gate.reached"] = false;
+                    if (missoes.ContainsKey("airport.card.available")) missoes["airport.card.read"] = false;
+                }
+                if (Loja) missoes["clothing.fitting.complete"] = false;
+                if (College && missoes.ContainsKey("college.document.offer")) missoes["college.document.read"] = false;
+                if (Restaurant)
+                {
+                    snapshot["restaurant_at_counter"] = false;
+                    snapshot["restaurant_consumed"] = false;
+                }
+            }
+        }
+        foreach (var item in eventos)
         {
             var evento = item["event"];
             string id = (string)evento["step_id"];
@@ -783,14 +855,17 @@ internal sealed class CheckpointDinamicoEditor
                     bool associacao = (string)exercicio["tipo"]["nome"] == "Association";
                     bool terminouCorreto = correto;
                     int usadas = tentativas.Count(t => (string)t["step_id"] == id && (string)t["phase"] == fase);
-                    if (associacao && correto)
+                    if (associacao)
                     {
                         var pares = (JObject)snapshot["matched_pairs"];
                         string chave = fase + ":" + id;
                         var associados = pares[chave] as JObject;
                         if (associados == null) pares[chave] = associados = new JObject();
-                        var par = ((JObject)evento["answer"]).Properties().Single();
-                        associados[par.Name] = par.Value.DeepClone();
+                        if (correto)
+                        {
+                            var par = ((JObject)evento["answer"]).Properties().Single();
+                            associados[par.Name] = par.Value.DeepClone();
+                        }
                         terminouCorreto = associados.Count == ((JArray)exercicio["association_pairs"]).Count;
                     }
                     else tentativas.Add(new JObject
@@ -812,9 +887,10 @@ internal sealed class CheckpointDinamicoEditor
                             ((JArray)snapshot["review"]).Add(id);
                             string fala = (string)etapas.Take(indice).Reverse()
                                 .FirstOrDefault(e => (string)e["kind"] == "line" && (string)e["npc"] == (string)etapas[indice]["npc"])?["text"];
-                            snapshot["review_context"][id] = Hotel ? ContextoHotel(snapshot)(fala)
-                                : Market ? RoteiroMarketDinamico.Contextualizar(fala, snapshot)
+                            string contexto = Hotel ? ContextoHotel(snapshot)(fala)
+                                : Market || Restaurant ? RoteiroMarketDinamico.Contextualizar(fala, snapshot)
                                 : fala?.Replace("{{greeting}}", (string)snapshot["greeting"] ?? "");
+                            snapshot["review_context"][id] = contexto == null ? JValue.CreateNull() : new JValue(contexto);
                         }
                         avancar = true;
                     }
@@ -831,7 +907,7 @@ internal sealed class CheckpointDinamicoEditor
 
     private static bool? AvaliarObjetivo(JObject exercicio, JToken resposta)
     {
-        static string Normalizar(string texto) => Regex.Replace((texto ?? "").Trim().ToLowerInvariant(), @"\s+", " ");
+        static string Normalizar(string texto) => ComparacaoRespostaDinamica.Normalizar(texto);
         static string Blocos(string texto) => Normalizar(Regex.Replace(texto ?? "", @"[.?!,]", ""));
         var esperadas = (exercicio["expected_answers"] as JArray)?.Select(x => (string)x["resposta"])
             ?? Enumerable.Empty<string>();
@@ -879,6 +955,7 @@ internal sealed class CheckpointDinamicoEditor
                     ["visit_id"] = visita, ["version"] = versao, ["digest"] = digest,
                     ["save_id"] = Guid.NewGuid().ToString(), ["event"] = evento.DeepClone()
                 };
+                if (publicado && (string)evento["kind"] == "start") item["admission"] = admissao;
                 if (correto.HasValue) item["expected_correct"] = correto.Value;
                 if (local.Revisao == 0 && !TemFila && baseLegada != null) item["legacy_base"] = baseLegada;
                 local.EventosDinamicos.Add(item);
@@ -942,22 +1019,31 @@ internal sealed class CheckpointDinamicoEditor
                 corpo["checkpoint_binding"] = local.Vinculo;
                 corpo["writer_id"] = escritor;
                 corpo["writer_epoch"] = local.Geracao;
-                var estado = await api.SalvarDinamicoEmTeste(visita, corpo, ct);
+                var estado = await api.SalvarDinamicoEmTeste(visita, corpo, ct, publicado);
                 if ((string)estado["last_save_id"] != (string)proximo["save_id"]
                     || (long?)estado["revision"] != local.Revisao + 1 || estado["snapshot"] is not JObject)
                     throw new InvalidDataException("Recibo dinamico divergente. A fila foi preservada.");
-                ValidarResultadoPrevisto(proximo, estado);
+                bool divergente = ResultadoDivergente(proximo, estado);
                 await fila.WaitAsync(ct);
                 try
                 {
                     var anterior = local.Atual;
+                    var filaAnterior = local.EventosDinamicos;
+                    var arquivoAnterior = local.EventosParaReconciliar;
+                    if (divergente) local.EventosDinamicos = (JArray)filaAnterior.DeepClone();
                     local.EventosDinamicos.RemoveAt(0);
+                    if (divergente) ArquivarPrevisoes(local);
                     local.Atual = estado;
                     local.Revisao++;
                     try { await Gravar(); }
                     catch
                     {
-                        local.EventosDinamicos.Insert(0, proximo);
+                        if (divergente)
+                        {
+                            local.EventosDinamicos = filaAnterior;
+                            local.EventosParaReconciliar = arquivoAnterior;
+                        }
+                        else local.EventosDinamicos.Insert(0, proximo);
                         local.Atual = anterior;
                         local.Revisao--;
                         throw;
@@ -966,16 +1052,31 @@ internal sealed class CheckpointDinamicoEditor
                     AtualizarStatus();
                 }
                 finally { fila.Release(); }
+                if (divergente && Ativo == this)
+                {
+                    Ativo = null;
+                    vida.Cancel();
+                    var autenticacao = AuthenticationUIController.Instance;
+                    if (autenticacao != null) _ = autenticacao.RestaurarDinamicoReconciliado();
+                    throw new OperationCanceledException("O resultado confirmado substituiu a previsão local.");
+                }
             }
         }
         finally { envioRemoto.Release(); }
     }
 
-    private static void ValidarResultadoPrevisto(JToken envio, JObject estado)
+    private static bool ResultadoDivergente(JToken envio, JObject estado) =>
+        (bool?)envio["expected_correct"] is bool esperado
+        && (bool?)estado?["last_attempt"]?["correct"] != esperado;
+
+    private static void ArquivarPrevisoes(CheckpointDispositivo dispositivo)
     {
-        if ((bool?)envio["expected_correct"] is bool esperado
-            && (bool?)estado?["last_attempt"]?["correct"] != esperado)
-            throw new InvalidDataException("A avaliacao local divergiu do servidor. A fila foi preservada.");
+        var arquivoAnterior = dispositivo.EventosParaReconciliar == null
+            ? new JArray() : (JArray)dispositivo.EventosParaReconciliar.DeepClone();
+        foreach (var item in dispositivo.EventosDinamicos)
+            arquivoAnterior.Add(item.DeepClone());
+        dispositivo.EventosParaReconciliar = arquivoAnterior;
+        dispositivo.EventosDinamicos.Clear();
     }
 
     private async Task ReenviarFormatoAnterior(CancellationToken ct)
@@ -988,7 +1089,7 @@ internal sealed class CheckpointDinamicoEditor
         envio["checkpoint_binding"] = local.Vinculo;
         envio["writer_id"] = escritor;
         envio["writer_epoch"] = local.Geracao;
-        var recibo = await api.SalvarDinamicoEmTeste(visita, envio, ct);
+        var recibo = await api.SalvarDinamicoEmTeste(visita, envio, ct, publicado);
         if ((string)recibo["last_save_id"] != pendente.Id)
             throw new InvalidDataException("Recibo dinamico divergente. O envio foi preservado.");
         var estado = recibo;
@@ -1012,4 +1113,3 @@ internal sealed class CheckpointDinamicoEditor
         }
     }
 }
-#endif

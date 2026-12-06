@@ -2251,14 +2251,12 @@ else if (nivelAtual == "A2-B1")
 
     protected override Task IniciarInteracao()
     {
-#if UNITY_EDITOR
+
         if (CheckpointDinamicoEditor.Ativo is { Hotel: true } piloto)
             return ExecutarPilotoHotel(piloto, retomada: false);
-#endif
         return ExecutarAtendimento(0);
     }
 
-#if UNITY_EDITOR
     internal async Task RetomarPilotoHotel()
     {
         if (CheckpointDinamicoEditor.Ativo is not { Hotel: true } piloto)
@@ -2276,6 +2274,9 @@ else if (nivelAtual == "A2-B1")
                 CheckpointJogo.DiagnosticarFalha("Hotel dynamic pilot", erro, this);
         }
     }
+
+    internal bool TemCartaoDoRoteiroDinamico => cartaoQuarto != null
+        && cartaoQuarto.GetComponent<CartaoQuartoHotel>() != null;
 
     private async Task ExecutarPilotoHotel(CheckpointDinamicoEditor piloto, bool retomada)
     {
@@ -2440,7 +2441,6 @@ else if (nivelAtual == "A2-B1")
             }
         }
     }
-#endif
 
     private async Task ExecutarAtendimento(int inicio, string saudacao = null)
     {

@@ -95,13 +95,11 @@ public class ShelfNPC : InteracaoNPC, IRoteiroNpcCheckpoint
 
     public override bool PodeInteragir()
     {
-        #if UNITY_EDITOR
+
         if (!RoteiroMarketDinamico.PodeAtender(this)) return false;
-#endif
         return base.PodeInteragir() && podeInteragirCenario;
     }
 
-#if UNITY_EDITOR
     internal ApresentadorDinamico ApresentadorMarket() => new(this, modalExercicio, modalLegenda,
         null, (texto, _) => PlayAudioETexto(texto),
         ApresentarExercicioMarket,
@@ -111,14 +109,12 @@ public class ShelfNPC : InteracaoNPC, IRoteiroNpcCheckpoint
             if (modalLegenda != null) modalLegenda.SetActive(false);
             if (textoPularDialogo != null) textoPularDialogo.gameObject.SetActive(false);
         }, null);
-#endif
 
     protected override Task IniciarInteracao()
     {
-#if UNITY_EDITOR
+
         if (CheckpointDinamicoEditor.Ativo is { Market: true } piloto)
             return RoteiroMarketDinamico.Atender(piloto, ApresentadorMarket(), false);
-#endif
         return ExecutarAtendimento(0, false);
     }
 
@@ -221,7 +217,6 @@ public class ShelfNPC : InteracaoNPC, IRoteiroNpcCheckpoint
         };
     }
 
-#if UNITY_EDITOR
     internal void RestaurarParadasPiloto(int paradas)
     {
         AtualizarVisita();
@@ -259,7 +254,6 @@ public class ShelfNPC : InteracaoNPC, IRoteiroNpcCheckpoint
         nivelAtual = SessaoCenario.Atual.Nivel;
         LiberarProdutosDoRoteiro();
     }
-#endif
 
     private async Task SeguirRoteiro()
     {

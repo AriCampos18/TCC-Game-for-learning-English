@@ -485,7 +485,6 @@ public class ModalFinalManager : MonoBehaviour
         CheckpointJogo.Instance?.ResultadoProgressao(resultado, nivelAnterior, nivelNovo);
     }
 
-#if UNITY_EDITOR
     internal void MostrarResultadoDinamicoEmTeste(int visita)
     {
         var sessao = SessaoCenario.Atual;
@@ -501,7 +500,6 @@ public class ModalFinalManager : MonoBehaviour
             textoBotao.text = "Log out";
         }
     }
-#endif
 
     internal void MostrarResultadoDaVisita(int visitaOrigem, string resultado, string nivelAnterior, string nivelNovo)
     {
@@ -714,14 +712,13 @@ public class ModalFinalManager : MonoBehaviour
             return;
 
         string modo = modoAtual;
-#if UNITY_EDITOR
+
         if (modo == "FimCenario" && SessaoCenario.Atual.Nome == "Visitor Center"
             && CheckpointDinamicoEditor.Ativo is { } piloto)
         {
             _ = piloto.SalvarOuSair(true);
             return;
         }
-#endif
         modoAtual = null;
         if (modalFinal != null)
             modalFinal.SetActive(false);

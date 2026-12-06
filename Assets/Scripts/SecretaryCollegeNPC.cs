@@ -911,9 +911,8 @@ public class SecretaryCollegeNPC: InteracaoNPC, IRoteiroNpcCheckpoint
 
     public override bool PodeInteragir() =>
         base.PodeInteragir() && MissionManager.Instance?.PodeAtenderSecretariaCollege == true
-#if UNITY_EDITOR
+
         && RoteiroCollegeDinamico.PodeAtender(this)
-#endif
         ;
     private ExerciseLoadResult catalogoExercicios;
     int horaAtual = DateTime.Now.Hour;
@@ -1806,18 +1805,15 @@ else if (nivelAtual == "A2-B1")
 
     protected override Task IniciarInteracao()
     {
-#if UNITY_EDITOR
+
         if (CheckpointDinamicoEditor.Ativo is { College: true } piloto)
             return RoteiroCollegeDinamico.Atender(piloto, ApresentadorCollege(), false);
-#endif
         return ExecutarAtendimento(0);
     }
 
-#if UNITY_EDITOR
     internal ApresentadorDinamico ApresentadorCollege() => new(this, modalExercicio, modalLegenda,
         cumprimento, PlayAudioETexto, ApresentarExercicioCollege, TravarControlePlayer, LiberarControlePlayer,
         async () => { FocarFalaRetomada(); await VirarParaPlayer(); }, () => { if (modalLegenda != null) modalLegenda.SetActive(false); if (textoPularDialogo != null) textoPularDialogo.gameObject.SetActive(false); }, () => { nivelAtual = SessaoCenario.Atual.Nivel; GarantirDocumentoRV(); return documentoCurso; }, ConfirmarConsultaDoDocumento);
-#endif
 
     private async Task ExecutarAtendimento(int inicio, string estadoDocumento = null,
         Newtonsoft.Json.Linq.JArray cursorAnteriorAssociacao = null)

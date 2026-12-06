@@ -2275,7 +2275,6 @@ respostaCorreta = 2
         throw new InvalidOperationException("Tipo de exercício não suportado: " + exercicio.GetType().Name);
     }
 
-#if UNITY_EDITOR
     internal async Task RetomarPilotoLoja()
     {
         if (CheckpointDinamicoEditor.Ativo is not { Loja: true } piloto) return;
@@ -2430,17 +2429,15 @@ respostaCorreta = 2
             }
         }
     }
-#endif
 
     protected override async Task IniciarInteracao()
     {
-#if UNITY_EDITOR
+
         if (CheckpointDinamicoEditor.Ativo is { Loja: true } piloto)
         {
             await ExecutarPilotoLoja(piloto, retomada: false);
             return;
         }
-#endif
         bool dialogoAnterior = GameProgress.EstaEmDialogo;
         GameProgress.EstaEmDialogo = true;
         nivelAtual = DadosJogador.nivelUsuario;
@@ -2839,7 +2836,7 @@ respostaCorreta = 2
 
         provaDisponivel = false;
         roupaExperimentada = true;
-#if UNITY_EDITOR
+
         if (CheckpointDinamicoEditor.Ativo is { Loja: true } piloto)
         {
             string cursor = (string)piloto.Estado?["snapshot"]?["cursor"];
@@ -2848,7 +2845,6 @@ respostaCorreta = 2
                 ["kind"] = "fitting_complete", ["step_id"] = cursor
             }, piloto.Token);
         }
-#endif
         MissionManager.Instance?.RegistrarEventoClothingStore(MissoesClothingStore.RoupaExperimentada, NpcKey);
         roteiroAtual?.AtualizarCursor();
         await provador.AguardarLiberacaoDoClique();

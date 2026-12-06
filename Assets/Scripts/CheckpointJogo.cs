@@ -142,7 +142,6 @@ internal sealed partial class CheckpointJogo : MonoBehaviour
         Destroy(gameObject);
     }
 
-#if UNITY_EDITOR
     internal async Task ConfirmarSelecaoParaPiloto()
     {
         if (!PodeSalvarManual || (string)dispositivo.Atual["phase"] != "scenario_selection")
@@ -151,7 +150,18 @@ internal sealed partial class CheckpointJogo : MonoBehaviour
         if (semPosse || dispositivo.Alterado || dispositivo.Pendente != null)
             throw new InvalidOperationException("Sincronize a trilha atual antes de iniciar o piloto.");
     }
-#endif
+
+    internal bool RoteiroPublicadoDisponivel { get; private set; }
+
+    internal bool CorrespondeSelecaoDinamica(long revisao) => dispositivo?.Revisao == revisao;
+
+    internal string EscritorParaDinamico(long revisao, long geracao, string vinculo)
+    {
+        if (semPosse || dispositivo?.Revisao != revisao || dispositivo.Geracao != geracao
+            || dispositivo.Vinculo != vinculo)
+            throw new InvalidOperationException("A selecao mudou durante a preparacao da visita.");
+        return escritor;
+    }
 
     private static bool MarcoAnteriorCompativel(JObject atual, JObject anterior)
     {
@@ -197,6 +207,7 @@ internal sealed partial class CheckpointJogo : MonoBehaviour
         {
             if (inicial) DiagnosticarEtapa("read remote GET /api/game/state");
             var estado = await api.Estado(vida.Token);
+            RoteiroPublicadoDisponivel = (bool?)estado["published_format_2"] == true;
             if (inicial) DiagnosticarEtapa("validate remote envelope and session");
             ValidarConta();
             long revisao = (long)estado["revision"];

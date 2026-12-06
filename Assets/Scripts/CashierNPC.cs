@@ -1583,7 +1583,6 @@ else if (nivelAtual == "A2-B1")
         throw new InvalidOperationException("Tipo de exercício não suportado: " + exercicio.GetType().Name);
     }
 
-#if UNITY_EDITOR
     internal ApresentadorDinamico ApresentadorMarket() => new(this, modalExercicio, modalLegenda,
         cumprimento, (texto, ocultar) => PlayAudioETexto(texto, !ocultar),
          (tipo, modelo, resultado, token, configurar) => ApresentarExercicioMarket(tipo, modelo, resultado, token, configurar, tipo == TipoExercicio.Associacao),
@@ -1593,14 +1592,12 @@ else if (nivelAtual == "A2-B1")
             if (modalLegenda != null) modalLegenda.SetActive(false);
             if (textoPularDialogo != null) textoPularDialogo.gameObject.SetActive(false);
         }, null);
-#endif
 
     protected override Task IniciarInteracao()
     {
-#if UNITY_EDITOR
+
         if (CheckpointDinamicoEditor.Ativo is { Market: true } piloto)
             return RoteiroMarketDinamico.Atender(piloto, ApresentadorMarket(), false);
-#endif
         return ExecutarAtendimento(0);
     }
 
@@ -2051,7 +2048,6 @@ else if (nivelAtual == "A2-B1")
         }
     }
 
-#if UNITY_EDITOR
     internal Task MostrarBalcaoPiloto() => MostrarProdutosNoBalcao(validarVisita: true);
     internal Task PegarChocolatePiloto() => PegarChocolate();
 
@@ -2071,7 +2067,6 @@ else if (nivelAtual == "A2-B1")
         sacolaFoiPega = coletada;
         if (coletada && sacolaFinal != null) sacolaFinal.SetActive(false);
     }
-#endif
 
     internal void ReiniciarMarket()
     {
@@ -2088,9 +2083,8 @@ else if (nivelAtual == "A2-B1")
         if (!PertenceAoCenarioAtivo || !missaoSacolaLiberada || sacolaFoiPega)
             return;
         sacolaFoiPega = true;
-#if UNITY_EDITOR
+
         RoteiroMarketDinamico.RegistrarSacola();
-#endif
         MissionManager.Instance?.RegistrarEventoMarket("marco_fluxo", "sacola_coletada");
     }
 
@@ -2139,9 +2133,8 @@ else if (nivelAtual == "A2-B1")
     }
     public override bool PodeInteragir()
     {
-#if UNITY_EDITOR
+
         if (!RoteiroMarketDinamico.PodeAtender(this)) return false;
-#endif
         if (!base.PodeInteragir())
             return false;
 

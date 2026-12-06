@@ -117,7 +117,6 @@ public class PortaAutomatica : MonoBehaviour
             MissionManager.Instance.ConcluirMissaoMarket("pegar_sacola", "marco_fluxo", "saida_market");
         }
 
-#if UNITY_EDITOR
         if (CheckpointDinamicoEditor.Ativo is { Market: true } piloto)
         {
             var conclusao = RoteiroMarketDinamico.EncerrarNaSaida(piloto, cashier);
@@ -126,7 +125,6 @@ public class PortaAutomatica : MonoBehaviour
                 finalJaMostrado = false;
             yield break;
         }
-#endif
         var atividades = cashier.ExecutarAtividadesAposSaida();
         while (!atividades.IsCompleted)
             yield return null;

@@ -1005,10 +1005,8 @@
 //     }
 // }
 
-#if UNITY_EDITOR
 using Newtonsoft.Json.Linq;
 using System.Threading;
-#endif
 
 using System.Collections.Generic;
 using System.Threading.Tasks;
@@ -2217,13 +2215,12 @@ else if (nivelAtual == "A2-B1")
 
     protected override async Task IniciarInteracao()
     {
-#if UNITY_EDITOR
+
         if (CheckpointDinamicoEditor.Ativo is { Restaurant: true } piloto)
         {
             await ExecutarPilotoRestaurant(piloto, false);
             return;
         }
-#endif
         int visita = SessaoCenario.Atual.Versao;
         LiberarOlharNaMesa(mostrarMira: false);
         nivelAtual = DadosJogador.nivelUsuario;
@@ -2248,7 +2245,6 @@ else if (nivelAtual == "A2-B1")
         await FinalizarAtendimento(visita);
     }
 
-#if UNITY_EDITOR
     private const string InicioClientePiloto = "restaurant.customer.start";
     private const string FimClientePiloto = "restaurant.customer.finished";
     private const string VoltaMesaPiloto = "restaurant.table.return";
@@ -2560,7 +2556,6 @@ else if (nivelAtual == "A2-B1")
                     ator.Limpar();
         }
     }
-#endif
 
     private async Task FinalizarAtendimento(int visita)
     {

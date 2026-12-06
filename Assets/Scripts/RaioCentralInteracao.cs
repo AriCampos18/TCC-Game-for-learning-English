@@ -447,9 +447,8 @@ public class RaioCentralInteracao : MonoBehaviour
         {
             cestasRecolhidas.Add(cesta);
             cesta.SetActive(false);
-#if UNITY_EDITOR
+
             RoteiroMarketDinamico.RegistrarCesta(MarcoCestaCheckpoint());
-#endif
         }
 
         if (MissionManager.NivelMarketIntermediario(DadosJogador.nivelUsuario))

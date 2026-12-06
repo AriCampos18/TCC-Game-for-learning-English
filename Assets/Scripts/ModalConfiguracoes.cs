@@ -163,13 +163,12 @@ public class ModalConfiguracoes : MonoBehaviour
         var checkpoint = CheckpointJogo.Instance;
         if (botaoSave != null) botaoSave.interactable = checkpoint?.PodeSalvarManual == true;
         if (botaoLogout != null) botaoLogout.interactable = checkpoint != null;
-#if UNITY_EDITOR
+
         if (checkpoint == null && CheckpointDinamicoEditor.Ativo != null)
         {
             if (botaoSave != null) botaoSave.interactable = true;
             if (botaoLogout != null) botaoLogout.interactable = true;
         }
-#endif
         if (botaoGerenciarExs != null) {
             var sessao = AuthenticationUIController.Instance?.Session;
             sessao?.RenovarAcessoAdministrativoSeExpirado();
@@ -183,10 +182,9 @@ public class ModalConfiguracoes : MonoBehaviour
         if (statusSave != null)
         {
             string texto = checkpoint?.Status ?? "Checkpoint indisponível";
-#if UNITY_EDITOR
+
             if (checkpoint == null && CheckpointDinamicoEditor.Ativo is { } piloto)
                 texto = piloto.Status;
-#endif
             if (checkpoint != null && SessaoCenario.Atual.EmJogo && CheckpointJogo.PodeAvancar)
                 texto += checkpoint.TemMarcoInterno ? " • marco interno do cenário" : " • retomada na entrada";
             if (statusSave.text != texto)
@@ -292,20 +290,18 @@ public class ModalConfiguracoes : MonoBehaviour
     {
         if (CheckpointJogo.Instance != null)
             _ = CheckpointJogo.Instance.Logout();
-#if UNITY_EDITOR
+
         else if (CheckpointDinamicoEditor.Ativo is { } dinamico)
             _ = dinamico.SalvarOuSair(true);
-#endif
     }
 
     public void Save()
     {
         if (CheckpointJogo.Instance != null)
             _ = CheckpointJogo.Instance.SalvarManual();
-#if UNITY_EDITOR
+
         else if (CheckpointDinamicoEditor.Ativo is { } dinamico)
             _ = dinamico.SalvarOuSair(false);
-#endif
     }
 
     public void SairJogo()

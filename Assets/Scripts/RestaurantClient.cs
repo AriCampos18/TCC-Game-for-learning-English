@@ -758,17 +758,15 @@ public class RestaurantClient : InteracaoNPC, IRoteiroNpcCheckpoint
 
     protected override Task IniciarInteracao()
     {
-#if UNITY_EDITOR
+
         if (CheckpointDinamicoEditor.Ativo is { Restaurant: true })
         {
             ultimaVisita = VisitaAtual;
             return garcom != null ? garcom.ConfirmarInicioClientePiloto() : Task.CompletedTask;
         }
-#endif
         return ExecutarConversa(0, null, null);
     }
 
-#if UNITY_EDITOR
     internal bool VinculadoAoGarcom(RestaurantWaiterNPC candidato) => garcom == candidato;
 
     internal ApresentadorDinamico ApresentadorRestaurant() => new(this, modalExercicio, modalLegenda,
@@ -779,7 +777,6 @@ public class RestaurantClient : InteracaoNPC, IRoteiroNpcCheckpoint
             if (modalLegenda != null) modalLegenda.SetActive(false);
             if (textoPularDialogo != null) textoPularDialogo.gameObject.SetActive(false);
         }, null);
-#endif
 
     private async Task ExecutarConversa(int inicio, string[] estadoMesa, Func<Task> concluir)
     {

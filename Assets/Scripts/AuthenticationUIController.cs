@@ -399,20 +399,16 @@ public sealed class AuthenticationUIController : MonoBehaviour
         try
         {
             aviso = AvisoCompacto.AbrirAutenticacao(gameObject, "Carregando progresso...");
-#if UNITY_EDITOR
-            if (ativarPilotoVisitorCenterA1)
+            var (aberto, retomarDinamico) = await PrepararDinamico();
+            if (aberto)
             {
-                var (aberto, piloto) = await PrepararPiloto();
-                if (aberto)
-                {
-                    aviso?.Dispose();
-                    Close();
-                    if (piloto != null) _ = piloto();
-                    else modeManager?.DefinirModoUI(true);
-                    return true;
-                }
+                aviso?.Dispose();
+                Close();
+                if (retomarDinamico != null) _ = retomarDinamico();
+                else modeManager?.DefinirModoUI(true);
+                return true;
             }
-#endif
+
             resultado = await CheckpointJogo.Conectar(this);
             if (resultado == CheckpointJogo.ResultadoConexao.Sucesso)
             {
@@ -485,26 +481,59 @@ public sealed class AuthenticationUIController : MonoBehaviour
 
 #if UNITY_EDITOR
     [SerializeField] private bool ativarPilotoVisitorCenterA1;
+#endif
 
-    internal async Task<bool> TentarSelecionarPiloto(string cenario)
+    internal async Task<bool> TentarSelecionarDinamico(string cenario)
     {
-        if (!ativarPilotoVisitorCenterA1
-            || CheckpointJogo.Instance == null) return false;
-        var (aberto, _) = await PrepararPiloto(SessaoCenario.Id(cenario));
+        if (CheckpointJogo.Instance == null) return false;
+        var (aberto, _) = await PrepararDinamico(SessaoCenario.Id(cenario));
         return aberto;
     }
 
-    private async Task<(bool Aberto, Func<Task> Retomar)> PrepararPiloto(int? escolha = null)
+    private async Task<(bool Aberto, Func<Task> Retomar)> PrepararDinamico(int? escolha = null)
     {
-        if (Session.AuthenticatedUserId is not int conta || !new Uri(BackendBaseUrl).IsLoopback)
-            throw new InvalidOperationException("O piloto requer uma conta autenticada e backend local.");
+        if (Session.AuthenticatedUserId is not int conta)
+            throw new OperationCanceledException("Sessao encerrada.");
         using var prazo = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(45));
         var api = new CheckpointApi(BackendBaseUrl, Session, conta);
         var anterior = escolha.HasValue ? CheckpointJogo.Instance : null;
-        if (anterior != null) await anterior.ConfirmarSelecaoParaPiloto();
-        Newtonsoft.Json.Linq.JObject dados;
-        try { dados = await api.LerPilotoDinamico(prazo.Token, escolha); }
-        catch (CheckpointApiException erro) when (erro.Status == 404) { return (false, null); }
+
+        Newtonsoft.Json.Linq.JObject dados = null;
+        bool publicado = true;
+        string admissao = null;
+        if (!escolha.HasValue)
+        {
+            var arquivo = new CheckpointLocal(Application.persistentDataPath, conta, api.Ambiente);
+            var local = await Task.Run(arquivo.Ler, prazo.Token);
+            admissao = (string)local?.EventosDinamicos?.First?["admission"];
+        }
+#if UNITY_EDITOR
+        if (admissao == null && ativarPilotoVisitorCenterA1 && new Uri(BackendBaseUrl).IsLoopback)
+        {
+            try
+            {
+                if (anterior != null) await anterior.ConfirmarSelecaoParaPiloto();
+                dados = await api.LerPilotoDinamico(prazo.Token, escolha);
+                publicado = false;
+            }
+            catch (CheckpointApiException erro) when (erro.Status == 404) { }
+        }
+#endif
+        if (dados == null)
+        {
+            if (anterior != null && !anterior.RoteiroPublicadoDisponivel) return (false, null);
+            try
+            {
+                dados = await api.AbrirDinamicoPublicado(prazo.Token, escolha, admissao);
+                if (anterior != null)
+                {
+                    await anterior.ConfirmarSelecaoParaPiloto();
+                    if (!anterior.CorrespondeSelecaoDinamica((long)dados["game"]["revision"]))
+                        dados = await api.AbrirDinamicoPublicado(prazo.Token, escolha);
+                }
+            }
+            catch (CheckpointApiException erro) when (erro.Status == 404 && admissao == null) { return (false, null); }
+        }
         var selecao = FindAnyObjectByType<ModalSelecaoCenario>(FindObjectsInactive.Include);
         var final = FindAnyObjectByType<ModalFinalManager>(FindObjectsInactive.Include);
         var manifesto = (Newtonsoft.Json.Linq.JObject)dados["manifest"];
@@ -517,7 +546,11 @@ public sealed class AuthenticationUIController : MonoBehaviour
         if (idCenario == 6 && FindAnyObjectByType<VisitorCenterNPC>(FindObjectsInactive.Include) is { } visitante && visitante != null)
             retomar = visitante.ExecutarPilotoComDiagnostico;
         if (idCenario == 4 && FindAnyObjectByType<RecepcionistHotelNPC>(FindObjectsInactive.Include) is { } recepcao && recepcao != null)
+        {
+            if (MissoesHotel.UsaCartao((string)manifesto["level"]) && !recepcao.TemCartaoDoRoteiroDinamico)
+                throw new InvalidOperationException("Cartão do Hotel indisponível.");
             retomar = recepcao.RetomarPilotoHotel;
+        }
         if (idCenario == 3 && FindAnyObjectByType<ClothingSellerNPC>(FindObjectsInactive.Include) is { } vendedor && vendedor != null)
             retomar = vendedor.RetomarPilotoLoja;
         if (idCenario == 7 && FindAnyObjectByType<RestaurantWaiterNPC>(FindObjectsInactive.Include) is { } garcom && garcom != null)
@@ -530,44 +563,115 @@ public sealed class AuthenticationUIController : MonoBehaviour
             retomar = RoteiroAirportDinamico.Retomar;
         if (idCenario == 8)
             retomar = RoteiroCollegeDinamico.Retomar;
-        if (selecao == null || final == null || retomar == null)
+        bool atoresDisponiveis = idCenario switch
+        {
+            1 => TemComponente<ShelfNPC>() && TemComponente<BakeryNPC>() && TemComponente<CashierNPC>(),
+            2 => TemComponente<AirportInfoNPC>() && TemComponente<checkinNPC>(),
+            5 => TemComponente<motherNPC>() && TemComponente<fatherNPC>() && TemComponente<brotherNPC>(),
+            7 => TemComponente<InteracaoRestaurant>() && TemComponente<RestaurantClient>(),
+            8 => TemComponente<RecepcionistCollegeNPC>() && TemComponente<SecretaryCollegeNPC>(),
+            _ => true
+        };
+        if (selecao == null || final == null || retomar == null || !atoresDisponiveis)
             throw new InvalidOperationException("O piloto requer a cena demo_city_night.");
-        anterior?.Descartar();
-        CheckpointDinamicoEditor checkpoint;
+        if (selecao.ObterPontoDestino(cenario) == null || MissionManager.Instance == null)
+            throw new InvalidOperationException("O destino ou o gerenciador de missoes do cenario esta indisponivel.");
+        string nivel = (string)manifesto["level"];
+        var missoes = manifesto["missions"] as Newtonsoft.Json.Linq.JArray;
+        if (missoes != null)
+            _ = new CatalogoMissoes(missoes.ToObject<System.Collections.Generic.List<CatalogoMissoes.Definicao>>(),
+                nivel, cenario);
+
+        var restaurarSelecao = escolha.HasValue ? selecao.CapturarSelecaoParaPreparacao() : null;
+        string nivelAnterior = DadosJogador.nivelUsuario;
+        int visita = 0;
         try
         {
-            checkpoint = await CheckpointDinamicoEditor.Abrir(BackendBaseUrl, Session,
-            Guid.Parse((string)dados["visit_id"]), (long)dados["version"], (string)dados["digest"], prazo.Token,
-            dados["manifest"] as Newtonsoft.Json.Linq.JObject, dados);
+            DadosJogador.nivelUsuario = nivel;
+            visita = SessaoCenario.Atual.Preparar(cenario, nivel);
+            if (visita == 0) throw new InvalidOperationException("Ja existe uma visita ativa.");
+            await selecao.PrepararEntradaCheckpoint(cenario, visita, prazo.Token, missoes);
+            var checkpoint = await CheckpointDinamicoEditor.Abrir(BackendBaseUrl, Session,
+                Guid.Parse((string)dados["visit_id"]), (long)dados["version"], (string)dados["digest"], prazo.Token,
+                manifesto, dados, publicado, anterior);
+            prazo.Token.ThrowIfCancellationRequested();
+            if (Session.AuthenticatedUserId != conta) throw new OperationCanceledException();
+            selecao.PosicionarEntradaCheckpoint(cenario);
+            bool nova = checkpoint.Estado == null;
+            if (nova)
+            {
+                if (!final.MostrarInicioCenario(cenario))
+                    throw new InvalidOperationException("Introducao do roteiro indisponivel.");
+            }
+            else
+            {
+                if (!SessaoCenario.Atual.Iniciar(visita))
+                    throw new InvalidOperationException("Nao foi possivel retomar a visita.");
+                GerenciadorProgressao.Instance?.IniciarCenario();
+                final.LiberarCenarioAtivo();
+            }
+
+            checkpoint.Ativar();
+            anterior?.Descartar();
+            Debug.Log($"[Roteiro {cenario} {nivel}] script_version_id={(long)dados["version"]}; retomada={!nova}.", this);
+            return (true, nova ? null : retomar);
         }
         catch
         {
-            if (anterior != null) await CheckpointJogo.Conectar(this);
+            if (visita != 0 && SessaoCenario.Atual.Corresponde(visita))
+            {
+                SessaoCenario.Atual.Encerrar();
+                MissionManager.Instance?.EncerrarCenario();
+                if (final != null) final.LimparVisita();
+            }
+            if (Session.AuthenticatedUserId == conta)
+            {
+                DadosJogador.nivelUsuario = nivelAnterior;
+                restaurarSelecao?.Invoke();
+            }
             throw;
         }
-        string nivel = (string)dados["manifest"]["level"];
-        Debug.Log($"[Piloto {cenario} {nivel}] script_version_id={(long)dados["version"]}; retomada={checkpoint.Estado != null}.", this);
-        DadosJogador.nivelUsuario = nivel;
-        int visita = SessaoCenario.Atual.Preparar(cenario, nivel);
-        if (visita == 0) throw new InvalidOperationException("Ja existe uma visita ativa.");
-        await selecao.PrepararEntradaCheckpoint(cenario, visita, prazo.Token,
-            dados["manifest"]?["missions"] as Newtonsoft.Json.Linq.JArray);
-        selecao.PosicionarEntradaCheckpoint(cenario);
-        if (checkpoint.Estado == null)
-        {
-            if (!final.MostrarInicioCenario(cenario))
-                throw new InvalidOperationException("Introducao do piloto indisponivel.");
-            checkpoint.Ativar();
-            return (true, null);
-        }
-        if (!SessaoCenario.Atual.Iniciar(visita))
-            throw new InvalidOperationException("Nao foi possivel retomar o piloto.");
-        GerenciadorProgressao.Instance?.IniciarCenario();
-        final.LiberarCenarioAtivo();
-        checkpoint.Ativar();
-        return (true, retomar);
     }
-#endif
+
+    private static bool TemComponente<T>() where T : UnityEngine.Object =>
+        FindAnyObjectByType<T>(FindObjectsInactive.Include) != null;
+
+    internal async Task RestaurarDinamicoReconciliado()
+    {
+        var conta = Session.AuthenticatedUserId;
+        SessaoCenario.Atual.Encerrar();
+        GameProgress.EstaEmDialogo = false;
+        await Task.Yield();
+        if (this == null || conta == null || Session.AuthenticatedUserId != conta) return;
+
+        BloquearControleDoJogador();
+        foreach (var painel in FindObjectsByType<ModalExercicio>(FindObjectsInactive.Include))
+            if (painel.panel != null && painel.panel.activeInHierarchy) painel.Fechar();
+        foreach (var mesa in FindObjectsByType<InteracaoRestaurant>(FindObjectsInactive.Include))
+            mesa.Encerrar();
+        FindAnyObjectByType<ModalFinalManager>(FindObjectsInactive.Include)?.LimparVisita();
+        MissionManager.Instance?.EncerrarCenario();
+        try
+        {
+            var (aberto, retomar) = await PrepararDinamico();
+            if (aberto && retomar != null)
+                await retomar();
+            else if (!aberto)
+                throw new InvalidOperationException("O resultado foi salvo, mas a visita não está disponível para retomada.");
+        }
+        catch (Exception erro)
+        {
+            CheckpointJogo.DiagnosticarFalha("dynamic checkpoint reconciliation", erro, this);
+            if (this != null && Session.AuthenticatedUserId == conta)
+            {
+                loginPanel.SetActive(true);
+                SetRequestInProgress(false);
+                ShowAuthenticationError(loginStatusText,
+                    "O servidor confirmou o resultado. Entre novamente para retomar a visita.",
+                    "Your result was saved. Sign in again to resume the visit.");
+            }
+        }
+    }
 
     private static void BloquearControleDoJogador()
     {
