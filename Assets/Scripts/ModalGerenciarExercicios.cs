@@ -222,11 +222,19 @@ public sealed partial class ModalGerenciarExercicios : MonoBehaviour
                     && (string)dados["manifest"]?["authoring_format"] is ("visitor_a1" or "visitor_dynamic" or "hotel_dynamic" or "clothing_dynamic" or "college_dynamic" or "airport_dynamic" or "home_dynamic" or "market_dynamic" or "restaurant_dynamic"))
                 {
                     ExibirBaseDinamica(dados);
-                    if (!RascunhoPendente) status.text = $"{CheckpointJogo.NomeCenario(cenario)} {nivel} · base {dados["base_version_id"]}";
+                    long baseAtual = (long)dados["base_version_id"];
+                    string referencia = (long?)dados["published_version_id"] is long publicada
+                        ? baseAtual == publicada ? $"Versão publicada {publicada}" : $"Base {baseAtual} · publicada {publicada}"
+                        : $"Base {baseAtual}";
+                    if (localAlterado.Contains((cenario, nivel)))
+                        referencia += " · alterações locais ainda não salvas";
+                    else if ((long?)dados["revision"] is long revisao && revisao > 0)
+                        referencia += $" · rascunho salvo, revisão {revisao}";
+                    status.text = $"{CheckpointJogo.NomeCenario(cenario)} {nivel} · {referencia}";
                     VoltarAoInicioDoRoteiro();
                     return;
                 }
-                if (cenario == 6 && nivel == "A1")
+                if (cenario == 6 && nivel == "A1" && !baseEditavel.HasValue)
                     throw new InvalidOperationException("A base administrativa do Visitor Center A1 não foi retornada.");
             }
 
@@ -253,7 +261,7 @@ public sealed partial class ModalGerenciarExercicios : MonoBehaviour
             if (!Vigente())
                 return;
             var resposta = gerente == null ? null : await gerente.RequisitarRascunho(cenario, nivel,
-                System.Net.Http.HttpMethod.Get, null, token);
+                System.Net.Http.HttpMethod.Get, null, token, baseEditavel: baseEditavel);
             if (!Vigente()) return;
             ExibirRoteiro(cenario, nivel, linha, catalogos, resposta?["data"] as Newtonsoft.Json.Linq.JObject);
             if (!revisoesRascunho.ContainsKey((cenario, nivel)))
