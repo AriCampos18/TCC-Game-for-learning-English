@@ -268,7 +268,8 @@ public sealed class ExerciseManager : MonoBehaviour
     }
 
     internal async Task<Newtonsoft.Json.Linq.JObject> RequisitarRascunho(int cenario, string nivel, HttpMethod metodo,
-        Newtonsoft.Json.Linq.JObject dados, CancellationToken token, bool validar = false, bool exigirBaseAdministrativa = false)
+        Newtonsoft.Json.Linq.JObject dados, CancellationToken token, bool validar = false, bool exigirBaseAdministrativa = false,
+        string operacao = null, long? baseEditavel = null)
     {
         ResolveAuthenticationController();
         var auth = authenticationController;
@@ -277,7 +278,10 @@ public sealed class ExerciseManager : MonoBehaviour
             throw new InvalidOperationException("Sessão administrativa indisponível.");
         var conta = sessao.AuthenticatedUserId;
         string rota = $"api/admin/scripts/{cenario}/{Uri.EscapeDataString(nivel)}/draft";
+        if (operacao != null)
+            rota = rota.Substring(0, rota.Length - "/draft".Length) + "/" + operacao;
         if (validar) rota += "/validate";
+        if (baseEditavel.HasValue) rota += $"?base_version_id={baseEditavel.Value}";
         var url = new Uri(new Uri(auth.BackendBaseUrl.TrimEnd('/') + "/"), rota);
         bool MesmaConta() => AuthenticationUIController.Instance?.Session == sessao
             && sessao.AuthenticatedUserId == conta && sessao.IsAuthenticated && sessao.IsAdmin;

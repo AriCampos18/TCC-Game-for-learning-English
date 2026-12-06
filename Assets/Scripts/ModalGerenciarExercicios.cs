@@ -76,6 +76,7 @@ public sealed partial class ModalGerenciarExercicios : MonoBehaviour
         {
             botaoSalvar.onClick.AddListener(ResumirRascunho);
             PrepararBotaoAnalise();
+            PrepararBotoesPublicacao();
         }
         ConfigurarLayoutEditor();
     }
@@ -105,12 +106,15 @@ public sealed partial class ModalGerenciarExercicios : MonoBehaviour
 
     private void OnDisable()
     {
+        publicacaoAtual?.Cancel();
         EncerrarMovimento(false);
         CancelarConsulta();
         if (seletorCenario != null) seletorCenario.onValueChanged.RemoveListener(SelecionarCenario);
         if (seletorNivel != null) seletorNivel.onValueChanged.RemoveListener(SelecionarNivel);
         if (botaoVoltar != null) botaoVoltar.onClick.RemoveListener(Voltar);
         if (botaoSalvar != null) botaoSalvar.onClick.RemoveListener(ResumirRascunho);
+        if (botaoPublicar != null) botaoPublicar.onClick.RemoveListener(ConferirPublicacao);
+        if (botaoHistorico != null) botaoHistorico.onClick.RemoveListener(AbrirHistoricoPublicacao);
         analiseAtual?.Cancel();
         if (botaoAnalisarRascunho != null) botaoAnalisarRascunho.onClick.RemoveListener(ValidarOuAnalisarRascunho);
         if (botaoValidarRascunho != null) botaoValidarRascunho.onClick.RemoveListener(ValidarRascunho);
@@ -190,7 +194,7 @@ public sealed partial class ModalGerenciarExercicios : MonoBehaviour
         consulta = null;
     }
 
-    private async Task Carregar(int cenario, string nivel, CancellationTokenSource atual)
+    private async Task Carregar(int cenario, string nivel, CancellationTokenSource atual, long? baseEditavel = null)
     {
         var token = atual.Token;
         bool Vigente() => this != null && consulta == atual && !token.IsCancellationRequested && MesmaConta;
@@ -208,8 +212,11 @@ public sealed partial class ModalGerenciarExercicios : MonoBehaviour
                 if (gerente == null)
                     throw new InvalidOperationException("Catálogo administrativo indisponível.");
                 status.text = "Carregando a base administrativa…";
+                if (baseEditavel == null && localAlterado.Contains((cenario, nivel))
+                    && revisoesRascunho.TryGetValue((cenario, nivel), out var pendente))
+                    baseEditavel = pendente.Base;
                 var respostaVisitor = await gerente.RequisitarRascunho(cenario, nivel, System.Net.Http.HttpMethod.Get,
-                    null, token, exigirBaseAdministrativa: true);
+                    null, token, exigirBaseAdministrativa: true, baseEditavel: baseEditavel);
                 if (!Vigente()) return;
                 if (respostaVisitor?["data"] is Newtonsoft.Json.Linq.JObject dados
                     && (string)dados["manifest"]?["authoring_format"] is ("visitor_a1" or "visitor_dynamic" or "hotel_dynamic" or "clothing_dynamic" or "college_dynamic" or "airport_dynamic" or "home_dynamic" or "market_dynamic" or "restaurant_dynamic"))

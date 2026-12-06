@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
@@ -344,5 +344,242 @@ public sealed partial class ModalGerenciarExercicios
                 }
             }
         }, remover);
+    }
+
+    private Button botaoPublicar, botaoHistorico;
+    private CancellationTokenSource publicacaoAtual;
+    private bool publicacaoEmCurso;
+
+    private void PrepararBotoesPublicacao()
+    {
+        if (botaoPublicar == null) botaoPublicar = BotaoAssistencia(botaoSalvar, "BtnPublicarRoteiro", "Publicar");
+        if (botaoHistorico == null) botaoHistorico = BotaoAssistencia(botaoSalvar, "BtnHistoricoRoteiro", "Histórico");
+        botaoPublicar.onClick.AddListener(ConferirPublicacao);
+        botaoHistorico.onClick.AddListener(AbrirHistoricoPublicacao);
+    }
+
+    private bool PodeGerenciarPublicacao() => MesmaConta && roteiro != null && consulta == null
+        && filtro.Item1 > 0 && seletorCenario.value == filtro.Item1
+        && seletorNivel.value > 0 && LinhaDoTempoExercicios.Niveis[seletorNivel.value - 1] == filtro.Item2
+        && movendo == null && submodal == null && aviso == null && analiseAtual == null
+        && !publicacaoEmCurso && salvamentoRascunhos.IsCompleted;
+
+    private async void ConferirPublicacao()
+    {
+        if (!PodeGerenciarPublicacao()) return;
+        if (localAlterado.Contains(filtro) || !revisoesRascunho.TryGetValue(filtro, out var salvo) || salvo.Revision == 0)
+        {
+            Avisar("Salve o rascunho", "Salve o conteúdo exibido antes de publicar.");
+            return;
+        }
+        var recorte = filtro;
+        var etapas = SerializarRascunho(roteiro);
+        var gerente = ExerciseManager.Instance;
+        if (gerente == null) return;
+        await ExecutarPublicacaoNaInterface(recorte, async token =>
+        {
+            status.text = "Validando a revisão salva…";
+            var historico = await gerente.RequisitarRascunho(recorte.Item1, recorte.Item2, HttpMethod.Get,
+                null, token, operacao: "publications");
+            if (!ContextoPublicacao(recorte) || !ExtrairPublicacao(historico, out var lista)) return;
+            var dados = new JObject { ["base_version_id"] = salvo.Base, ["revision"] = salvo.Revision, ["steps"] = etapas };
+            var resposta = await gerente.RequisitarRascunho(recorte.Item1, recorte.Item2, HttpMethod.Post, dados, token, validar: true);
+            if (!ContextoPublicacao(recorte) || !ExtrairPublicacao(resposta, out var validacao)) return;
+            if ((string)validacao["preview"]?["digest"] is not string digest)
+            {
+                Avisar("Prévia indisponível", "Valide um rascunho com uma base dinâmica.");
+                return;
+            }
+            if (localAlterado.Contains(recorte) || !JToken.DeepEquals(etapas, SerializarRascunho(roteiro)))
+            {
+                Avisar("O rascunho mudou", "Salve e valide novamente antes de publicar.");
+                return;
+            }
+            var publicacao = NovaOperacao(lista);
+            publicacao["base_version_id"] = salvo.Base;
+            publicacao["revision"] = salvo.Revision;
+            publicacao["preview_digest"] = digest;
+            status.text = $"Revisão {salvo.Revision} validada.";
+            Avisar("Confirmar publicação", string.Join(Environment.NewLine,
+                NomeDoRecorte(recorte), $"Versão publicada: {VersaoPublicada(lista)}",
+                $"Base {salvo.Base}, revisão salva {salvo.Revision}, {validacao["preview"]["exercise_count"]} exercícios.",
+                "", "A publicação cria uma nova versão. Visitas em andamento continuarão com suas versões originais."),
+                () => EnviarPublicacao(recorte, "publish", publicacao, etapas));
+        });
+    }
+
+    private static JObject NovaOperacao(JObject historico) => new()
+    {
+        ["operation_id"] = Guid.NewGuid().ToString(),
+        ["expected_published_version_id"] = historico["current_version_id"]?.DeepClone() ?? JValue.CreateNull(),
+        ["expected_publication_event_id"] = historico["current_publication_event_id"]?.DeepClone() ?? JValue.CreateNull()
+    };
+
+    private static string VersaoPublicada(JObject dados) =>
+        (string)dados["current_version_id"] ?? "nenhuma";
+
+    private static string NomeDoRecorte((int, string) recorte) => $"{CheckpointJogo.NomeCenario(recorte.Item1)} · {recorte.Item2}";
+
+    private bool ContextoPublicacao((int, string) recorte) => this != null && isActiveAndEnabled && MesmaConta
+        && filtro == recorte && seletorCenario.value == recorte.Item1 && seletorNivel.value > 0
+        && LinhaDoTempoExercicios.Niveis[seletorNivel.value - 1] == recorte.Item2;
+
+    private bool ExtrairPublicacao(JObject resposta, out JObject dados)
+    {
+        dados = resposta?["data"] as JObject;
+        if (dados != null) return true;
+        status.text = "Operação indisponível.";
+        Avisar("Verifique a publicação", (string)resposta?["error"]?["message"]
+            ?? "O servidor não confirmou a operação.");
+        return false;
+    }
+
+    private async System.Threading.Tasks.Task ExecutarPublicacaoNaInterface((int, string) recorte,
+        Func<CancellationToken, System.Threading.Tasks.Task> acao, Action repetir = null)
+    {
+        if (publicacaoEmCurso) return;
+        publicacaoEmCurso = true;
+        int? administrador = conta;
+        using var prazo = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        publicacaoAtual = prazo;
+        var grupo = ObterGrupoDeInteracao(gameObject);
+        bool interagia = grupo.interactable;
+        grupo.interactable = false;
+        botaoPublicar.interactable = botaoHistorico.interactable = false;
+        try
+        {
+            await acao(prazo.Token);
+        }
+        catch (Exception erro) when (erro is HttpRequestException or OperationCanceledException or Newtonsoft.Json.JsonException or InvalidOperationException)
+        {
+            if (conta == administrador && ContextoPublicacao(recorte))
+            {
+                status.text = "Sem confirmação do servidor.";
+                // The retry keeps the exact request and its operation ID.
+                Avisar("Sem confirmação", "Confira a conexão. Você pode reenviar a mesma operação com segurança.", repetir);
+            }
+        }
+        finally
+        {
+            publicacaoAtual = null;
+            publicacaoEmCurso = false;
+            if (grupo != null)
+            {
+                // Avisar captured disabled interaction while the request was running.
+                if (fecharAviso != null)
+                {
+                    var fechar = fecharAviso;
+                    fecharAviso = () => { fechar(); if (grupo != null) grupo.interactable = interagia; };
+                }
+                else grupo.interactable = interagia;
+            }
+            if (botaoPublicar != null) botaoPublicar.interactable = true;
+            if (botaoHistorico != null) botaoHistorico.interactable = true;
+        }
+    }
+
+    private async void EnviarPublicacao((int, string) recorte, string operacao, JObject dados, JArray etapas = null)
+    {
+        if (!ContextoPublicacao(recorte) || ExerciseManager.Instance == null) return;
+        if (etapas != null && (localAlterado.Contains(recorte) || !JToken.DeepEquals(etapas, SerializarRascunho(roteiro))))
+        {
+            Avisar("O rascunho mudou", "Salve e valide novamente antes de publicar.");
+            return;
+        }
+        Action repetir = () => EnviarPublicacao(recorte, operacao, dados, etapas);
+        await ExecutarPublicacaoNaInterface(recorte, async token =>
+        {
+            status.text = "Aguardando confirmação do servidor…";
+            var resposta = await ExerciseManager.Instance.RequisitarRascunho(recorte.Item1, recorte.Item2,
+                HttpMethod.Post, dados, token, operacao: operacao);
+            if (!ContextoPublicacao(recorte)) return;
+            if ((string)resposta?["error"]?["code"] == "publication_retry")
+            {
+                Avisar("Sem confirmação", "Você pode reenviar a mesma operação com segurança.", repetir);
+                return;
+            }
+            if (!ExtrairPublicacao(resposta, out var recibo)) return;
+            status.text = $"Versão atual: {recibo["current_version_id"]}.";
+            if (operacao == "publish" && (long?)recibo["version_id"] is long id)
+                Avisar("Publicação confirmada", $"Versão {id} registrada. Versão atualmente publicada: {recibo["current_version_id"]}.",
+                    () => AbrirBasePublicada(recorte, id), "Abrir versão");
+            else
+                Avisar("Restauração confirmada", $"Versão atualmente publicada: {recibo["current_version_id"]}. As visitas iniciadas foram preservadas.");
+        }, repetir);
+    }
+
+    private async void AbrirHistoricoPublicacao()
+    {
+        if (!PodeGerenciarPublicacao() || ExerciseManager.Instance == null) return;
+        var recorte = filtro;
+        await ExecutarPublicacaoNaInterface(recorte, async token =>
+        {
+            var resposta = await ExerciseManager.Instance.RequisitarRascunho(recorte.Item1, recorte.Item2,
+                HttpMethod.Get, null, token, operacao: "publications");
+            if (ContextoPublicacao(recorte) && ExtrairPublicacao(resposta, out var dados))
+                MostrarHistoricoPublicacao(recorte, dados, 0);
+        });
+    }
+
+    private void MostrarHistoricoPublicacao((int, string) recorte, JObject dados, int indice)
+    {
+        var entradas = new List<(string Texto, long Base, long? Restaurar)>();
+        foreach (JObject evento in (JArray)dados["history"])
+        {
+            long versao = (long)evento["version_id"];
+            bool atual = (bool)evento["current"];
+            string tipo = (string)evento["kind"];
+            bool restauracao = tipo == "restore";
+            string tituloEvento = tipo == "activate_original" ? "Ativação da versão original"
+                : restauracao ? "Restauração" : "Publicação";
+            string data = DateTimeOffset.TryParse((string)evento["happened_at"], out var hora)
+                ? hora.ToLocalTime().ToString("g") : "Data indisponível";
+            string origem = restauracao ? $"Ponteiro anterior: {evento["previous_version_id"]}."
+                : tipo == "activate_original" ? $"Base original {evento["base_version_id"]}."
+                : $"Base {evento["base_version_id"]}, revisão {evento["draft_revision"]}.";
+            entradas.Add((string.Join(Environment.NewLine, $"{tituloEvento} · versão {versao}",
+                $"{data} · {TextoSeguroIA((string)evento["admin_name"])}", origem,
+                atual ? "Versão atualmente publicada." : ""), versao, atual ? null : versao));
+        }
+        foreach (JObject salvo in (JArray)dados["drafts"])
+            entradas.Add(($"Seu rascunho · base {salvo["base_version_id"]}, revisão {salvo["revision"]}.",
+                (long)salvo["base_version_id"], null));
+        foreach (long baseId in ((JArray)dados["history"]).OfType<JObject>()
+            .Select(evento => (long?)evento["base_version_id"]).OfType<long>().Distinct())
+            if (entradas.All(entrada => entrada.Base != baseId))
+                entradas.Add(($"Base de origem {baseId}.", baseId, null));
+        if (entradas.Count == 0)
+        {
+            Avisar("Histórico", string.Join(Environment.NewLine, NomeDoRecorte(recorte),
+                "Ainda não há publicações administrativas nem rascunhos salvos nesta seleção."));
+            return;
+        }
+        var entrada = entradas[indice];
+        Action proximo = entradas.Count > 1 ? () => MostrarHistoricoPublicacao(recorte, dados, (indice + 1) % entradas.Count) : null;
+        Action restaurar = entrada.Restaurar is long versaoAlvo ? () =>
+        {
+            var operacao = NovaOperacao(dados);
+            operacao["version_id"] = versaoAlvo;
+            Avisar("Confirmar restauração", string.Join(Environment.NewLine, NomeDoRecorte(recorte),
+                $"Restaurar a versão {versaoAlvo} no lugar da versão {VersaoPublicada(dados)}?",
+                "Visitas em andamento continuarão com suas versões originais."),
+                () => EnviarPublicacao(recorte, "restore", operacao));
+        } : null;
+        Avisar($"Histórico · {indice + 1} de {entradas.Count}", string.Join(Environment.NewLine,
+            NomeDoRecorte(recorte), $"Versão publicada: {VersaoPublicada(dados)}", "", entrada.Texto),
+            () => AbrirBasePublicada(recorte, entrada.Base), "Editar base", proximo, restaurar);
+    }
+
+    private void AbrirBasePublicada((int, string) recorte, long versao)
+    {
+        if (!ContextoPublicacao(recorte)) return;
+        if (localAlterado.Contains(recorte))
+        {
+            Avisar("Salve o rascunho", "Salve as alterações locais antes de abrir outra base.");
+            return;
+        }
+        CancelarConsulta();
+        consulta = new CancellationTokenSource();
+        _ = Carregar(recorte.Item1, recorte.Item2, consulta, versao);
     }
 }

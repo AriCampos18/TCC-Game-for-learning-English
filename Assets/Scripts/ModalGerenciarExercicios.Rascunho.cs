@@ -675,7 +675,8 @@ public sealed partial class ModalGerenciarExercicios
         return grupo;
     }
 
-    private void Avisar(string titulo, string mensagem, Action confirmar = null)
+    private void Avisar(string titulo, string mensagem, Action confirmar = null, string rotulo = "OK",
+        Action proximo = null, Action restaurar = null)
     {
         if (aviso != null) return;
         if (painelAvisoAdministrativo == null)
@@ -705,12 +706,15 @@ public sealed partial class ModalGerenciarExercicios
         bool interagia = grupo.interactable, bloqueava = grupo.blocksRaycasts;
         grupo.interactable = grupo.blocksRaycasts = false;
         Button cancelar = null;
+        var adicionais = new List<Button>();
+        VinculosModaisTcc.Texto(ok.GetComponentInChildren<TMP_Text>(true), rotulo);
         UnityEngine.Events.UnityAction fechar = () => fecharAviso?.Invoke();
         UnityEngine.Events.UnityAction aceitar = () => { fechar(); if (MesmaConta) confirmar?.Invoke(); };
         fecharAviso = () =>
         {
             if (ok != null) ok.onClick.RemoveListener(aceitar);
             if (cancelar != null) { cancelar.gameObject.SetActive(false); Destroy(cancelar.gameObject); }
+            foreach (var adicional in adicionais) { adicional.gameObject.SetActive(false); Destroy(adicional.gameObject); }
             if (painel != null)
             {
                 painel.SetActive(false);
@@ -733,6 +737,16 @@ public sealed partial class ModalGerenciarExercicios
         ok.onClick.AddListener(aceitar);
         painel.SetActive(true);
         OrganizarAviso(painel, ok, cancelar);
+        foreach (var (acao, rotuloOpcional) in new[] { (proximo, "Próximo"), (restaurar, "Restaurar") })
+        {
+            if (acao == null) continue;
+            var extra = Instantiate(ok, ok.transform.parent, false);
+            extra.onClick = new Button.ButtonClickedEvent();
+            VinculosModaisTcc.Texto(extra.GetComponentInChildren<TMP_Text>(true), rotuloOpcional);
+            extra.onClick.AddListener(() => { fechar(); if (MesmaConta) acao(); });
+            adicionais.Add(extra);
+        }
+        LayoutRebuilder.ForceRebuildLayoutImmediate((RectTransform)painel.transform);
     }
 
     private void OnDestroy()
