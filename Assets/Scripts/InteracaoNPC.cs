@@ -335,6 +335,8 @@ public class InteracaoNPC : MonoBehaviour
     {
         await AguardarConfiguracoes(visita);
         fonte.Play();
+        var modo = ModoJogoManager.Instance;
+        if (modo != null) modo.DiagnosticarFonteAudioRV("voz", fonte, fonte.clip);
         while (fonte.isPlaying)
         {
             ValidarVisita(visita);
@@ -369,7 +371,11 @@ public class InteracaoNPC : MonoBehaviour
             byte[] bytes = await backend.GerarAudio(fala, voz);
             ValidarVisita(visita);
             if (bytes == null || bytes.Length == 0)
+            {
+                var modo = ModoJogoManager.Instance;
+                if (modo != null) modo.DiagnosticarFonteAudioRV("TTS sem dados", null, null);
                 return null;
+            }
 
             caminho = System.IO.Path.Combine(Application.temporaryCachePath, System.Guid.NewGuid() + ".wav");
             System.IO.File.WriteAllBytes(caminho, bytes);

@@ -728,12 +728,19 @@ public class ModalExercicio : MonoBehaviour
         if (resposta == null) return;
 
         confirmarResposta.interactable = false;
+        var campoWriting = tipoAtual == TipoExercicio.Writing ? writingUI : null;
+        campoWriting?.BloquearResposta();
         try
         {
-            bool correto = await checkpoint.Tentar(passoDinamico, faseDinamica, resposta, cancelamentoDinamico);
+            string feedback = null;
+            bool correto = await checkpoint.Tentar(passoDinamico, faseDinamica, resposta, cancelamentoDinamico,
+                mensagem => feedback = mensagem);
             if (!ExercicioVigente(versao)) return;
             int restantes = checkpoint.TentativasRestantes(passoDinamico, faseDinamica);
-            MostrarFeedbackDinamico(correto ? "Good job!" : $"Incorrect answer. Attempts remaining: {restantes}.", correto);
+            if (string.IsNullOrWhiteSpace(feedback)) feedback = correto ? "Good job!" : "Incorrect answer.";
+            if (!correto) feedback += $" Attempts remaining: {restantes}.";
+            MostrarFeedbackDinamico(feedback, correto);
+            if (!correto && restantes > 0) campoWriting?.LiberarResposta();
             if (correto || restantes == 0)
             {
                 if (tipoAtual == TipoExercicio.Alternativas) alternativasUI.BloquearAlternativas();
@@ -748,7 +755,7 @@ public class ModalExercicio : MonoBehaviour
         catch (System.Exception erro)
         {
             if (ExercicioVigente(versao))
-                MostrarFeedbackDinamico("Could not confirm the answer. Retry the same answer.", false);
+                MostrarFeedbackDinamico("Could not confirm the answer. Retry the same answer.", null);
             CheckpointJogo.DiagnosticarFalha("dynamic exercise save", erro, this);
         }
         finally
@@ -757,7 +764,7 @@ public class ModalExercicio : MonoBehaviour
         }
     }
 
-    private void MostrarFeedbackDinamico(string mensagem, bool correto)
+    private void MostrarFeedbackDinamico(string mensagem, bool? correto)
     {
         if (tipoAtual == TipoExercicio.Alternativas) alternativasUI.MostrarFeedback(mensagem, correto);
         else if (tipoAtual == TipoExercicio.Speaking) speakingUI.MostrarFeedbackSpeakingLivre(mensagem, correto);
@@ -1171,12 +1178,17 @@ public class ModalExercicio : MonoBehaviour
                     return;
                 }
 
-                BackendManager backendManager = new BackendManager();
-                string respostaJson = await backendManager.AvaliarWriting(
-                    exercicioAtual.enunciado,
-                    ((ExercicioWriting)exercicioAtual).respostaJogador,
-                    DadosJogador.nivelUsuario
-                );
+                string respostaJson;
+                writingUI.BloquearResposta();
+                try
+                {
+                    respostaJson = await new BackendManager().AvaliarWriting(exercicioAtual.enunciado,
+                        ((ExercicioWriting)exercicioAtual).respostaJogador, DadosJogador.nivelUsuario);
+                }
+                finally
+                {
+                    if (ExercicioVigente(versao)) writingUI.LiberarResposta();
+                }
 
                 if (!ExercicioVigente(versao))
                     return;

@@ -14,6 +14,8 @@ public sealed class VRVirtualKeyboard : MonoBehaviour
     private static readonly Color32 CorCapsAtivo = new Color32(38, 126, 88, 255);
     private const string BackspaceKey = "BACKSPACE";
     private const string SpaceKey = "SPACE";
+    private const string SymbolsKey = "SYMBOLS";
+    private const string LettersKey = "LETTERS";
     private const string ClearKey = "CLEAR";
     private const string DoneKey = "DONE";
 
@@ -22,13 +24,17 @@ public sealed class VRVirtualKeyboard : MonoBehaviour
 
     [Header("Keyboard pose in VR")]
     [Tooltip("Horizontal distance in meters from the headset to the keyboard center.")]
-    [SerializeField, Min(0.25f)] private float distanciaRV = 0.62f;
+    [SerializeField, Min(0.25f)] private float distanciaRV = 0.54f;
     [Tooltip("Vertical offset in meters relative to the headset. Negative values lower the keyboard.")]
     [SerializeField] private float deslocamentoVerticalRV = -0.27f;
     [Tooltip("Upward tilt of the key face in degrees from vertical.")]
     [SerializeField, Range(0f, 75f)] private float inclinacaoRV = 26f;
     [SerializeField, Range(2f, 6f)] private float espacoEntreTeclas = 4f;
 
+    [SerializeField] private Vector2 dimensoesRV = new(440f, 250f);
+    [SerializeField, Min(0.0001f)] private float escalaRV = 0.00105f;
+
+    private RectTransform paginaLetras, paginaSimbolos;
     private readonly HashSet<TMP_InputField> allowedFieldSet = new HashSet<TMP_InputField>();
     private readonly Dictionary<TMP_InputField, UnityAction<string>> fieldHandlers =
         new Dictionary<TMP_InputField, UnityAction<string>>();
@@ -204,8 +210,8 @@ public sealed class VRVirtualKeyboard : MonoBehaviour
 
         rect.SetParent(null, false);
         rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.one * 0.5f;
-        rect.sizeDelta = new Vector2(520f, 234f);
-        rect.localScale = Vector3.one * 0.00105f;
+        rect.sizeDelta = dimensoesRV;
+        rect.localScale = Vector3.one * escalaRV;
         canvas.renderMode = RenderMode.WorldSpace;
         canvas.worldCamera = camera;
         seguimento.Reiniciar();
@@ -427,6 +433,10 @@ public sealed class VRVirtualKeyboard : MonoBehaviour
                 capsAtivo = !capsAtivo;
                 AtualizarCaseDasTeclas();
                 return;
+            case SymbolsKey:
+            case LettersKey:
+                MostrarPagina(teclaDeSimbolos: key == SymbolsKey);
+                return;
             case BackspaceKey:
                 DeletePreviousCharacter();
                 return;
@@ -464,6 +474,7 @@ public sealed class VRVirtualKeyboard : MonoBehaviour
         focusedField = null;
         campoDoRaio = null;
         capsAtivo = false;
+        MostrarPagina(false);
         AtualizarCaseDasTeclas();
         RestaurarAcoesLogin();
         RestaurarFolgaAutenticacao();
@@ -517,7 +528,7 @@ public sealed class VRVirtualKeyboard : MonoBehaviour
             var legenda = botao.GetComponentInChildren<TextMeshProUGUI>(true);
             if (tecla == CapsKey || tecla == "SHIFT")
             {
-                if (legenda != null) legenda.text = capsAtivo ? "CAPS ON" : "CAPS LOCK";
+                if (legenda != null) legenda.text = capsAtivo ? "SHIFT ON" : "Shift";
                 if (botao.targetGraphic != null)
                     botao.targetGraphic.color = capsAtivo ? CorCapsAtivo : corCapsOriginal;
             }
@@ -528,53 +539,94 @@ public sealed class VRVirtualKeyboard : MonoBehaviour
 
     private void CriarTeclas()
     {
-        string[][] linhas =
+        paginaLetras = CriarPagina("Letras", new[]
         {
-            new[] { "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "@", ".", "-", "_", "+" },
-            new[] { "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "Á", "É", "Í", "Ó", "Ú" },
-            new[] { "A", "S", "D", "F", "G", "H", "J", "K", "L", "Ç", "Ã", "Õ", "Ê", "Ô", "Â" },
-            new[] { "Z", "X", "C", "V", "B", "N", "M", ",", "?", "!", "'", "/", ":", "À", "Ü" },
-            new[] { "#", "$", "%", "&", "*", "(", ")", "=", "[", "]", "{", "}", ";", "^", "~" },
-            new[] { CapsKey, ClearKey, SpaceKey, BackspaceKey, "ENTER", DoneKey }
-        };
+            new[] { "1", "2", "3", "4", "5", "6", "7", "8", "9", "0" },
+            new[] { "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P" },
+            new[] { "A", "S", "D", "F", "G", "H", "J", "K", "L" },
+            new[] { "SHIFT", "Z", "X", "C", "V", "B", "N", "M", BackspaceKey },
+            new[] { SymbolsKey, ",", SpaceKey, ".", "ENTER", DoneKey }
+        });
+        paginaSimbolos = CriarPagina("Símbolos", new[]
+        {
+            new[] { "@", "#", "$", "%", "&", "*", "-", "_", "+", "=" },
+            new[] { "Á", "É", "Í", "Ó", "Ú", "À", "(", ")", "[", "]" },
+            new[] { "Ç", "Ã", "Õ", "Ê", "Ô", "Â", "Ü", "{", "}" },
+            new[] { "SHIFT", "?", "!", "'", "/", ":", ";", "^", "~", BackspaceKey },
+            new[] { LettersKey, ClearKey, SpaceKey, ".", "ENTER", DoneKey }
+        });
+        MostrarPagina(false);
         if (TryGetComponent<Image>(out var fundo))
             fundo.color = new Color32(23, 29, 41, 255);
+    }
+
+    private void MostrarPagina(bool teclaDeSimbolos)
+    {
+        if (paginaLetras == null || paginaSimbolos == null) return;
+        paginaLetras.gameObject.SetActive(!teclaDeSimbolos);
+        paginaSimbolos.gameObject.SetActive(teclaDeSimbolos);
+        MedirAreaDasTeclas();
+    }
+
+    private RectTransform CriarPagina(string nome, string[][] linhas)
+    {
+        var pagina = (RectTransform)new GameObject(nome, typeof(RectTransform)).transform;
+        pagina.SetParent(transform, false);
+        pagina.anchorMin = Vector2.zero;
+        pagina.anchorMax = Vector2.one;
+        pagina.offsetMin = pagina.offsetMax = Vector2.zero;
+        // The home row is slightly inset. Both pages share the same outer bounds.
+        float larguraUtil = Mathf.Max(100f, dimensoesRV.x - 20f);
+        float alturaLinha = Mathf.Max(12f, (dimensoesRV.y - 20f) / linhas.Length);
         for (int linha = 0; linha < linhas.Length; linha++)
         {
             var teclas = linhas[linha];
             float pesoTotal = 0f;
             foreach (var tecla in teclas) pesoTotal += PesoDaTecla(tecla);
-            float x = -250f;
-            for (int coluna = 0; coluna < teclas.Length; coluna++)
+            float larguraLinha = linha == 2 ? larguraUtil * 0.93f : larguraUtil;
+            float x = -larguraLinha * 0.5f;
+            foreach (var tecla in teclas)
             {
-                string tecla = teclas[coluna];
                 var objeto = new GameObject(KeyPrefix + tecla, typeof(RectTransform), typeof(Image), typeof(Button));
                 var rect = (RectTransform)objeto.transform;
-                rect.SetParent(transform, false);
+                rect.SetParent(pagina, false);
                 rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 1f);
-                float largura = 500f * PesoDaTecla(tecla) / pesoTotal;
-                rect.sizeDelta = new Vector2(largura - espacoEntreTeclas, 38f - espacoEntreTeclas);
-                rect.anchoredPosition = new Vector2(x + largura * 0.5f, -22f - linha * 38f);
+                float largura = larguraLinha * PesoDaTecla(tecla) / pesoTotal;
+                rect.sizeDelta = new Vector2(largura - espacoEntreTeclas, alturaLinha - espacoEntreTeclas);
+                rect.anchoredPosition = new Vector2(x + largura * 0.5f, -10f - (linha + 0.5f) * alturaLinha);
                 x += largura;
-                objeto.GetComponent<Image>().color = new Color32(56, 70, 91, 255);
+                var imagem = objeto.GetComponent<Image>();
+                imagem.color = tecla == DoneKey ? new Color32(38, 99, 172, 255)
+                    : tecla.Length > 1 && tecla != SpaceKey ? new Color32(42, 53, 70, 255)
+                    : new Color32(56, 70, 91, 255);
 
                 var texto = new GameObject("Legenda", typeof(RectTransform), typeof(TextMeshProUGUI)).GetComponent<TextMeshProUGUI>();
                 texto.rectTransform.SetParent(rect, false);
                 texto.rectTransform.anchorMin = Vector2.zero;
                 texto.rectTransform.anchorMax = Vector2.one;
-                texto.rectTransform.offsetMin = texto.rectTransform.offsetMax = Vector2.zero;
-                texto.text = tecla == BackspaceKey ? "DELETE" : tecla;
-                texto.fontSize = 15f;
+                texto.rectTransform.offsetMin = Vector2.one * 2f;
+                texto.rectTransform.offsetMax = -Vector2.one * 2f;
+                texto.text = tecla switch
+                {
+                    SymbolsKey => "123+", LettersKey => "ABC", BackspaceKey => "Del",
+                    SpaceKey => "Space", DoneKey => "Done", ClearKey => "Clear", "ENTER" => "Enter", _ => tecla
+                };
+                texto.fontSize = 18f;
+                texto.enableAutoSizing = true;
+                texto.fontSizeMin = 11f;
+                texto.fontSizeMax = 18f;
                 texto.alignment = TextAlignmentOptions.Center;
                 texto.raycastTarget = false;
             }
         }
+        return pagina;
     }
 
     private static float PesoDaTecla(string tecla) => tecla switch
     {
         SpaceKey => 4.4f,
-        CapsKey or BackspaceKey or DoneKey => 1.45f,
+        SymbolsKey or LettersKey or DoneKey or "ENTER" => 1.55f,
+        "SHIFT" or BackspaceKey or ClearKey => 1.45f,
         _ => 1f
     };
 

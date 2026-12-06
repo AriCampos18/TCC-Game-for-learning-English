@@ -80,6 +80,12 @@ public class WritingUI : MonoBehaviour
         }
     }
 
+    internal void LiberarResposta()
+    {
+        if (campoResposta != null)
+            campoResposta.interactable = true;
+    }
+
     public void BloquearResposta()
     {
         if (campoResposta != null)

@@ -54,8 +54,8 @@ public class ModalConfiguracoes : MonoBehaviour
         if (botaoSairJogo != null) botaoSairJogo.onClick.AddListener(SairJogo);
         if (botaoGerenciarExs != null) botaoGerenciarExs.onClick.AddListener(AbrirGerenciarExs);
         if (botaoFecharConfig != null) botaoFecharConfig.onClick.AddListener(Fechar);
-        if (botaoSmooth != null) botaoSmooth.onClick.AddListener(MudarModoTurn);
-        if (botaoSnap != null && botaoSnap != botaoSmooth) botaoSnap.onClick.AddListener(MudarModoTurn);
+        if (botaoSmooth != null) botaoSmooth.onClick.AddListener(SelecionarSmooth);
+        if (botaoSnap != null && botaoSnap != botaoSmooth) botaoSnap.onClick.AddListener(SelecionarSnap);
     }
 
     private void OnEnable()
@@ -199,9 +199,9 @@ public class ModalConfiguracoes : MonoBehaviour
         bool smooth = checkpoint?.ModoGiro == "smooth";
         bool disponivel = vr && checkpoint?.PodeAlterarGiro == true
             && snapTurn != null && smoothTurn != null;
-        AtualizarBotaoTurn(botaoSnap, vr && (!smooth || botaoSmooth == null), disponivel);
+        AtualizarBotaoTurn(botaoSnap, vr, disponivel, smooth ? "Snap Turn" : "Snap Turn (*)");
         if (botaoSmooth != botaoSnap)
-            AtualizarBotaoTurn(botaoSmooth, vr && (smooth || botaoSnap == null), disponivel);
+            AtualizarBotaoTurn(botaoSmooth, vr, disponivel, smooth ? "Smooth Turn (*)" : "Smooth Turn");
     }
 
     private void AplicarLayout(bool vr, bool admin)
@@ -231,8 +231,9 @@ public class ModalConfiguracoes : MonoBehaviour
             Posicionar(botaoSmooth, .18f, .82f, .70f, .83f);
             if (areaTurn != null)
             {
-                PosicionarTurn(botaoSnap);
-                PosicionarTurn(botaoSmooth);
+                if (areaTurn.TryGetComponent<LayoutGroup>(out var grupoTurn)) grupoTurn.enabled = false;
+                PosicionarTurn(botaoSnap, 0f, .48f);
+                PosicionarTurn(botaoSmooth, .52f, 1f);
             }
         }
         if (botaoSave != null) botoes.Add(botaoSave);
@@ -249,10 +250,19 @@ public class ModalConfiguracoes : MonoBehaviour
         Posicionar(botaoFecharConfig, .86f, .96f, .865f, .97f, false);
     }
 
-    private void PosicionarTurn(Button botao)
+    private void PosicionarTurn(Button botao, float esquerda, float direita)
     {
-        if (botao != null && botao.transform is RectTransform rect && rect.parent == areaTurn.transform)
-            ModalCreditosUI.Posicionar(rect, 0f, 1f, 0f, 1f);
+        if (botao == null || botao.transform is not RectTransform rect || rect.parent != areaTurn.transform)
+            return;
+        ModalCreditosUI.Posicionar(rect, esquerda, direita, 0f, 1f);
+        var texto = botao.GetComponentInChildren<TMP_Text>(true);
+        if (texto == null) return;
+        ModalCreditosUI.Posicionar(texto.rectTransform, .04f, .96f, .02f, .98f);
+        texto.alignment = TextAlignmentOptions.Center;
+        texto.enableAutoSizing = true;
+        texto.fontSizeMin = 12f;
+        texto.fontSizeMax = 22f;
+        texto.textWrappingMode = TextWrappingModes.NoWrap;
     }
 
     private void Posicionar(Button botao, float esquerda, float direita, float baixo, float alto, bool padronizar = true)
@@ -276,7 +286,7 @@ public class ModalConfiguracoes : MonoBehaviour
         }
     }
 
-    private static void AtualizarBotaoTurn(Button botao, bool visivel, bool habilitado)
+    private static void AtualizarBotaoTurn(Button botao, bool visivel, bool habilitado, string rotulo)
     {
         if (botao == null)
             return;
@@ -284,6 +294,8 @@ public class ModalConfiguracoes : MonoBehaviour
             botao.gameObject.SetActive(visivel);
         if (botao.interactable != habilitado)
             botao.interactable = habilitado;
+        var texto = botao.GetComponentInChildren<TMP_Text>(true);
+        if (texto != null && texto.text != rotulo) texto.text = rotulo;
     }
 
     public void Logout()
@@ -312,12 +324,18 @@ public class ModalConfiguracoes : MonoBehaviour
             Application.Quit();
     }
 
-    public void MudarModoTurn()
+    public void MudarModoTurn() =>
+        DefinirTurn(CheckpointJogo.Instance?.ModoGiro == "smooth" ? "snap" : "smooth");
+
+    private void SelecionarSnap() => DefinirTurn("snap");
+    private void SelecionarSmooth() => DefinirTurn("smooth");
+
+    private void DefinirTurn(string modo)
     {
         var checkpoint = CheckpointJogo.Instance;
-        if (!XRSettings.isDeviceActive || checkpoint == null || snapTurn == null || smoothTurn == null)
+        if (!XRSettings.isDeviceActive || checkpoint == null || !checkpoint.PodeAlterarGiro
+            || snapTurn == null || smoothTurn == null || checkpoint.ModoGiro == modo)
             return;
-        string modo = checkpoint.ModoGiro == "snap" ? "smooth" : "snap";
         checkpoint.AlterarModoGiro(modo);
         AtualizarBotoes();
     }

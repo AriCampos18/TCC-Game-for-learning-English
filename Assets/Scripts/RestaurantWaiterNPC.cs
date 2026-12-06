@@ -388,7 +388,7 @@
 //             exerciciosSpeaking.Add(
 //                     new ExercicioSpeaking()
 //                     {
-//                         enunciado = "You are interested in the hambuger. Ask what comes with it.",
+//                         enunciado = "You are interested in the hamburger. Ask what comes with it.",
 //                     }
 //             );
 
@@ -1701,7 +1701,7 @@ public class RestaurantWaiterNPC : InteracaoNPC, IRoteiroNpcCheckpoint
                     new ExercicioSpeaking()
                     {
                         modoLivre = true,
-                        enunciado = "You are interested in the hambuger. Ask what comes with it.",
+                        enunciado = "You are interested in the hamburger. Ask what comes with it.",
                     }
             );
 

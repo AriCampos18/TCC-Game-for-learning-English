@@ -296,6 +296,13 @@ public class ModalSelecaoCenario : MonoBehaviour
         espacoNivelReservado = reservar;
     }
 
+    internal void RolarListaRV(float delta)
+    {
+        if (rolagem == null || !rolagem.isActiveAndEnabled) return;
+        rolagem.StopMovement();
+        rolagem.verticalNormalizedPosition = Mathf.Clamp01(rolagem.verticalNormalizedPosition + delta);
+    }
+
     internal void DefinirLayoutRV(bool ativo)
     {
         if (layoutRV == ativo || transform is not RectTransform painel) return;

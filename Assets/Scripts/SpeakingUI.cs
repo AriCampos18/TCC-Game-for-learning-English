@@ -489,13 +489,11 @@ public class SpeakingUI : MonoBehaviour
         }
     }
 
-    public void MostrarFeedbackSpeakingLivre(string feedback, bool correto)
+    public void MostrarFeedbackSpeakingLivre(string feedback, bool? correto)
     {
         if (statusGravacao != null)
         {
-            statusGravacao.text = correto
-                ? "<color=#2E7D32>Answer accepted.</color>"
-                : "<color=#C62828>Try again.</color>";
+            statusGravacao.text = correto switch { true => "<color=#2E7D32>Answer accepted.</color>", false => "<color=#C62828>Try again.</color>", _ => "" };
         }
 
         DefinirFeedback(feedback, correto);

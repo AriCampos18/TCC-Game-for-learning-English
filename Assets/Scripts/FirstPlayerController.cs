@@ -170,6 +170,7 @@ public class FirstPlayerController : MonoBehaviour
     [Header("Áudio")]
     public AudioSource audioPassos;
     public AudioClip somPasso;
+    [SerializeField] private AudioClip somPassoRV;
     public float intervaloPasso = 0.5f;
 
     [Header("Câmera e animação")]
@@ -189,6 +190,10 @@ public class FirstPlayerController : MonoBehaviour
     {
         olharSemMover = permitir;
     }
+
+    [SerializeField, Min(0.3f)] private float intervaloPassosRV = 0.55f;
+    private float proximoPassoRV;
+    private int visitaPassosDiagnosticada = -1;
 
     private bool ModoVR => XRSettings.isDeviceActive;
 
@@ -268,40 +273,42 @@ public class FirstPlayerController : MonoBehaviour
 
     private void AtualizarModoVR()
     {
-        // A movimentação e a rotação são controladas pelo Meta XR.
-        // Esta ação é utilizada somente para áudio e animações.
-        Vector2 movimento = Vector2.zero;
-
-        if (vrMoveAction != null && vrMoveAction.action != null)
-            movimento = vrMoveAction.action.ReadValue<Vector2>();
-
+        Vector2 movimento = vrMoveAction != null && vrMoveAction.action != null
+            ? vrMoveAction.action.ReadValue<Vector2>() : Vector2.zero;
         bool andando = movimento.sqrMagnitude > 0.01f;
-        AtualizarPassos(andando);
+        if (andando && controller != null && controller.isGrounded && Time.time >= proximoPassoRV
+            && audioPassos != null && somPassoRV != null && !audioPassos.isPlaying)
+        {
+            proximoPassoRV = Time.time + intervaloPassosRV;
+            audioPassos.PlayOneShot(somPassoRV);
+            if (visitaPassosDiagnosticada != SessaoCenario.Atual.Versao)
+            {
+                visitaPassosDiagnosticada = SessaoCenario.Atual.Versao;
+                var modo = ModoJogoManager.Instance;
+                if (modo != null) modo.DiagnosticarFonteAudioRV("passos", audioPassos, somPassoRV);
+            }
+        }
+        var gerenciador = ModoJogoManager.Instance;
+        if (gerenciador != null) gerenciador.DiagnosticarRenderizacaoAoAndarRV(andando);
         AtualizarAnimacao(andando);
-
-        // A rotação da câmera é controlada exclusivamente pelo headset.
     }
 
     private void AtualizarPassos(bool andando)
     {
         bool noChao = controller == null || controller.isGrounded;
-
         if (andando && noChao)
         {
             timerPasso += Time.deltaTime;
-
             if (timerPasso >= intervaloPasso)
             {
                 if (audioPassos != null && somPasso != null)
                     audioPassos.PlayOneShot(somPasso);
-
                 timerPasso = 0f;
             }
         }
         else
         {
             timerPasso = intervaloPasso;
-
             if (audioPassos != null && audioPassos.isPlaying)
                 audioPassos.Stop();
         }
@@ -317,7 +324,7 @@ public class FirstPlayerController : MonoBehaviour
     {
         AtualizarAnimacao(false);
 
-        if (audioPassos != null && audioPassos.isPlaying)
+        if (!ModoVR && audioPassos != null && audioPassos.isPlaying)
             audioPassos.Stop();
 
         timerPasso = 0f;

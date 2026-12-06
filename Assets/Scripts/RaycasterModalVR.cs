@@ -73,6 +73,10 @@ public sealed class RaycasterModalVR : GraphicRaycaster
                 var resultado = candidato;
                 resultado.index = resultados.Count;
                 resultados.Add(resultado);
+                if (manager.DiagnosticoUiRV && evento.pointerPress != null
+                    && evento.pointerCurrentRaycast.gameObject != alvo.gameObject)
+                    Debug.Log($"[RV/UI] quadro={Time.frameCount} ponteiro={evento.pointerId} " +
+                        $"pressionado={evento.pointerPress.name} alvo={alvo.name} arrastando={evento.dragging}", painel);
                 manager.RegistrarRaycastCampoRV(evento.pointerId, alvo, evento.position, CameraDeProjecao);
                 break;
             }

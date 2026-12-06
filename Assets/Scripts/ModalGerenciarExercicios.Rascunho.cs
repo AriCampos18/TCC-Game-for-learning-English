@@ -108,6 +108,51 @@ public sealed partial class ModalGerenciarExercicios
         grupo.childForceExpandHeight = false;
     }
 
+    private bool rodapeEmRV;
+    private float topoRodapeDesktop, baseStatusDesktop, topoStatusDesktop, baseRolagemDesktop;
+
+    private void ConfigurarRodapeRV(HorizontalLayoutGroup horizontal)
+    {
+        bool rv = UnityEngine.XR.XRSettings.isDeviceActive;
+        if (!rv && !rodapeEmRV) return;
+        var rect = (RectTransform)horizontal.transform;
+        var lista = (RectTransform)rolagem.transform;
+        if (rv && !rodapeEmRV)
+        {
+            topoRodapeDesktop = rect.anchorMax.y;
+            baseStatusDesktop = status.rectTransform.anchorMin.y;
+            topoStatusDesktop = status.rectTransform.anchorMax.y;
+            baseRolagemDesktop = lista.anchorMin.y;
+        }
+        rodapeEmRV = rv;
+        horizontal.enabled = !rv;
+        var botoes = new List<RectTransform>();
+        foreach (Transform filho in horizontal.transform)
+            if (filho.gameObject.activeSelf && filho.TryGetComponent<Button>(out _))
+                botoes.Add((RectTransform)filho);
+        const int colunas = 3;
+        int linhas = Mathf.Max(1, Mathf.CeilToInt(botoes.Count / (float)colunas));
+        float altura = ((RectTransform)transform).rect.height;
+        float faixa = rv ? (44f * linhas + 8f) / Mathf.Max(400f, altura) : topoRodapeDesktop;
+        float delta = faixa - topoRodapeDesktop;
+        rect.anchorMax = new Vector2(rect.anchorMax.x, faixa);
+        status.rectTransform.anchorMin = new Vector2(status.rectTransform.anchorMin.x, baseStatusDesktop + delta);
+        status.rectTransform.anchorMax = new Vector2(status.rectTransform.anchorMax.x, topoStatusDesktop + delta);
+        lista.anchorMin = new Vector2(lista.anchorMin.x, baseRolagemDesktop + delta);
+        if (!rv) return;
+        for (int i = 0; i < botoes.Count; i++)
+        {
+            int linha = i / colunas;
+            int coluna = i % colunas;
+            int nestaLinha = Mathf.Min(colunas, botoes.Count - linha * colunas);
+            float recuo = (colunas - nestaLinha) / (2f * colunas);
+            float esquerda = recuo + coluna / (float)colunas;
+            float topo = 1f - linha / (float)linhas;
+            ModalCreditosUI.Posicionar(botoes[i], esquerda + .012f, esquerda + 1f / colunas - .012f,
+                topo - 1f / linhas + .04f, topo - .04f);
+        }
+    }
+
     private void ConfigurarLayoutEditor()
     {
         status.textWrappingMode = TextWrappingModes.Normal;
@@ -115,6 +160,7 @@ public sealed partial class ModalGerenciarExercicios
         var rodape = botaoVoltar.transform.parent.GetComponent<HorizontalLayoutGroup>();
         if (rodape != null)
         {
+            ConfigurarRodapeRV(rodape);
             rodape.childAlignment = TextAnchor.MiddleCenter;
             rodape.spacing = 12f;
             rodape.childForceExpandWidth = false;

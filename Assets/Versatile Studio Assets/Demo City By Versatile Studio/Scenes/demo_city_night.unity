@@ -61112,6 +61112,7 @@ MonoBehaviour:
   vrMoveAction: {fileID: 6972639530819350904, guid: c348712bda248c246b8c49b3db54643f, type: 3}
   audioPassos: {fileID: 380104561}
   somPasso: {fileID: 8300000, guid: 2f5705affab96634db4a16ef5cdd870b, type: 3}
+  somPassoRV: {fileID: 8300000, guid: 83325e49e6254053b534b792bb6b6e94, type: 3}
   intervaloPasso: 0.5
   playerCamera: {fileID: 1657554086}
   animator: {fileID: 0}
@@ -61334,7 +61335,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Unity.XR.Interaction.Toolkit::UnityEngine.XR.Interaction.Toolkit.Locomotion.Movement.ContinuousMoveProvider
   m_Mediator: {fileID: 380104565}
   m_TransformationPriority: 0
-  m_MoveSpeed: 1.5
+  m_MoveSpeed: 7
   m_InAirControlModifier: 0.5
   m_EnableStrafe: 1
   m_EnableFly: 0
@@ -72018,7 +72019,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::VRVirtualKeyboard
   keyboardPanel: {fileID: 449130055}
   allowedFields: []
-  distanciaRV: 0.62
+  distanciaRV: 0.54
   deslocamentoVerticalRV: -0.27
   inclinacaoRV: 26
   espacoEntreTeclas: 4

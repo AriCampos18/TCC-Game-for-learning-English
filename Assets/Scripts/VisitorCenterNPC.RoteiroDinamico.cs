@@ -511,7 +511,7 @@ internal sealed class CheckpointDinamicoEditor
         finally { encerrando = false; }
     }
 
-    internal async Task<bool> Tentar(string step, string fase, JToken resposta, CancellationToken ct)
+    internal async Task<bool> Tentar(string step, string fase, JToken resposta, CancellationToken ct, Action<string> mostrarFeedback = null)
     {
         if (resposta is JObject audio && (string)audio["wav_base64"] is string wav && wav.Length > 1_400_000)
             throw new InvalidDataException("A gravacao excede o limite de envio.");
@@ -562,6 +562,11 @@ internal sealed class CheckpointDinamicoEditor
         if (confirmada == null)
             throw new InvalidDataException("Tentativa sem confirmacao no checkpoint.");
         tentativaRemotaEmAberto = null;
+        if (ultimoFeedbackTentativa.Id == (string)evento["attempt_id"])
+        {
+            mostrarFeedback?.Invoke(ultimoFeedbackTentativa.Texto);
+            ultimoFeedbackTentativa = default;
+        }
         return (bool)confirmada["correct"];
     }
 
@@ -1006,6 +1011,8 @@ internal sealed class CheckpointDinamicoEditor
         }
     }
 
+    private (string Id, string Texto) ultimoFeedbackTentativa;
+
     internal async Task Sincronizar(CancellationToken ct)
     {
         await envioRemoto.WaitAsync(ct);
@@ -1024,6 +1031,8 @@ internal sealed class CheckpointDinamicoEditor
                 if ((string)estado["last_save_id"] != (string)proximo["save_id"]
                     || (long?)estado["revision"] != local.Revisao + 1 || estado["snapshot"] is not JObject)
                     throw new InvalidDataException("Recibo dinamico divergente. A fila foi preservada.");
+                string feedback = (string)estado["answer_feedback"];
+                estado.Remove("answer_feedback");
                 bool divergente = ResultadoDivergente(proximo, estado);
                 await fila.WaitAsync(ct);
                 try
@@ -1049,6 +1058,8 @@ internal sealed class CheckpointDinamicoEditor
                         local.Revisao--;
                         throw;
                     }
+                    if (feedback != null)
+                        ultimoFeedbackTentativa = ((string)proximo["event"]?["attempt_id"], feedback);
                     manifesto ??= estado["manifest"] as JObject;
                     AtualizarStatus();
                 }
@@ -1093,6 +1104,7 @@ internal sealed class CheckpointDinamicoEditor
         var recibo = await api.SalvarDinamicoEmTeste(visita, envio, ct, publicado);
         if ((string)recibo["last_save_id"] != pendente.Id)
             throw new InvalidDataException("Recibo dinamico divergente. O envio foi preservado.");
+        recibo.Remove("answer_feedback");
         var estado = recibo;
         if ((string)estado?["last_save_id"] != pendente.Id || (long?)estado?["revision"] != pendente.Base + 1)
             throw new InvalidDataException("O estado remoto mudou antes da confirmacao.");

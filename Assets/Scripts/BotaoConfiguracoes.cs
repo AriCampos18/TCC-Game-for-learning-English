@@ -21,6 +21,7 @@ public class BotaoConfiguracoes : MonoBehaviour
     private CursorLockMode cursorAnterior;
     private bool cursorEstavaVisivel;
     private Canvas canvasModal;
+    private Transform ultimoPainelDiagnosticadoRV;
     private GameObject bloqueadorDesktop;
     private ModalConfiguracoes controladorModal;
     private Transform painelSuperior;
@@ -206,6 +207,15 @@ public class BotaoConfiguracoes : MonoBehaviour
             if (!canvas.isRootCanvas && !canvas.overrideSorting) canvas.overrideSorting = true;
             if (canvas.sortingLayerID != camada) canvas.sortingLayerID = camada;
             if (canvas.sortingOrder != item.Value) canvas.sortingOrder = item.Value;
+        }
+
+        var modo = ModoJogoManager.Instance;
+        if (modo != null && modo.DiagnosticoUiRV && ultimoPainelDiagnosticadoRV != painelSuperior)
+        {
+            ultimoPainelDiagnosticadoRV = painelSuperior;
+            Debug.Log($"[RV/UI] topo={(painelSuperior != null ? painelSuperior.name : "-")} " +
+                $"canvas={(frente != null ? frente.name : "-")} " +
+                $"permite={painelSuperior != null && ModoJogoManager.PermitePonteiro(painelSuperior)}", this);
         }
 
         var eventos = EventSystem.current;

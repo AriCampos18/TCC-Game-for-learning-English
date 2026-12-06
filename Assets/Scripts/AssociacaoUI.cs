@@ -384,8 +384,12 @@ public class AssociacaoUI : MonoBehaviour
 
     private void SelecionarPortugues(int indice)
     {
-        if (!PodeSelecionar() || portuguesConcluido[indice])
-            return;
+        bool aceito = PodeSelecionar() && !portuguesConcluido[indice];
+        var modo = ModoJogoManager.Instance;
+        if (modo != null && modo.DiagnosticoUiRV)
+            Debug.Log($"[RV/UI] quadro={Time.frameCount} cliqueAssociacao=PT/{indice} aceito={aceito} " +
+                $"processando={processandoPar} concluido={PodeContinuar}", this);
+        if (!aceito) return;
 
         if (indicePortuguesSelecionado >= 0)
             RestaurarBotao(botoesPortugues[indicePortuguesSelecionado], coresPortugues[indicePortuguesSelecionado]);
@@ -397,8 +401,12 @@ public class AssociacaoUI : MonoBehaviour
 
     private void SelecionarIngles(int indice)
     {
-        if (!PodeSelecionar() || inglesConcluido[indice])
-            return;
+        bool aceito = PodeSelecionar() && !inglesConcluido[indice];
+        var modo = ModoJogoManager.Instance;
+        if (modo != null && modo.DiagnosticoUiRV)
+            Debug.Log($"[RV/UI] quadro={Time.frameCount} cliqueAssociacao=EN/{indice} aceito={aceito} " +
+                $"processando={processandoPar} concluido={PodeContinuar}", this);
+        if (!aceito) return;
 
         if (indiceInglesSelecionado >= 0)
             RestaurarBotao(botoesIngles[indiceInglesSelecionado], coresIngles[indiceInglesSelecionado]);

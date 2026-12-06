@@ -676,13 +676,15 @@ public class ModalFinalManager : MonoBehaviour
             modalFinal.SetActive(true);
     }
 
+    internal void ExibirHudDaVisitaAtiva()
+    {
+        if (modalBarraProgressao != null) modalBarraProgressao.SetActive(true);
+        if (modalMissoes != null) modalMissoes.SetActive(true);
+    }
+
     internal void LiberarCenarioAtivo()
     {
-        if (modalBarraProgressao != null)
-            modalBarraProgressao.SetActive(true);
-
-        if (modalMissoes != null)
-            modalMissoes.SetActive(true);
+        ExibirHudDaVisitaAtiva();
 
         if (botaoAjuda != null)
             botaoAjuda.gameObject.SetActive(true);
