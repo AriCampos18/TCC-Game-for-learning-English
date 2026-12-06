@@ -8,7 +8,6 @@ public sealed class RaycasterModalVR : GraphicRaycaster
     internal static readonly Dictionary<int, RectTransform> PaineisPorPonteiro = new();
     private static readonly List<RaycastResult> candidatos = new();
     private static bool coletando;
-    internal static Camera CameraDeProjecao { get; private set; }
     private Canvas canvasLocal;
 
     public override Camera eventCamera
@@ -43,12 +42,20 @@ public sealed class RaycasterModalVR : GraphicRaycaster
         if (canvasLocal == null || canvasPainel == null || canvasLocal != canvasPainel.rootCanvas)
             return;
 
+        if (manager.SoltandoPonteiroAdministrativo(evento.pointerId, painel)
+            && TentarSolturaDeBotaoAdministrativo(evento, painel, canvasLocal, out var pressionado))
+        {
+            pressionado.index = resultados.Count;
+            resultados.Add(pressionado);
+            return;
+        }
+
         // Collect the normal, globally sorted uGUI raycast on behalf of this root.
         // A foreground graphic owned by another modal occludes this pointer.
         var sistema = EventSystem.current;
         if (sistema == null) return;
 
-        CameraDeProjecao = canvasLocal.worldCamera;
+        var cameraDeProjecao = canvasLocal.worldCamera;
         coletando = true;
         try
         {
@@ -77,7 +84,7 @@ public sealed class RaycasterModalVR : GraphicRaycaster
                     && evento.pointerCurrentRaycast.gameObject != alvo.gameObject)
                     Debug.Log($"[RV/UI] quadro={Time.frameCount} ponteiro={evento.pointerId} " +
                         $"pressionado={evento.pointerPress.name} alvo={alvo.name} arrastando={evento.dragging}", painel);
-                manager.RegistrarRaycastCampoRV(evento.pointerId, alvo, evento.position, CameraDeProjecao);
+                manager.RegistrarRaycastCampoRV(evento.pointerId, alvo, evento.position, cameraDeProjecao);
                 break;
             }
         }
@@ -86,5 +93,22 @@ public sealed class RaycasterModalVR : GraphicRaycaster
             candidatos.Clear();
             coletando = false;
         }
+    }
+
+    // The Meta module records the press raycast. Keep that hit until it processes the
+    // release of a form button, while preserving cancellation and scrolling.
+    internal static bool TentarSolturaDeBotaoAdministrativo(PointerEventData evento, RectTransform painel,
+        Canvas raiz, out RaycastResult resultado)
+    {
+        resultado = evento.pointerPressRaycast;
+        if (!evento.eligibleForClick || evento.dragging || evento.pointerPress == null
+            || resultado.gameObject == null || !evento.pointerPress.TryGetComponent<Button>(out var botao)
+            || !botao.isActiveAndEnabled || !botao.IsInteractable() || !botao.transform.IsChildOf(painel)
+            || botao.GetComponentInParent<ScrollRect>() != null
+            || !resultado.gameObject.transform.IsChildOf(botao.transform))
+            return false;
+
+        var canvas = resultado.gameObject.GetComponentInParent<Canvas>();
+        return canvas != null && canvas.rootCanvas == raiz;
     }
 }

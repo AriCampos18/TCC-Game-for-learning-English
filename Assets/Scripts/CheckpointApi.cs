@@ -95,7 +95,7 @@ internal sealed class CheckpointApi
     internal Task<JObject> LerDinamicoEmTeste(string visita, CancellationToken ct, bool publicado = false) =>
         Enviar(RotaDinamica(visita, publicado), null, ct);
 
-    internal Task<JObject> SalvarDinamicoEmTeste(string visita, JObject envio, CancellationToken ct, bool publicado = false) =>
+    internal Task<JObject> SalvarDinamicoEmTeste(string visita, JObject envio, CancellationToken ct, bool publicado) =>
         Enviar(RotaDinamica(visita, publicado), envio, ct, aplicarPrazo: false, reciboCompleto: true);
 
     private async Task<JObject> Enviar(string rota, JObject corpo, CancellationToken ct, bool aplicarPrazo = true,

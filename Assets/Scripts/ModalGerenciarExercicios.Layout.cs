@@ -8,6 +8,7 @@ public sealed partial class ModalGerenciarExercicios
     private const string RolagemReferencias = "RolagemReferenciasAdministrativa";
     private const string RolagemMensagem = "RolagemMensagemAdministrativa";
     private GameObject painelAvisoAdministrativo;
+    private bool avisoAnteriorEraHistoricoRV;
 
     private static void CentralizarPainel(RectTransform painel, float largura, float altura)
     {
@@ -309,10 +310,16 @@ public sealed partial class ModalGerenciarExercicios
         if (gerar != null) gerar.transform.SetAsLastSibling();
     }
 
-    private void OrganizarAviso(GameObject painel, Button confirmar, Button cancelar)
+    private void OrganizarAviso(GameObject painel, Button confirmar, Button cancelar,
+        System.Collections.Generic.IReadOnlyList<Button> adicionais, bool historicoRV)
     {
         var raiz = (RectTransform)painel.transform;
         raiz.localScale = Vector3.one;
+        if (painel.TryGetComponent<Image>(out var fundo))
+        {
+            fundo.maskable = !historicoRV;
+            if (historicoRV) fundo.enabled = true;
+        }
         Pilha(raiz, new RectOffset(18, 18, 12, 12), 8f);
         var titulo = Filho<TMP_Text>(painel, "Titulo");
         titulo.alignment = TextAlignmentOptions.Center;
@@ -322,6 +329,9 @@ public sealed partial class ModalGerenciarExercicios
         titulo.textWrappingMode = TextWrappingModes.Normal;
         DimensionarFaixa(titulo, 32f);
         var mensagem = Filho<TMP_Text>(painel, "MsgErroAviso");
+        if (avisoAnteriorEraHistoricoRV && !historicoRV && mensagem.TryGetComponent<LayoutElement>(out var faixa))
+            faixa.minHeight = faixa.preferredHeight = -1f;
+        avisoAnteriorEraHistoricoRV = historicoRV;
         AjustarCampo(mensagem.rectTransform);
         mensagem.alignment = TextAlignmentOptions.Top;
         mensagem.margin = Vector4.zero;
@@ -330,27 +340,37 @@ public sealed partial class ModalGerenciarExercicios
         if (!acoes.TryGetComponent<HorizontalLayoutGroup>(out var linha))
             linha = acoes.gameObject.AddComponent<HorizontalLayoutGroup>();
         if (cancelar != null) cancelar.transform.SetParent(acoes, false);
+        foreach (var botao in adicionais)
+            botao.transform.SetParent(acoes, false);
         confirmar.transform.SetParent(acoes, false);
         confirmar.transform.SetAsLastSibling();
         AjustarLinhaHorizontal(linha);
         DimensionarFaixa(acoes, 36f);
         var pai = (RectTransform)raiz.parent;
-        float largura = Mathf.Min(480f, pai.rect.width * 0.92f);
+        float largura = Mathf.Min(historicoRV ? 620f : 480f, pai.rect.width * 0.92f);
         float alturaMaxima = pai.rect.height * 0.92f;
         float alturaTexto = mensagem.GetPreferredValues(mensagem.text, Mathf.Max(1f, largura - 36f), 0f).y;
+        const float folgaTextoHistorico = 12f;
         const float alturaFixa = 108f; // Título, ações, margens e espaçamento.
         var scroll = raiz.Find(RolagemMensagem)?.GetComponent<ScrollRect>();
-        if (alturaTexto + alturaFixa > alturaMaxima)
+        if (alturaTexto + alturaFixa + (historicoRV ? folgaTextoHistorico : 0f) > alturaMaxima)
         {
             if (scroll == null) scroll = CriarRolagem(raiz, RolagemMensagem);
             scroll.gameObject.SetActive(true);
             mensagem.transform.SetParent(scroll.content, false);
+            if (historicoRV)
+            {
+                float larguraTexto = largura - 36f + scroll.viewport.offsetMax.x;
+                alturaTexto = mensagem.GetPreferredValues(mensagem.text, Mathf.Max(1f, larguraTexto), 0f).y;
+                DimensionarFaixa(mensagem, alturaTexto + folgaTextoHistorico);
+            }
             scroll.transform.SetSiblingIndex(1);
             PrepararAreaRolavel(scroll, 0f, Mathf.Max(0f, alturaMaxima - alturaFixa));
         }
         else
         {
             mensagem.transform.SetParent(raiz, false);
+            if (historicoRV) DimensionarFaixa(mensagem, alturaTexto + folgaTextoHistorico);
             mensagem.transform.SetSiblingIndex(1);
             if (scroll != null) scroll.gameObject.SetActive(false);
         }

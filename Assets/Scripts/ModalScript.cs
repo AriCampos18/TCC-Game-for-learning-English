@@ -1375,9 +1375,18 @@ public class ModalExercicio : MonoBehaviour
         string contextoVisual = null,
         System.Action<bool?> resultadoEmTeste = null)
     {
-        if (resultadoEmTeste != null && (CheckpointJogo.Instance != null || npc is not VisitorCenterNPC
-            || SessaoCenario.Atual.Nivel != "A1"))
-            throw new System.InvalidOperationException("O apresentador dinamico exige uma visita isolada de teste.");
+        if (resultadoEmTeste != null)
+        {
+            bool visitaDinamica = CheckpointDinamicoEditor.Ativo?.CorrespondeAoAtendimentoAtual() == true;
+            bool pilotoIsolado = CheckpointDinamicoEditor.Ativo == null && CheckpointJogo.Instance == null
+                && npc is VisitorCenterNPC && SessaoCenario.Atual.Nivel == "A1";
+            if (!visitaDinamica && !pilotoIsolado)
+            {
+                if (ModoVR)
+                    Debug.LogWarning($"[RV/Exercicio] checkpoint da visita indisponivel para modalidade={tipo}.", this);
+                throw new System.InvalidOperationException("O apresentador dinamico exige o checkpoint da visita ativa.");
+            }
+        }
         if (npc == null || !npc.PertenceAoCenarioAtivo)
             throw new System.OperationCanceledException("Exercício de uma visita inativa.");
 
@@ -1386,8 +1395,9 @@ public class ModalExercicio : MonoBehaviour
             resultadoRoteiroEmTeste = resultadoEmTeste;
             AbrirConteudo(tipo, ex, npc, revisao, faseAssociacao, contextoVisual);
         }
-        catch
+        catch (System.Exception erro)
         {
+            if (ModoVR) Debug.LogError($"[RV/Exercicio] abertura falhou modalidade={tipo}: {erro.Message}", this);
             resultadoRoteiroEmTeste = null;
             RestaurarApresentacaoModal();
             if (panel != null) panel.SetActive(false);
@@ -1630,11 +1640,15 @@ public class ModalExercicio : MonoBehaviour
                 rect.localScale = Vector3.one * Mathf.Min(690f / dimensoes.x, 570f / dimensoes.y);
             rect.localRotation = Quaternion.identity;
             rect.anchoredPosition3D = new Vector3(0f, 0f, -100f);
+            var modo = ModoJogoManager.Instance;
+            if (modo != null) modo.ApresentarExercicioSobreMesaRV(rect);
         }
 
         internal void Restaurar()
         {
             if (rect == null) return;
+            var modo = ModoJogoManager.Instance;
+            if (modo != null) modo.RetirarExercicioSobreMesaRV(rect);
             rect.anchorMin = ancoraMin;
             rect.anchorMax = ancoraMax;
             rect.pivot = pivo;

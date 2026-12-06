@@ -321,6 +321,20 @@ internal sealed class CheckpointDinamicoEditor
     private Task envioEmSegundoPlano;
     private bool sincronizacaoBloqueada;
     private JObject tentativaRemotaEmAberto;
+    internal Task AguardarRenovacaoDoAtendimento(CancellationToken cancelamento) =>
+        sessao.AguardarRenovacaoEmAndamento(cancelamento);
+
+    internal bool CorrespondeAoAtendimentoAtual()
+    {
+        var atual = SessaoCenario.Atual;
+        var autenticacao = AuthenticationUIController.Instance;
+        return Ativo == this && !vida.IsCancellationRequested && !encerrando
+            && autenticacao != null && autenticacao.Session == sessao && sessao.AuthenticatedUserId == local.Conta
+            && atual.EmJogo && !atual.Bloqueada
+            && (int?)manifesto?["scenario_id"] == SessaoCenario.Id(atual.Nome)
+            && (string)manifesto?["level"] == atual.Nivel;
+    }
+
     internal string Status { get; private set; } = "Ainda não há ponto seguro para salvar";
     internal bool TemManifesto => manifesto != null;
     private bool TemFila => local.EventosDinamicos?.Count > 0;
@@ -397,22 +411,25 @@ internal sealed class CheckpointDinamicoEditor
 
     internal async Task ContinuarTrilha(CancellationToken ct)
     {
-        var snapshot = Estado?["snapshot"] as JObject;
-        if (Hotel || Loja || College || Airport || Home || Market || Restaurant ? RevisaoDeCenarioPronta(snapshot) : RevisaoProntaParaFinalizar(snapshot))
-            await Registrar(new JObject { ["kind"] = "advance", ["step_id"] = EtapaRevisao }, ct);
-        Debug.Log("[Piloto Visitor Center] Sincronizando a conclusão da revisão.");
-        await Sincronizar(ct);
         var autenticacao = AuthenticationUIController.Instance;
         if (autenticacao == null)
             throw new InvalidOperationException("Sessao de autenticacao indisponivel.");
-        await api.SalvarDinamicoEmTeste(visita, new JObject
+        var painel = VinculosModaisTcc.Painel(autenticacao.gameObject, "ModalErroAviso");
+        try
         {
-            ["event"] = new JObject { ["kind"] = "progression_handoff" },
-            ["visit_id"] = visita, ["version"] = versao, ["base_revision"] = local.Revisao,
-            ["save_id"] = Guid.NewGuid().ToString(), ["writer_id"] = escritor,
-            ["writer_epoch"] = local.Geracao, ["checkpoint_binding"] = local.Vinculo
-        }, ct);
-        Debug.Log("[Piloto Visitor Center] Resultado confirmado. Abrindo a progressão.");
+            // The ordered queue can already be draining in the background.
+            // Acquiring its semaphore is not a network request or a save failure.
+            await SincronizarConclusao(ct);
+        }
+        catch (Exception erro) when (!ct.IsCancellationRequested)
+        {
+            CheckpointJogo.DiagnosticarFalha("dynamic result sync", erro, autenticacao);
+            string mensagem = erro is CheckpointApiException apiErro && apiErro.Status == 401
+                ? "Sign in again to sync the result."
+                : "Result not confirmed.\nLocal progress was preserved.";
+            AvisoCompacto.AbrirNoPainel(painel, mensagem, inferior: true);
+            throw;
+        }
         var resultado = await CheckpointJogo.Conectar(autenticacao);
         if (resultado != CheckpointJogo.ResultadoConexao.Sucesso)
             throw new IOException("Resultado salvo. Entre novamente para continuar a trilha.");
@@ -422,6 +439,23 @@ internal sealed class CheckpointDinamicoEditor
         else
             ModoJogoManager.Instance?.DefinirModoUI(true);
         vida.Cancel();
+    }
+
+    private async Task SincronizarConclusao(CancellationToken ct)
+    {
+        var snapshot = Estado?["snapshot"] as JObject;
+        if (Hotel || Loja || College || Airport || Home || Market || Restaurant ? RevisaoDeCenarioPronta(snapshot) : RevisaoProntaParaFinalizar(snapshot))
+            await Registrar(new JObject { ["kind"] = "advance", ["step_id"] = EtapaRevisao }, ct);
+        Debug.Log("[Roteiro dinamico] Sincronizando a conclusão da revisão.");
+        await Sincronizar(ct);
+        await api.SalvarDinamicoEmTeste(visita, new JObject
+        {
+            ["event"] = new JObject { ["kind"] = "progression_handoff" },
+            ["visit_id"] = visita, ["version"] = versao, ["base_revision"] = local.Revisao,
+            ["save_id"] = Guid.NewGuid().ToString(), ["writer_id"] = escritor,
+            ["writer_epoch"] = local.Geracao, ["checkpoint_binding"] = local.Vinculo
+        }, ct, publicado);
+        Debug.Log("[Roteiro dinamico] Resultado confirmado. Abrindo a progressão.");
     }
 
     internal bool RevisaoDeCenarioPronta(JObject snapshot) =>

@@ -64,6 +64,13 @@ public sealed class SessionManager
     }
 
     internal bool RenovacaoEmAndamento { get; private set; }
+
+    internal async Task AguardarRenovacaoEmAndamento(CancellationToken cancelamento)
+    {
+        if (!RenovacaoEmAndamento) return;
+        await operationLock.WaitAsync(cancelamento);
+        operationLock.Release();
+    }
     internal bool RenovacaoAdministrativaPendente => renovandoAdministrador || renovacaoAdministrativaSolicitada;
     private bool renovandoAdministrador;
     private bool renovacaoAdministrativaSolicitada;

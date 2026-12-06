@@ -684,8 +684,11 @@ public class RevisaoManager : MonoBehaviour
         System.Func<string, ApresentadorDinamico> resolverApresentador = null)
     {
         string cenario = npc.Cenario;
-        if (CheckpointJogo.Instance != null || !SessaoCenario.Atual.Permite(cenario, visitaAtual))
-            throw new System.InvalidOperationException("Revisao dinamica fora da visita isolada.");
+        bool checkpointValido = checkpoint != null
+            ? checkpoint.CorrespondeAoAtendimentoAtual()
+            : CheckpointDinamicoEditor.Ativo == null && CheckpointJogo.Instance == null;
+        if (!checkpointValido || !SessaoCenario.Atual.Permite(cenario, visitaAtual))
+            throw new System.InvalidOperationException("Revisao dinamica fora da visita ativa.");
         var fila = avaliacao.FilaRevisao().ToArray();
         if (fila.Length == 0) return;
 
@@ -710,6 +713,8 @@ public class RevisaoManager : MonoBehaviour
             var apresentador = resolverApresentador?.Invoke(item.StepId);
             if (resolverApresentador != null && (apresentador?.Npc == null || apresentador.Modal == null))
                 throw new System.InvalidOperationException("NPC da revisão indisponível: " + item.StepId);
+            if (checkpoint != null)
+                await checkpoint.AguardarRenovacaoDoAtendimento(token);
             bool abriu = await AbrirExercicioRevisao(apresentador?.Modal ?? modal, apresentador?.Npc ?? npc,
                 apresentador?.Legenda ?? legenda, item.Tipo, item.Modelo,
                 contextoVisual: contextoVisual, resultadoEmTeste: correto =>

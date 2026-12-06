@@ -16,6 +16,8 @@ public sealed partial class InteracaoRestaurant : MonoBehaviour
     [SerializeField] private GameObject refeicao;
     [SerializeField] private Transform jogador;
     [SerializeField] private Transform assento;
+    [SerializeField, Range(.8f, 2f)] private float alturaOlhosNoAssentoRV = 1.65f;
+    internal float TopoDaMesaRV => mesa != null && mesa.enabled ? mesa.bounds.max.y : float.NaN;
     [SerializeField] private Transform posicaoEmPe;
     [SerializeField] private CanvasGroup telaPreta;
     [SerializeField, Min(0f)] private float duracaoFade = 0.35f;
@@ -36,6 +38,7 @@ public sealed partial class InteracaoRestaurant : MonoBehaviour
     private int visitaEtapa;
     private Transform inteiro, parcial, fritas, uva, laranja, limao, pratoVisual, caixaViagem;
     private bool avisouCaixaAusente;
+    private readonly Dictionary<Transform, Vector3> posicoesLocaisRefeicao = new();
     private readonly List<Collider> alvosRefeicao = new();
     internal DestacarObjeto DestaqueRefeicao { get; private set; }
     internal DestacarObjeto DestaqueMesa { get; private set; }
@@ -263,6 +266,8 @@ public sealed partial class InteracaoRestaurant : MonoBehaviour
         limao = refeicao.transform.Find("drink");
         pratoVisual = refeicao.transform.Find("plate");
         caixaViagem = refeicao.transform.Find("TakeawayBox");
+        foreach (var item in new[] { inteiro, parcial, fritas, uva, laranja, limao, pratoVisual, caixaViagem })
+            if (item != null) posicoesLocaisRefeicao[item] = item.localPosition;
         Ativar(caixaViagem, false);
         DestaqueRefeicao = refeicao.GetComponent<DestacarObjeto>();
         if (camada >= 0)
@@ -367,8 +372,52 @@ public sealed partial class InteracaoRestaurant : MonoBehaviour
             Debug.LogWarning("Restaurant: adicione TakeawayBox como filho de RestaurantMeal na refeição vinculada à mesa.", this);
         }
         refeicao.SetActive(servida || restante || (embalada && caixaViagem != null));
+        if (refeicao.activeInHierarchy) ApoiarRefeicaoNaMesa(embalada);
         if (mesaDiagnosticada == this && servida)
             DiagnosticarEtapaRefeicao("ApresentarRefeicao.Servida concluido");
+    }
+
+    private void ApoiarRefeicaoNaMesa(bool embalada)
+    {
+        if (mesa == null || !mesa.enabled) return;
+        foreach (var item in posicoesLocaisRefeicao)
+            if (item.Key != null) item.Key.localPosition = item.Value;
+        float tampo = mesa.bounds.max.y;
+        if (embalada)
+        {
+            ApoiarNaSuperficie(caixaViagem, tampo);
+            return;
+        }
+
+        float deltaPrato = ApoiarNaSuperficie(pratoVisual, tampo);
+        if (pratoVisual != null && pratoVisual.gameObject.activeInHierarchy)
+        {
+            foreach (var burger in new[] { inteiro, parcial })
+                if (burger != null && burger.gameObject.activeInHierarchy)
+                    burger.position += Vector3.up * deltaPrato;
+        }
+        else
+        {
+            ApoiarNaSuperficie(inteiro, tampo);
+            ApoiarNaSuperficie(parcial, tampo);
+        }
+        ApoiarNaSuperficie(fritas, tampo);
+        ApoiarNaSuperficie(uva, tampo);
+        ApoiarNaSuperficie(laranja, tampo);
+        ApoiarNaSuperficie(limao, tampo);
+    }
+
+    private static float ApoiarNaSuperficie(Transform item, float topo)
+    {
+        if (item == null || !item.gameObject.activeInHierarchy) return 0f;
+        float baseModelo = float.PositiveInfinity;
+        foreach (var renderer in item.GetComponentsInChildren<Renderer>())
+            if (renderer is MeshRenderer or SkinnedMeshRenderer && renderer.enabled)
+                baseModelo = Mathf.Min(baseModelo, renderer.bounds.min.y);
+        if (float.IsInfinity(baseModelo)) return 0f;
+        float delta = topo - baseModelo;
+        item.position += Vector3.up * delta;
+        return delta;
     }
 
     private static void Ativar(Transform item, bool ativo)
@@ -420,6 +469,8 @@ public sealed partial class InteracaoRestaurant : MonoBehaviour
             throw new InvalidOperationException("Configure a mesa e a refeição do Restaurant.");
 
         MoverJogador(assento, orientar: true);
+        var modo = ModoJogoManager.Instance;
+        if (modo != null) modo.AjustarRigParaAssentoRV(this, alturaOlhosNoAssentoRV);
         CentralizarVistaDesktopNoAssento();
         sentado = true;
         if (jogador.TryGetComponent<FirstPlayerController>(out var controle))
@@ -562,6 +613,8 @@ public sealed partial class InteracaoRestaurant : MonoBehaviour
 
     private void RestaurarVistaDesktopDoAssento()
     {
+        var modo = ModoJogoManager.Instance;
+        if (modo != null) modo.RestaurarRigDoAssentoRV();
         if (cameraDoAssento != null && cameraDoAssento.parent == jogador &&
             !UnityEngine.XR.XRSettings.isDeviceActive)
             cameraDoAssento.localPosition = posicaoCameraAntesDoAssento;

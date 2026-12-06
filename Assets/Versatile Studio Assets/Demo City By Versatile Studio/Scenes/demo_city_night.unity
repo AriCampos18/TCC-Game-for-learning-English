@@ -160493,6 +160493,7 @@ MonoBehaviour:
   refeicao: {fileID: 1574759067}
   jogador: {fileID: 380104559}
   assento: {fileID: 990010203}
+  alturaOlhosNoAssentoRV: 1.65
   posicaoEmPe: {fileID: 990010205}
   telaPreta: {fileID: 0}
   duracaoFade: 0.35
@@ -328135,6 +328136,7 @@ MonoBehaviour:
   grupoCereais: {fileID: 2029510796}
   grupoSalgadinhos: {fileID: 206012864}
   grupoLegumes: {fileID: 571848241}
+  volumeExpositorHortifruti: {fileID: 751644723725048390}
   grupoRefrigerantes: {fileID: 1696439864}
   prefabLeite: {fileID: 0}
   prefabFruta: {fileID: 0}
@@ -336149,6 +336151,9 @@ MonoBehaviour:
   inclinacaoMaximaCanvasRV: 12
   dimensoesHudRV: {x: 1500, y: 940}
   escalaHudRV: 0.78
+  margemHorizontalHudRV: 0.14
+  margemVerticalHudRV: 0.3
+  compensacaoVerticalRigRV: 0.6
   margemInferiorLegendaRV: 0.26
   deslocamentoNpcExercicioRV: 1.2
   proximidadeEstavelTecladoRV: 0.09

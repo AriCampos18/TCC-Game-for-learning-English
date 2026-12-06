@@ -28,6 +28,7 @@ public class ModalInstrucoes : MonoBehaviour
     private ModalConfiguracoes voltarPara;
     private TMP_Text textoBotaoPlay;
     private string textoOriginal;
+    private ScrollRect listaRV;
 
     private void Awake()
     {
@@ -57,8 +58,72 @@ public class ModalInstrucoes : MonoBehaviour
         if (painelInstrucoesVR != null)
             painelInstrucoesVR.SetActive(estaEmVR);
 
+        if (estaEmVR)
+            OrganizarInstrucoesRV();
         if (textoBotaoPlay != null)
             textoBotaoPlay.text = voltarPara != null ? "Voltar" : textoOriginal;
+    }
+
+    private void OrganizarInstrucoesRV()
+    {
+        if (painelInstrucoesVR == null || painelInstrucoesVR.transform is not RectTransform viewport
+            || viewport.Find("ListaInstrucoesRV") is not RectTransform lista) return;
+        ModalCreditosUI.Posicionar(viewport, .08f, .92f, .18f, .82f);
+        if (listaRV == null)
+        {
+            listaRV = viewport.gameObject.AddComponent<ScrollRect>();
+            listaRV.horizontal = false;
+            listaRV.movementType = ScrollRect.MovementType.Clamped;
+            listaRV.scrollSensitivity = 28f;
+            listaRV.viewport = viewport;
+            listaRV.content = lista;
+            if (!viewport.TryGetComponent<RectMask2D>(out _)) viewport.gameObject.AddComponent<RectMask2D>();
+            if (!viewport.TryGetComponent<Graphic>(out _)) viewport.gameObject.AddComponent<Image>().color = Color.clear;
+        }
+
+        Canvas.ForceUpdateCanvases();
+        lista.anchorMin = new Vector2(0f, 1f);
+        lista.anchorMax = Vector2.one;
+        lista.pivot = new Vector2(.5f, 1f);
+        lista.anchoredPosition = Vector2.zero;
+        float y = 8f;
+        foreach (RectTransform linha in lista)
+        {
+            var texto = linha.GetComponentInChildren<TMP_Text>(true);
+            var icone = linha.GetComponentInChildren<Image>(true);
+            if (texto == null || icone == null) continue;
+            const float fimIcone = 80f;
+            float larguraTexto = Mathf.Max(100f, viewport.rect.width - fimIcone - 16f);
+            texto.fontSize = Mathf.Clamp(texto.fontSize, 18f, 23f);
+            texto.enableAutoSizing = false;
+            texto.textWrappingMode = TextWrappingModes.Normal;
+            texto.alignment = TextAlignmentOptions.MidlineLeft;
+            texto.raycastTarget = false;
+            icone.raycastTarget = false;
+            float altura = Mathf.Max(64f, texto.GetPreferredValues(texto.text, larguraTexto, 0f).y + 16f);
+            linha.anchorMin = new Vector2(0f, 1f);
+            linha.anchorMax = Vector2.one;
+            linha.pivot = new Vector2(.5f, 1f);
+            linha.sizeDelta = new Vector2(0f, altura);
+            linha.anchoredPosition = new Vector2(0f, -y);
+
+            var imagem = icone.rectTransform;
+            imagem.anchorMin = imagem.anchorMax = new Vector2(0f, .5f);
+            imagem.pivot = new Vector2(.5f, .5f);
+            imagem.anchoredPosition = new Vector2(40f, 0f);
+            imagem.sizeDelta = new Vector2(56f, 56f);
+            icone.preserveAspect = true;
+
+            var rotulo = texto.rectTransform;
+            rotulo.anchorMin = Vector2.zero;
+            rotulo.anchorMax = Vector2.one;
+            rotulo.offsetMin = new Vector2(fimIcone, 5f);
+            rotulo.offsetMax = new Vector2(-12f, -5f);
+            y += altura + 8f;
+        }
+        lista.sizeDelta = new Vector2(0f, y);
+        listaRV.StopMovement();
+        listaRV.verticalNormalizedPosition = 1f;
     }
 
     internal void AbrirPelasConfiguracoes(ModalConfiguracoes configuracoes)

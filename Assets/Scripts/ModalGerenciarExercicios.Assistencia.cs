@@ -551,7 +551,7 @@ public sealed partial class ModalGerenciarExercicios
         if (entradas.Count == 0)
         {
             Avisar("Histórico", string.Join(Environment.NewLine, NomeDoRecorte(recorte),
-                "Ainda não há publicações administrativas nem rascunhos salvos nesta seleção."));
+                "Ainda não há publicações administrativas nem rascunhos salvos nesta seleção."), historico: true);
             return;
         }
         var entrada = entradas[indice];
@@ -567,7 +567,7 @@ public sealed partial class ModalGerenciarExercicios
         } : null;
         Avisar($"Histórico · {indice + 1} de {entradas.Count}", string.Join(Environment.NewLine,
             NomeDoRecorte(recorte), $"Versão publicada: {VersaoPublicada(dados)}", "", entrada.Texto),
-            () => AbrirBasePublicada(recorte, entrada.Base), "Editar base", proximo, restaurar);
+            () => AbrirBasePublicada(recorte, entrada.Base), "Editar base", proximo, restaurar, historico: true);
     }
 
     private void AbrirBasePublicada((int, string) recorte, long versao)

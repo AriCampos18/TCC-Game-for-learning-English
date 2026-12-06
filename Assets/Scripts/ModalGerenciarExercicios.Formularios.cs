@@ -46,8 +46,15 @@ public sealed partial class ModalGerenciarExercicios
 
     private static void LigarTemporario(Button botao, UnityEngine.Events.UnityAction acao, List<Action> remover)
     {
-        if (VinculosModaisTcc.Ligar(botao, acao))
-            remover.Add(() => botao.onClick.RemoveListener(acao));
+        UnityEngine.Events.UnityAction executar = () =>
+        {
+            var modo = ModoJogoManager.Instance;
+            if (botao != null && modo != null && modo.DiagnosticoUiRV)
+                Debug.Log($"[RV/Admin] onClick={botao.name} quadro={Time.frameCount}", botao);
+            acao();
+        };
+        if (VinculosModaisTcc.Ligar(botao, executar))
+            remover.Add(() => { if (botao != null) botao.onClick.RemoveListener(executar); });
     }
 
     private void AbrirFormulario(Linha row, Linha ancora, int tipo)

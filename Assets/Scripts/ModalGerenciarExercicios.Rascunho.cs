@@ -689,6 +689,7 @@ public sealed partial class ModalGerenciarExercicios
         indiceSubmodal = painel.transform.GetSiblingIndex();
         painel.transform.SetAsLastSibling();
         painel.SetActive(true);
+        AtualizarFocoDoPainelRV();
         return true;
     }
 
@@ -709,6 +710,13 @@ public sealed partial class ModalGerenciarExercicios
             bloqueio.blocksRaycasts = bloqueavaAntes;
             bloqueio = null;
         }
+        AtualizarFocoDoPainelRV();
+    }
+
+    private void AtualizarFocoDoPainelRV()
+    {
+        if (configuracoes != null && isActiveAndEnabled)
+            configuracoes.AtualizarFocoAdministrativoRV();
     }
 
     private Action fecharAviso;
@@ -722,7 +730,7 @@ public sealed partial class ModalGerenciarExercicios
     }
 
     private void Avisar(string titulo, string mensagem, Action confirmar = null, string rotulo = "OK",
-        Action proximo = null, Action restaurar = null)
+        Action proximo = null, Action restaurar = null, bool historico = false)
     {
         if (aviso != null) return;
         if (painelAvisoAdministrativo == null)
@@ -773,6 +781,7 @@ public sealed partial class ModalGerenciarExercicios
             }
             aviso = null;
             fecharAviso = null;
+            AtualizarFocoDoPainelRV();
         };
         if (confirmar != null)
         {
@@ -782,7 +791,6 @@ public sealed partial class ModalGerenciarExercicios
         }
         ok.onClick.AddListener(aceitar);
         painel.SetActive(true);
-        OrganizarAviso(painel, ok, cancelar);
         foreach (var (acao, rotuloOpcional) in new[] { (proximo, "Próximo"), (restaurar, "Restaurar") })
         {
             if (acao == null) continue;
@@ -792,7 +800,8 @@ public sealed partial class ModalGerenciarExercicios
             extra.onClick.AddListener(() => { fechar(); if (MesmaConta) acao(); });
             adicionais.Add(extra);
         }
-        LayoutRebuilder.ForceRebuildLayoutImmediate((RectTransform)painel.transform);
+        OrganizarAviso(painel, ok, cancelar, adicionais, historico && UnityEngine.XR.XRSettings.isDeviceActive);
+        AtualizarFocoDoPainelRV();
     }
 
     private void OnDestroy()

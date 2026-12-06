@@ -1517,10 +1517,10 @@ internal sealed class RoteiroDinamico
             iniciar |= etapa.Id == cursor;
             if (!iniciar) continue;
             cancelamento.ThrowIfCancellationRequested();
-#if UNITY_EDITOR
-            if (ModoJogoManager.Instance is { ModoVR: true })
+            var modo = ModoJogoManager.Instance;
+            if (modo != null && modo.DiagnosticoUiRV)
                 UnityEngine.Debug.Log($"[RV/Roteiro] etapa={etapa.Id} tipo={etapa.Tipo} origem={(cursor == null ? "inicio" : "retomada")}");
-#endif
+
             switch (etapa.Tipo)
             {
                 case "line":
@@ -1528,6 +1528,8 @@ internal sealed class RoteiroDinamico
                     break;
                 case "exercise":
                     var item = ObterExercicio(etapa.Id);
+                    if (CheckpointDinamicoEditor.Ativo is { } checkpoint)
+                        await checkpoint.AguardarRenovacaoDoAtendimento(cancelamento);
                     await exercicio(etapa.Id, item.Tipo, item.Modelo);
                     break;
                 case "action":

@@ -31,6 +31,9 @@ public class RaioCentralInteracao : MonoBehaviour
     private string textoAvisoOriginal;
     private bool avisoEatAtivo;
     private bool avisoTalkAtivo;
+    private Transform iconeMouseDoAviso;
+    private bool iconeMouseEstavaAtivo;
+    private bool? modoAvisosRV;
     private readonly Dictionary<InteracaoNPC, DestacarObjeto> destaquesNpc = new();
 
     private readonly System.Collections.Generic.List<GameObject> cestasRecolhidas =
@@ -85,6 +88,21 @@ public class RaioCentralInteracao : MonoBehaviour
                 }
 
         avisoTalkAtivo = mostrar;
+        if (mostrar)
+        {
+            iconeMouseDoAviso = modalAvisoMouse.transform.Find("Image");
+            if (iconeMouseDoAviso != null)
+            {
+                iconeMouseEstavaAtivo = iconeMouseDoAviso.gameObject.activeSelf;
+                iconeMouseDoAviso.gameObject.SetActive(false);
+            }
+        }
+        else if (iconeMouseDoAviso != null)
+        {
+            iconeMouseDoAviso.gameObject.SetActive(iconeMouseEstavaAtivo);
+            iconeMouseDoAviso = null;
+        }
+
         if (textoAvisoInteracao != null)
         {
             const string primarioDireito = "<XRController>{RightHand}/primaryButton";
@@ -144,6 +162,14 @@ public class RaioCentralInteracao : MonoBehaviour
 
     private void Update()
     {
+        if (modoAvisosRV != ModoVR)
+        {
+            modoAvisosRV = ModoVR;
+            MostrarAvisoRefeicao(false);
+            ClearLast();
+            if (modalAvisoMouse != null) modalAvisoMouse.SetActive(false);
+        }
+
         var sessao = SessaoCenario.Atual;
         if (!sessao.EmJogo || !CheckpointJogo.PodeAvancar || InteracaoRestaurant.EmTransicaoRefeicao)
         {
@@ -197,8 +223,9 @@ public class RaioCentralInteracao : MonoBehaviour
             }
 
             var esquerda = origemEsquerdaRV != null ? origemEsquerdaRV : modo?.OrigemControleEsquerdoRV;
-            hitSomething = Escolher(vrRayOrigin, OVRInput.Controller.RTouch, out ray, out hit)
-                || Escolher(esquerda, OVRInput.Controller.LTouch, out ray, out hit);
+            bool maoDireita = Escolher(vrRayOrigin, OVRInput.Controller.RTouch, out ray, out hit);
+            hitSomething = maoDireita || Escolher(esquerda, OVRInput.Controller.LTouch, out ray, out hit);
+            if (hitSomething && modo != null) modo.RegistrarImpactoAmbienteRV(maoDireita, ray, hit.point);
             if (!hitSomething)
             {
                 MostrarAvisoRefeicao(false);
@@ -230,9 +257,9 @@ public class RaioCentralInteracao : MonoBehaviour
         bool solicitouInteracaoVR =
             ModoVR &&
             ModoJogoManager.Instance?.InterfaceConsomeInteracaoVR != true &&
-            vrInteractAction != null &&
-            vrInteractAction.action != null &&
-            vrInteractAction.action.WasPressedThisFrame();
+            ((vrInteractAction != null && vrInteractAction.action != null
+                && vrInteractAction.action.WasPressedThisFrame())
+                || OVRInput.GetDown(OVRInput.RawButton.A, OVRInput.Controller.RTouch));
 
         if (cartaoHotel != null)
         {
@@ -276,8 +303,9 @@ public class RaioCentralInteracao : MonoBehaviour
             var destaque = mirandoRefeicao ? etapaRestaurant.DestaqueRefeicao : null;
             var conjunto = hitSomething && etapaRestaurant.PodeMirarConjuntoNaEtapa(hit.collider) ? etapaRestaurant : null;
             AtualizarDestaqueRestaurant(conjunto, destaque);
-            MostrarAvisoRefeicao(mirandoRefeicao);
-            if (!mirandoRefeicao && modalAvisoMouse != null)
+            bool mostrarAvisoDesktop = !ModoVR && mirandoRefeicao;
+            MostrarAvisoRefeicao(mostrarAvisoDesktop);
+            if (!mostrarAvisoDesktop && modalAvisoMouse != null)
                 modalAvisoMouse.SetActive(false);
 
             if (hitSomething && (ModoVR ? solicitouInteracaoVR : Input.GetMouseButtonDown(0)))
@@ -352,7 +380,7 @@ public class RaioCentralInteracao : MonoBehaviour
             if (lastNPC != null && ModoVR)
                 MostrarAvisoTalk(true);
             else if (modalAvisoMouse != null)
-                modalAvisoMouse.SetActive(podeInteragirObjeto);
+                modalAvisoMouse.SetActive(!ModoVR && podeInteragirObjeto);
         }
 
         //Esse if lida com a interação com avatar pelo desktop e com o interação com o avatar ou pegar objetos pelo VR.
@@ -419,15 +447,24 @@ public class RaioCentralInteracao : MonoBehaviour
             quantidade = hits.Length;
         }
         System.Array.Sort(hits, 0, quantidade, ordemHitsRV);
+        var produtos = SessaoCenario.Atual.Permite("Market") ? ProdutoManager.Instance : null;
+        bool dentroDoVolumeHortifruti = false;
         for (int i = 0; i < quantidade; i++)
         {
             var hit = hits[i];
             var colisor = hit.collider;
             if (colisor == null || (jogador != null && colisor.transform.IsChildOf(jogador))) continue;
-            if (ehAlvo(colisor))
+            if (ehAlvo(colisor) && (!dentroDoVolumeHortifruti || produtos.EhProdutoHortifrutiDisponivel(colisor)))
             {
                 alvo = hit;
                 return true;
+            }
+            // A ray that starts inside the display does not hit the enclosing collider.
+            if (produtos != null && (produtos.EhVolumeExpositorHortifruti(colisor)
+                || produtos.EhDecoracaoHortifrutiNoB1(colisor, hit.point)))
+            {
+                dentroDoVolumeHortifruti = true;
+                continue;
             }
             if (!colisor.isTrigger) break;
         }

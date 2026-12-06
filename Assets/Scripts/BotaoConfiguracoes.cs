@@ -32,6 +32,23 @@ public class BotaoConfiguracoes : MonoBehaviour
     private static BotaoConfiguracoes donoDaPausa;
     private static int versaoDaPausa;
     internal static bool DialogoSuspenso => donoDaPausa != null;
+    private static int esperasDeAvanco;
+    internal static bool AguardandoAvancoRV => esperasDeAvanco > 0 && !DialogoSuspenso;
+
+    internal static bool PainelAdministrativoEmFoco(Transform painel)
+    {
+        if (donoDaPausa == null || donoDaPausa.painelSuperior != painel || donoDaPausa.controladorModal == null)
+            return false;
+        var admin = donoDaPausa.controladorModal.modalGerenciarExs;
+        return admin != null && admin.activeInHierarchy;
+    }
+
+    internal static bool SubmodalAdministrativoEmFoco(Transform painel)
+    {
+        if (!PainelAdministrativoEmFoco(painel)) return false;
+        var admin = donoDaPausa.controladorModal.modalGerenciarExs.GetComponent<ModalGerenciarExercicios>();
+        return admin != null && admin.SubmodalAberto != null && admin.SubmodalAberto.transform == painel;
+    }
     internal static bool PermitePonteiro(Transform alvo)
     {
         if (donoDaPausa == null || donoDaPausa.painelSuperior == null)
@@ -50,23 +67,32 @@ public class BotaoConfiguracoes : MonoBehaviour
             validar?.Invoke();
         }
 
-        while (true)
+        bool rv = XRSettings.isDeviceActive;
+        if (rv) esperasDeAvanco++;
+        try
         {
-            while (DialogoSuspenso || pressionado())
-                await ProximoQuadro();
-            int versao = versaoDaPausa;
-            while (!DialogoSuspenso && !pressionado())
-                await ProximoQuadro();
-            if (DialogoSuspenso || versao != versaoDaPausa)
-                continue;
+            while (true)
+            {
+                while (DialogoSuspenso || pressionado())
+                    await ProximoQuadro();
+                int versao = versaoDaPausa;
+                while (!DialogoSuspenso && !pressionado())
+                    await ProximoQuadro();
+                if (DialogoSuspenso || versao != versaoDaPausa)
+                    continue;
 
-            aoPressionar?.Invoke();
-            while (!DialogoSuspenso && pressionado())
+                aoPressionar?.Invoke();
+                while (!DialogoSuspenso && pressionado())
+                    await ProximoQuadro();
+                // A UI também pode tratar a soltura. Confirma só depois de ela processar esse quadro.
                 await ProximoQuadro();
-            // A UI também pode tratar a soltura. Confirma só depois de ela processar esse quadro.
-            await ProximoQuadro();
-            if (!DialogoSuspenso && versao == versaoDaPausa)
-                return;
+                if (!DialogoSuspenso && versao == versaoDaPausa)
+                    return;
+            }
+        }
+        finally
+        {
+            if (rv) esperasDeAvanco--;
         }
     }
 

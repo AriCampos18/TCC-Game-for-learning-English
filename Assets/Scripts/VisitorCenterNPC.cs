@@ -2279,6 +2279,8 @@ else if (nivelAtual == "A2-B1")
 
         DefinirCursorDesktop(true);
 
+        if (resultadoEmTeste != null && CheckpointDinamicoEditor.Ativo is { } checkpoint)
+            await checkpoint.AguardarRenovacaoDoAtendimento(cancelamento);
         modalExercicio.Abrir(tipo, ex, this, faseAssociacao: tipo == TipoExercicio.Associacao,
             resultadoEmTeste: resultadoEmTeste);
         configurar?.Invoke(modalExercicio);

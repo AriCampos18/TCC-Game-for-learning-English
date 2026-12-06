@@ -12,6 +12,24 @@ public class ProdutoManager : MonoBehaviour
     public Transform grupoSalgadinhos;
     public Transform grupoLegumes;
     public Transform grupoRefrigerantes;
+    [SerializeField] private Collider volumeExpositorHortifruti;
+
+    internal bool EhVolumeExpositorHortifruti(Collider colisor) =>
+        volumeExpositorHortifruti != null && colisor == volumeExpositorHortifruti;
+
+    internal bool EhDecoracaoHortifrutiNoB1(Collider colisor, Vector3 impacto) =>
+        SessaoCenario.Atual.Nivel == "B1" && grupoFrutas != null && volumeExpositorHortifruti != null
+        && colisor.transform.IsChildOf(grupoFrutas)
+        && colisor.GetComponentInParent<ProdutoInterativo>() == null
+        && volumeExpositorHortifruti.bounds.Contains(impacto);
+
+    internal bool EhProdutoHortifrutiDisponivel(Collider colisor)
+    {
+        var produto = colisor.GetComponentInParent<ProdutoInterativo>();
+        return produto != null && produto.podePegar
+            && (produto.tipo == TipoProdutoMercado.Fruit && grupoFrutas != null && produto.transform.IsChildOf(grupoFrutas)
+                || produto.tipo == TipoProdutoMercado.Vegetable && grupoLegumes != null && produto.transform.IsChildOf(grupoLegumes));
+    }
 
     [Header("Prefabs para aparecer no caixa")]
     public GameObject prefabLeite;

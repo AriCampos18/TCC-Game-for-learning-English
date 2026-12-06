@@ -145,6 +145,12 @@ public class ModalConfiguracoes : MonoBehaviour
         gameObject.SetActive(false);
     }
 
+    internal void AtualizarFocoAdministrativoRV()
+    {
+        if (XRSettings.isDeviceActive && abertura != null)
+            abertura.AtualizarNavegacao();
+    }
+
     public void AbrirGerenciarExs()
     {
         if (modalGerenciarExs == null)
@@ -153,7 +159,10 @@ public class ModalConfiguracoes : MonoBehaviour
             return;
         if (modalGerenciarExs != null && modalGerenciarExs.TryGetComponent<ModalGerenciarExercicios>(out var gerenciar)
             && gerenciar.Abrir(this))
+        {
             gameObject.SetActive(false);
+            AtualizarFocoAdministrativoRV();
+        }
     }
 
     private void Update() => AtualizarBotoes();
@@ -196,8 +205,8 @@ public class ModalConfiguracoes : MonoBehaviour
         if (areaTurn != null && areaTurn.activeSelf != vr)
             areaTurn.SetActive(vr);
 
-        bool smooth = checkpoint?.ModoGiro == "smooth";
-        bool disponivel = vr && checkpoint?.PodeAlterarGiro == true
+        bool smooth = ModoGiroAtual == "smooth";
+        bool disponivel = vr && PodeEscolherTurn
             && snapTurn != null && smoothTurn != null;
         AtualizarBotaoTurn(botaoSnap, vr, disponivel, smooth ? "Snap Turn" : "Snap Turn (*)");
         if (botaoSmooth != botaoSnap)
@@ -324,19 +333,45 @@ public class ModalConfiguracoes : MonoBehaviour
             Application.Quit();
     }
 
-    public void MudarModoTurn() =>
-        DefinirTurn(CheckpointJogo.Instance?.ModoGiro == "smooth" ? "snap" : "smooth");
+    private static string ChaveTurnDaConta()
+    {
+        var autenticacao = AuthenticationUIController.Instance;
+        var sessao = autenticacao != null ? autenticacao.Session : null;
+        return sessao?.AuthenticatedUserId is int conta
+            ? $"TCC.RV.Turn.{autenticacao.BackendBaseUrl}.{conta}" : null;
+    }
 
+    private static bool PodeEscolherTurn => CheckpointJogo.Instance?.PodeAlterarGiro == true
+        || CheckpointDinamicoEditor.Ativo?.CorrespondeAoAtendimentoAtual() == true && ChaveTurnDaConta() != null;
+
+    internal static string ModoGiroAtual
+    {
+        get
+        {
+            var checkpoint = CheckpointJogo.Instance;
+            if (checkpoint?.PodeAlterarGiro == true) return checkpoint.ModoGiro;
+            var chave = ChaveTurnDaConta();
+            return chave != null && PlayerPrefs.GetString(chave, checkpoint?.ModoGiro ?? "snap") == "smooth"
+                ? "smooth" : "snap";
+        }
+    }
+
+    public void MudarModoTurn() => DefinirTurn(ModoGiroAtual == "smooth" ? "snap" : "smooth");
     private void SelecionarSnap() => DefinirTurn("snap");
     private void SelecionarSmooth() => DefinirTurn("smooth");
 
     private void DefinirTurn(string modo)
     {
-        var checkpoint = CheckpointJogo.Instance;
-        if (!XRSettings.isDeviceActive || checkpoint == null || !checkpoint.PodeAlterarGiro
-            || snapTurn == null || smoothTurn == null || checkpoint.ModoGiro == modo)
+        if (!XRSettings.isDeviceActive || !PodeEscolherTurn || snapTurn == null || smoothTurn == null)
             return;
-        checkpoint.AlterarModoGiro(modo);
+        var checkpoint = CheckpointJogo.Instance;
+        if (checkpoint?.PodeAlterarGiro == true && !checkpoint.AlterarModoGiro(modo)) return;
+        var chave = ChaveTurnDaConta();
+        if (chave != null)
+        {
+            PlayerPrefs.SetString(chave, modo);
+            PlayerPrefs.Save();
+        }
         AtualizarBotoes();
     }
 

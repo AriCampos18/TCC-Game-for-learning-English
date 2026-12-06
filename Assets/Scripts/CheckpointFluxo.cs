@@ -1438,13 +1438,13 @@ internal sealed partial class CheckpointJogo
                 throw new InvalidDataException("A introdução do cenário não está ativa na hierarquia.");
         }
         else if (fase == "scenario_result"
-            && (resultadoDinamico || gerenciador.ModoLivre || gerenciador.DeveExibirDecisaoDiretamente))
+            && (gerenciador.ModoLivre || gerenciador.DeveExibirDecisaoDiretamente))
         {
             // O checkpoint antigo ainda não tem decisão. Finaliza após liberar a gravação.
             continuarMarco = () =>
             {
                 if (contexto.Corresponde(versao)
-                    && (resultadoDinamico || gerenciador.ModoLivre || gerenciador.DeveExibirDecisaoDiretamente))
+                    && (gerenciador.ModoLivre || gerenciador.DeveExibirDecisaoDiretamente))
                 {
                     ModoJogoManager.Instance?.DefinirModoUI(true);
                     if (final.modalBarraProgressao != null)
