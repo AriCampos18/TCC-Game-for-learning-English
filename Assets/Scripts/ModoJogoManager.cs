@@ -66,6 +66,7 @@ public class ModoJogoManager : MonoBehaviour
     [SerializeField, Range(0.5f, 1f)] private float escalaHudRV = 0.78f;
     [SerializeField] private bool usarVinhetaLocomocaoRV;
     [SerializeField, Range(0.05f, .24f)] private float margemHorizontalHudRV = .14f;
+    [SerializeField, Range(.55f, .8f)] private float limiteDireitoDadosHudRV = .70f;
     [SerializeField, Range(0.05f, .4f)] private float margemVerticalHudRV = .30f;
     [SerializeField, Range(0f, 1f)] private float compensacaoVerticalRigRV = .60f;
     private bool assentoRigRV;
@@ -277,6 +278,14 @@ public class ModoJogoManager : MonoBehaviour
             elemento.anchorMin = elemento.anchorMax = elemento.pivot = ancora;
             elemento.sizeDelta = dimensoes;
             elemento.anchoredPosition3D = new Vector3(margem.x, margem.y, 0f);
+        }
+
+        internal void PosicionarHorizontalmente(RectTransform quadro, float x)
+        {
+            if (elemento == null || elemento.parent != quadro) return;
+            var posicaoAtual = elemento.anchoredPosition3D;
+            posicaoAtual.x = x - quadro.rect.xMax;
+            elemento.anchoredPosition3D = posicaoAtual;
         }
 
         internal void Restaurar()
@@ -563,6 +572,81 @@ public class ModoJogoManager : MonoBehaviour
 
     // Detecta se um dispositivo XR está ativo (ex.: Meta Quest via Quest Link).
     public bool ModoVR => XRSettings.isDeviceActive;
+    internal bool PodeAlternarXR =>
+        Application.platform is RuntimePlatform.WindowsPlayer or RuntimePlatform.WindowsEditor;
+    internal bool AlternandoXR { get; private set; }
+    internal string EstadoDoXR { get; private set; }
+
+    internal async void AlternarXR()
+    {
+        if (!PodeAlternarXR || AlternandoXR) return;
+        var xr = UnityEngine.XR.Management.XRGeneralSettings.Instance?.Manager;
+        if (xr == null)
+        {
+            EstadoDoXR = "OpenXR indisponível. Modo desktop.";
+            return;
+        }
+
+        AlternandoXR = true;
+        EstadoDoXR = null;
+        bool entrando = !ModoVR;
+        try
+        {
+            if (!entrando)
+            {
+                EncerrarXR(xr);
+                return;
+            }
+
+            // XR Management can initialize loaders only after graphics initialization.
+            await Awaitable.NextFrameAsync();
+            if (this == null) return;
+            // A disconnected headset can leave the loader initialized.
+            if (xr.isInitializationComplete) EncerrarXR(xr);
+            if (!xr.isInitializationComplete) xr.InitializeLoaderSync();
+            if (xr.activeLoader == null)
+                throw new System.InvalidOperationException("OpenXR não encontrou um headset disponível.");
+            xr.StartSubsystems();
+            double limite = Time.realtimeSinceStartupAsDouble + 8;
+            bool HeadsetDisponivel() => ModoVR && InputDevices.GetDeviceAtXRNode(XRNode.Head).isValid;
+            while (this != null && !HeadsetDisponivel() && Time.realtimeSinceStartupAsDouble < limite)
+                await Awaitable.NextFrameAsync();
+            if (this == null || !HeadsetDisponivel())
+            {
+                EncerrarXR(xr);
+                EstadoDoXR = "Headset indisponível. Modo desktop.";
+                Debug.LogWarning(EstadoDoXR);
+            }
+        }
+        catch (System.Exception erro)
+        {
+            Debug.LogWarning($"XR: {erro.Message}", this);
+            EstadoDoXR = "Não foi possível alternar o XR.";
+            if (entrando)
+            {
+                try { EncerrarXR(xr); }
+                catch (System.Exception falha) { Debug.LogWarning($"XR: {falha.Message}", this); }
+                EstadoDoXR = "Headset indisponível. Modo desktop.";
+            }
+        }
+        finally { AlternandoXR = false; }
+    }
+
+    private static void EncerrarXR(UnityEngine.XR.Management.XRManagerSettings xr)
+    {
+        if (!xr.isInitializationComplete) return;
+        // XR Management stops the subsystems before deinitializing the loader.
+        xr.DeinitializeLoader();
+    }
+
+    private void OnApplicationQuit()
+    {
+        if (Instance != this || !PodeAlternarXR) return;
+        var xr = UnityEngine.XR.Management.XRGeneralSettings.Instance?.Manager;
+        if (xr == null) return;
+        try { EncerrarXR(xr); }
+        catch (System.Exception erro) { Debug.LogWarning($"XR: {erro.Message}", this); }
+    }
 
     private void Awake()
     {
@@ -641,6 +725,8 @@ public class ModoJogoManager : MonoBehaviour
 
     private void Update()
     {
+        if (PodeAlternarXR && Input.GetKeyDown(KeyCode.F8))
+            AlternarXR();
         // No PC, mantém o atalho original para liberar/travar o cursor.
         // No VR, a interação com a interface é feita pelo Ray Interactor
         // dos controles, então não usamos o cursor do mouse.
@@ -1185,6 +1271,19 @@ public class ModoJogoManager : MonoBehaviour
         Vector3 tamanho = quadroHudRV.InverseTransformVector(cantoSuperior - cantoInferior);
         if (tamanho.x > 1f && tamanho.y > 1f)
             quadroHudRV.sizeDelta = new Vector2(tamanho.x, tamanho.y);
+
+        if (elementosHudRV == null) return;
+        var posicaoDados = new Vector3(limiteDireitoDadosHudRV, .5f, profundidade);
+        float direita = quadroHudRV.InverseTransformPoint(cameraCompartilhada.ViewportToWorldPoint(posicaoDados)).x;
+        if (cameraCompartilhada.stereoEnabled)
+        {
+            var esquerda = cameraCompartilhada.ViewportToWorldPoint(posicaoDados, Camera.MonoOrStereoscopicEye.Left);
+            var direitaOlho = cameraCompartilhada.ViewportToWorldPoint(posicaoDados, Camera.MonoOrStereoscopicEye.Right);
+            direita = Mathf.Min(quadroHudRV.InverseTransformPoint(esquerda).x,
+                quadroHudRV.InverseTransformPoint(direitaOlho).x);
+        }
+        elementosHudRV[0].PosicionarHorizontalmente(quadroHudRV, direita - 24f);
+        elementosHudRV[1].PosicionarHorizontalmente(quadroHudRV, direita - 24f);
     }
 
     private void DiagnosticarOrigemRV(bool autenticacao, bool entrada)

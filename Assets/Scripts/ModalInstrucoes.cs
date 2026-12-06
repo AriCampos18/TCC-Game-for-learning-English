@@ -29,6 +29,8 @@ public class ModalInstrucoes : MonoBehaviour
     private TMP_Text textoBotaoPlay;
     private string textoOriginal;
     private ScrollRect listaRV;
+    private bool modoExibidoRV;
+    private Vector2 tamanhoInstrucoesRV;
 
     private void Awake()
     {
@@ -48,10 +50,24 @@ public class ModalInstrucoes : MonoBehaviour
 
     private void OnEnable()
     {
-        // Identifica se o jogo está executando em VR.
-        bool estaEmVR = XRSettings.isDeviceActive;
+        AtualizarModoDasInstrucoes(XRSettings.isDeviceActive);
+        if (textoBotaoPlay != null)
+            textoBotaoPlay.text = voltarPara != null ? "Voltar" : textoOriginal;
+    }
 
-        // Exibe somente o painel correspondente ao dispositivo.
+    private void LateUpdate()
+    {
+        bool rv = XRSettings.isDeviceActive;
+        if (rv != modoExibidoRV)
+            AtualizarModoDasInstrucoes(rv);
+        else if (rv && painelInstrucoesVR != null
+            && painelInstrucoesVR.transform is RectTransform viewport && viewport.rect.size != tamanhoInstrucoesRV)
+            OrganizarInstrucoesRV();
+    }
+
+    private void AtualizarModoDasInstrucoes(bool estaEmVR)
+    {
+        modoExibidoRV = estaEmVR;
         if (painelInstrucoesPC != null)
             painelInstrucoesPC.SetActive(!estaEmVR);
 
@@ -60,14 +76,14 @@ public class ModalInstrucoes : MonoBehaviour
 
         if (estaEmVR)
             OrganizarInstrucoesRV();
-        if (textoBotaoPlay != null)
-            textoBotaoPlay.text = voltarPara != null ? "Voltar" : textoOriginal;
     }
 
     private void OrganizarInstrucoesRV()
     {
         if (painelInstrucoesVR == null || painelInstrucoesVR.transform is not RectTransform viewport
             || viewport.Find("ListaInstrucoesRV") is not RectTransform lista) return;
+        if (viewport.TryGetComponent<LayoutElement>(out var faixa)) faixa.ignoreLayout = true;
+        if (lista.TryGetComponent<LayoutGroup>(out var grupo)) grupo.enabled = false;
         ModalCreditosUI.Posicionar(viewport, .08f, .92f, .18f, .82f);
         if (listaRV == null)
         {
@@ -82,6 +98,7 @@ public class ModalInstrucoes : MonoBehaviour
         }
 
         Canvas.ForceUpdateCanvases();
+        tamanhoInstrucoesRV = viewport.rect.size;
         lista.anchorMin = new Vector2(0f, 1f);
         lista.anchorMax = Vector2.one;
         lista.pivot = new Vector2(.5f, 1f);

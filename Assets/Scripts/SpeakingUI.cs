@@ -23,6 +23,7 @@ public class SpeakingUI : MonoBehaviour
     public GameObject ondasSom;
     public bool gravando = false;
     private AudioClip clipGravado;
+    private string dispositivoGravacao;
     public TextMeshProUGUI statusGravacao;
     public int frequenciaAmostragem = 16000;
     public int tempoMaximoGravacao = 10;
@@ -60,7 +61,7 @@ public class SpeakingUI : MonoBehaviour
         ondasSom.SetActive(false);
         statusGravacao.text = "Press the microphone to start recording.";
 
-        Debug.Log($"Speaking: dispositivos disponíveis={Microphone.devices.Length}; usando o padrão do sistema.", this);
+        Debug.Log($"Speaking: dispositivos disponíveis={Microphone.devices.Length}.", this);
     }
 
     private void Update()
@@ -79,7 +80,7 @@ public class SpeakingUI : MonoBehaviour
 
     private void RegistrarPosicaoMicrofone()
     {
-        ultimosFrames = Mathf.Max(ultimosFrames, Microphone.GetPosition(null));
+        ultimosFrames = Mathf.Max(ultimosFrames, Microphone.GetPosition(dispositivoGravacao));
     }
 
     private string NormalizarPalavra(string palavra)
@@ -389,7 +390,7 @@ public class SpeakingUI : MonoBehaviour
     public void CancelarGravacao()
     {
         if (gravando)
-            Microphone.End(null);
+            Microphone.End(dispositivoGravacao);
 
         gravando = false;
         dadosAudioWav = null;
@@ -596,7 +597,8 @@ public class SpeakingUI : MonoBehaviour
             return;
         }
 #endif
-        if (Microphone.devices.Length == 0)
+        var dispositivos = Microphone.devices;
+        if (dispositivos.Length == 0)
         {
             Debug.LogWarning("Speaking: nenhum microfone disponível. Verifique as permissões do sistema.", this);
             if (statusGravacao != null)
@@ -604,12 +606,19 @@ public class SpeakingUI : MonoBehaviour
             return;
         }
 
-        Microphone.GetDeviceCaps(null, out int minimo, out int maximo);
-        int frequencia = Mathf.Max(1, frequenciaAmostragem);
-        if (minimo > 0) frequencia = Mathf.Max(minimo, frequencia);
-        if (maximo > 0) frequencia = Mathf.Min(maximo, frequencia);
-        // Keep space past the time limit so the capture cursor does not reset at the end.
-        clipGravado = Microphone.Start(null, false, Mathf.Max(1, tempoMaximoGravacao) + 1, frequencia);
+        dispositivoGravacao = SelecionarMicrofoneLink(dispositivos,
+            UnityEngine.XR.XRSettings.isDeviceActive &&
+            Application.platform is RuntimePlatform.WindowsPlayer or RuntimePlatform.WindowsEditor);
+        if (dispositivoGravacao != null)
+        {
+            try { clipGravado = IniciarCaptura(dispositivoGravacao); }
+            catch (System.Exception erro) { Debug.LogWarning($"Speaking: microfone Link indisponível: {erro.Message}", this); }
+        }
+        if (clipGravado == null)
+        {
+            dispositivoGravacao = null;
+            clipGravado = IniciarCaptura(null);
+        }
         if (clipGravado == null)
         {
             Debug.LogError("O Unity não conseguiu iniciar a gravação do microfone.");
@@ -641,8 +650,8 @@ public class SpeakingUI : MonoBehaviour
             ondasSom.SetActive(false);
 
         RegistrarPosicaoMicrofone();
-        bool estavaGravando = Microphone.IsRecording(null);
-        Microphone.End(null);
+        bool estavaGravando = Microphone.IsRecording(dispositivoGravacao);
+        Microphone.End(dispositivoGravacao);
         int framesGravados = ultimosFrames;
         Debug.Log($"Speaking: captura encerrada; microfone ativo={estavaGravando}, frames={framesGravados}.", this);
 
@@ -694,6 +703,33 @@ public class SpeakingUI : MonoBehaviour
         {
             Debug.LogError("Não há áudio gravado para processar.");
         }
+    }
+
+    private AudioClip IniciarCaptura(string dispositivo)
+    {
+        Microphone.GetDeviceCaps(dispositivo, out int minimo, out int maximo);
+        int frequencia = Mathf.Max(1, frequenciaAmostragem);
+        if (minimo > 0) frequencia = Mathf.Max(minimo, frequencia);
+        if (maximo > 0) frequencia = Mathf.Min(maximo, frequencia);
+        // Keep space past the time limit so the capture cursor does not reset at the end.
+        return Microphone.Start(dispositivo, false, Mathf.Max(1, tempoMaximoGravacao) + 1, frequencia);
+    }
+
+    internal static string SelecionarMicrofoneLink(string[] dispositivos, bool rvWindows)
+    {
+        if (!rvWindows) return null;
+        string escolhido = null;
+        foreach (string nome in dispositivos)
+        {
+            if (string.IsNullOrEmpty(nome) ||
+                (nome.IndexOf("Oculus Virtual Audio", System.StringComparison.OrdinalIgnoreCase) < 0
+                && nome.IndexOf("Meta Quest", System.StringComparison.OrdinalIgnoreCase) < 0
+                && nome.IndexOf("Meta Horizon Link", System.StringComparison.OrdinalIgnoreCase) < 0))
+                continue;
+            if (escolhido != null) return null;
+            escolhido = nome;
+        }
+        return escolhido;
     }
 
     private bool AudioTemSomSuficiente(AudioClip clip, int framesGravados, out float[] amostras)

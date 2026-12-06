@@ -39,6 +39,7 @@ TagManager:
   - SamplesInfoPanel
   - QDSUIToggleCheckboxRadio
   - QDSUIToggleThumbnail
+  - Anchor
   layers:
   - Default
   - TransparentFX

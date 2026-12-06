@@ -23,6 +23,8 @@ public class ModalConfiguracoes : MonoBehaviour
     [SerializeField] private ContinuousTurnProvider smoothTurn;
 
     private TMP_Text statusSave;
+    private Button botaoModoXR;
+    private TMP_Text textoModoXR;
     private BotaoConfiguracoes abertura;
 
     private void Awake()
@@ -63,6 +65,16 @@ public class ModalConfiguracoes : MonoBehaviour
         if (modalGerenciarExs == null)
             modalGerenciarExs = VinculosModaisTcc.Painel(gameObject, "ModalGerenciarExercicios");
         InicializarCreditos();
+        var modo = ModoJogoManager.Instance;
+        if (botaoModoXR == null && modo != null && modo.PodeAlternarXR && botaoInstrucoes != null)
+        {
+            botaoModoXR = Instantiate(botaoInstrucoes, transform, false);
+            botaoModoXR.name = "BotaoModoXR";
+            botaoModoXR.onClick = new Button.ButtonClickedEvent();
+            botaoModoXR.onClick.AddListener(() => ModoJogoManager.Instance?.AlternarXR());
+            textoModoXR = botaoModoXR.GetComponentInChildren<TMP_Text>(true);
+            layoutAplicado = false;
+        }
         AtualizarBotoes();
     }
 
@@ -201,6 +213,15 @@ public class ModalConfiguracoes : MonoBehaviour
         }
 
         bool vr = XRSettings.isDeviceActive;
+        var modo = ModoJogoManager.Instance;
+        if (botaoModoXR != null && modo != null)
+        {
+            botaoModoXR.interactable = !modo.AlternandoXR;
+            string rotulo = modo.AlternandoXR ? "Alternando modo…"
+                : vr ? "Voltar ao desktop" : modo.EstadoDoXR ?? "Iniciar RV";
+            if (textoModoXR != null && textoModoXR.text != rotulo)
+                textoModoXR.text = rotulo;
+        }
         AplicarLayout(vr, botaoGerenciarExs != null && botaoGerenciarExs.gameObject.activeSelf);
         if (areaTurn != null && areaTurn.activeSelf != vr)
             areaTurn.SetActive(vr);
@@ -228,6 +249,7 @@ public class ModalConfiguracoes : MonoBehaviour
         if (botaoInstrucoes != null) botoes.Add(botaoInstrucoes);
         if (admin && botaoGerenciarExs != null) botoes.Add(botaoGerenciarExs);
         if (botaoCreditos != null) botoes.Add(botaoCreditos);
+        if (botaoModoXR != null) botoes.Add(botaoModoXR);
 
         float topo = vr ? .65f : .84f;
         if (vr)

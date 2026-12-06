@@ -14,6 +14,29 @@ public sealed class ApresentacaoRVTests
     private const BindingFlags Estatico = BindingFlags.NonPublic | BindingFlags.Static;
 
     [Test]
+    public void WindowsSemInicializacaoAutomaticaMantemLoaderOpenXR()
+    {
+        var xr = UnityEditor.XR.Management.XRGeneralSettingsPerBuildTarget
+            .XRGeneralSettingsForBuildTarget(UnityEditor.BuildTargetGroup.Standalone);
+        Assert.That(xr.InitManagerOnStart, Is.False);
+        Assert.That(xr.Manager.activeLoaders,
+            Has.Some.InstanceOf<UnityEngine.XR.OpenXR.OpenXRLoader>());
+    }
+
+    [Test]
+    public void MicrofoneLinkSoEPreferidoEmRVQuandoIdentificavel()
+    {
+        const string link = "Headset Microphone (Oculus Virtual Audio Device)";
+        var selecionar = typeof(SpeakingUI).GetMethod("SelecionarMicrofoneLink", Estatico);
+        string Escolher(bool rv, params string[] nomes) =>
+            (string)selecionar.Invoke(null, new object[] { nomes, rv });
+        Assert.That(Escolher(false, "USB Microphone", link), Is.Null);
+        Assert.That(Escolher(true, "USB Microphone", link), Is.EqualTo(link));
+        Assert.That(Escolher(true, "USB Microphone"), Is.Null);
+        Assert.That(Escolher(true, link, "Microphone (Meta Quest)"), Is.Null);
+    }
+
+    [Test]
     public void HistoricoAdministrativoUsaFundoESeparaTextoDosBotoes()
     {
         const string cidade = "Assets/Versatile Studio Assets/Demo City By Versatile Studio/Scenes/demo_city_night.unity";
