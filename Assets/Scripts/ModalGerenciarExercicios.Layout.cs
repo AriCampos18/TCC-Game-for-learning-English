@@ -106,8 +106,9 @@ public sealed partial class ModalGerenciarExercicios
         grupo.spacing = 8f;
         grupo.childControlWidth = grupo.childControlHeight = true;
         grupo.childForceExpandWidth = grupo.childForceExpandHeight = false;
-        foreach (RectTransform filho in grupo.transform)
+        foreach (Transform item in grupo.transform)
         {
+            if (item is not RectTransform filho) continue;
             var elemento = ElementoLayout(filho);
             bool controlePequeno = filho.TryGetComponent<Toggle>(out _)
                 || filho.name == "BtnExcluir";
@@ -158,17 +159,20 @@ public sealed partial class ModalGerenciarExercicios
             }
             if (rect.name == "Dropdwons")
             {
-                foreach (RectTransform coluna in rect)
+                foreach (Transform item in rect)
                 {
+                    if (item is not RectTransform coluna) continue;
                     Pilha(coluna, new RectOffset(), 2f);
-                    foreach (RectTransform filho in coluna) AjustarCampo(filho);
+                    foreach (Transform filho in coluna)
+                        if (filho is RectTransform campo) AjustarCampo(campo);
                 }
             }
             AjustarLinhaHorizontal(linha, espacoso && opcao ? 42f : 32f);
             AlturaFlexivel(rect, rect.name == "Dropdwons" ? 56f : 32f,
                 rect.name == "Dropdwons" ? 66f : espacoso && opcao ? 48f : 38f);
             if (rect.name == "Dropdwons")
-                foreach (RectTransform coluna in rect) AlturaFlexivel(coluna, 56f, 66f);
+                foreach (Transform item in rect)
+                    if (item is RectTransform coluna) AlturaFlexivel(coluna, 56f, 66f);
             if (rect.name == "ColunasPares")
                 linha.padding.right = 58;
             return;
@@ -176,7 +180,8 @@ public sealed partial class ModalGerenciarExercicios
         if (rect.name == "Fundo")
         {
             Pilha(rect, new RectOffset(10, 10, 14, 8));
-            foreach (RectTransform filho in rect) AjustarCampo(filho);
+            foreach (Transform item in rect)
+                if (item is RectTransform filho) AjustarCampo(filho);
         }
         else if (rect.TryGetComponent<ToggleGroup>(out _))
             ElementoLayout(rect).ignoreLayout = true;
@@ -252,8 +257,9 @@ public sealed partial class ModalGerenciarExercicios
             gerar.transform.SetAsLastSibling();
         }
         rodape.SetAsLastSibling();
-        foreach (RectTransform filho in raiz)
+        foreach (Transform item in raiz)
         {
+            if (item is not RectTransform filho) continue;
             if ((titulo == null || filho != titulo.rectTransform) && !filho.TryGetComponent<ScrollRect>(out _))
                 AjustarCampo(filho, espacoso);
         }

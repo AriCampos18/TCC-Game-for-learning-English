@@ -1639,7 +1639,7 @@ public class ModalExercicio : MonoBehaviour
             if (dimensoes.x > 0f && dimensoes.y > 0f)
                 rect.localScale = Vector3.one * Mathf.Min(690f / dimensoes.x, 570f / dimensoes.y);
             rect.localRotation = Quaternion.identity;
-            rect.anchoredPosition3D = new Vector3(0f, 0f, -100f);
+            rect.anchoredPosition3D = new Vector3(0f, 0f, -60f);
             var modo = ModoJogoManager.Instance;
             if (modo != null) modo.ApresentarExercicioSobreMesaRV(rect);
         }

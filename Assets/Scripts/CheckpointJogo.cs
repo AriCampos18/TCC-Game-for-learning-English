@@ -15,7 +15,7 @@ internal sealed partial class CheckpointJogo : MonoBehaviour
     internal string Status { get; private set; } = "Preparando checkpoint";
     internal static bool PodeAvancar => Instance == null || (!Instance.restaurando && !Instance.encerrando && !Instance.semPosse);
     private readonly CancellationTokenSource vida = new CancellationTokenSource();
-    private readonly string escritor = Guid.NewGuid().ToString();
+    private string escritor = Guid.NewGuid().ToString();
     private SessionManager sessao;
     private CheckpointApi api;
     private CheckpointLocal arquivo;
@@ -57,7 +57,8 @@ internal sealed partial class CheckpointJogo : MonoBehaviour
 
     internal enum ResultadoConexao { Sucesso, Conexao, Autenticacao, Validacao, Restauracao, Cancelado }
 
-    internal static async Task<ResultadoConexao> Conectar(AuthenticationUIController auth)
+    internal static async Task<ResultadoConexao> Conectar(AuthenticationUIController auth,
+        (string Escritor, long Revisao, long Geracao, string Vinculo)? conclusao = null)
     {
         if (!(auth.Session.AuthenticatedUserId is int id) || !auth.Session.IsAuthenticated)
             return ResultadoConexao.Autenticacao;
@@ -82,7 +83,7 @@ internal sealed partial class CheckpointJogo : MonoBehaviour
             novo.dispositivo = await Task.Run(novo.arquivo.Ler);
             novo.DiagnosticarEtapa(novo.dispositivo == null ? "no valid local envelope" : "local envelope read");
             novo.ValidarConta();
-            try { await novo.AssumirPosse(inicial: true); }
+            try { await novo.AssumirPosse(inicial: true, conclusao: conclusao); }
             catch (Exception e) when (Temporaria(e) && novo.vinculoConferido && novo.dispositivo?.Atual != null
                 && !novo.encerrando && !novo.vida.IsCancellationRequested)
             {
@@ -201,7 +202,8 @@ internal sealed partial class CheckpointJogo : MonoBehaviour
             throw new OperationCanceledException("A conta do checkpoint mudou.");
     }
 
-    private async Task AssumirPosse(bool inicial)
+    private async Task AssumirPosse(bool inicial,
+        (string Escritor, long Revisao, long Geracao, string Vinculo)? conclusao = null)
     {
         if (claimId == null)
         {
@@ -256,6 +258,15 @@ internal sealed partial class CheckpointJogo : MonoBehaviour
             DiagnosticoPoseVisitor("checkpoint selecionado", dispositivo.Atual, dispositivo.Revisao)
                 ?.Invoke($"pose={ResumoPose(dispositivo.Atual["pose"])}; remoto={ReferenceEquals(dispositivo.Atual, remoto)}");
             vinculoConferido = true;
+            if (conclusao is { } recibo && revisao == recibo.Revisao && geracao == recibo.Geracao
+                && vinculo == recibo.Vinculo && (string)remoto?["phase"] == "scenario_result")
+            {
+                escritor = recibo.Escritor;
+                possuiEscrita = true;
+                await GravarLocal();
+                AtualizarStatus();
+                return;
+            }
             claimId = Guid.NewGuid().ToString();
             claimBase = revisao;
             claimGeracao = geracao;

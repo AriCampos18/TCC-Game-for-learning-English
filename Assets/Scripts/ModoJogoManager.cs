@@ -66,7 +66,7 @@ public class ModoJogoManager : MonoBehaviour
     [SerializeField, Range(0.5f, 1f)] private float escalaHudRV = 0.78f;
     [SerializeField] private bool usarVinhetaLocomocaoRV;
     [SerializeField, Range(0.05f, .24f)] private float margemHorizontalHudRV = .14f;
-    [SerializeField, Range(.55f, .8f)] private float limiteDireitoDadosHudRV = .70f;
+    [SerializeField, Range(.45f, .8f)] private float limiteDireitoDadosHudRV = .54f;
     [SerializeField, Range(0.05f, .4f)] private float margemVerticalHudRV = .30f;
     [SerializeField, Range(0f, 1f)] private float compensacaoVerticalRigRV = .60f;
     private bool assentoRigRV;
@@ -954,6 +954,19 @@ public class ModoJogoManager : MonoBehaviour
         }
     }
 
+    private void CentralizarExercicioNaVisaoRV()
+    {
+        var painel = painelExercicioRV;
+        if (painel == null || !painel.gameObject.activeInHierarchy || cameraCompartilhada == null) return;
+
+        var vista = cameraCompartilhada.transform;
+        float distancia = distanciaCanvasRV - 60f * escalaCanvasRV;
+        Vector3 centro = vista.position + vista.forward * distancia;
+        if (exercicioSentadoRV == painel)
+            centro += vista.up * Mathf.Max(0f, Vector3.Dot(painel.position - centro, vista.up));
+        painel.position = centro;
+    }
+
     internal void DefinirEnquadramentoLogin(bool ativo)
     {
         enquadramentoLogin = ativo;
@@ -1053,11 +1066,17 @@ public class ModoJogoManager : MonoBehaviour
                 || pressionandoTecladoRV.HasValue
                 || (raioDireito != null && raioDireito.SelectedInteractable != null)
                 || (raioEsquerdo != null && raioEsquerdo.SelectedInteractable != null);
+            var confortoGameplay = confortoModais;
+            confortoGameplay.anguloDeInicio = Mathf.Min(confortoGameplay.anguloDeInicio, 4f);
+            confortoGameplay.anguloDeParada = Mathf.Min(confortoGameplay.anguloDeParada, 1.5f);
             if (apresentacoesRV != null)
                 foreach (var painel in apresentacoesRV)
-                    painel.AtualizarPoseVR(cameraCompartilhada, confortoModais, pressionando, Time.unscaledDeltaTime, distanciaCanvasRV, inclinacaoMaximaCanvasRV);
-            gameplayRV?.AtualizarPoseVR(cameraCompartilhada, confortoModais, pressionando, Time.unscaledDeltaTime, distanciaCanvasRV, inclinacaoMaximaCanvasRV);
+                    painel.AtualizarPoseVR(cameraCompartilhada,
+                        BotaoConfiguracoes.DialogoSuspenso ? confortoGameplay : confortoModais,
+                        pressionando, Time.unscaledDeltaTime, distanciaCanvasRV, inclinacaoMaximaCanvasRV);
+            gameplayRV?.AtualizarPoseVR(cameraCompartilhada, confortoGameplay, pressionando, Time.unscaledDeltaTime, distanciaCanvasRV, inclinacaoMaximaCanvasRV);
             ManterExercicioSobreMesaRV();
+            if (!pressionando) CentralizarExercicioNaVisaoRV();
             AtualizarPoseHudRV();
             if (diagnosticoHudPendente) RegistrarDiagnosticoHudRV();
             if (hud != null && hud.crosshair != null && hud.crosshair.activeSelf) hud.crosshair.SetActive(false);
@@ -1171,6 +1190,8 @@ public class ModoJogoManager : MonoBehaviour
                 if (raio != null) raio.SetActive(false);
             if (seletorDireito != null) seletorDireito.ControllerButtonUsage = botoesDireito;
             if (tecladoVR != null) tecladoVR.HideKeyboard();
+            if (BotaoConfiguracoes.DialogoSuspenso)
+                DefinirModoUI(true);
         }
     }
 
@@ -2301,7 +2322,7 @@ public class ModoJogoManager : MonoBehaviour
         // Cursor só existe no fluxo desktop.
         if (!ModoVR)
         {
-            bool cursorLivre = uiMode || SelecaoDeCenarioAberta;
+            bool cursorLivre = uiMode || SelecaoDeCenarioAberta || BotaoConfiguracoes.DialogoSuspenso;
             Cursor.lockState = cursorLivre
                 ? CursorLockMode.None
                 : CursorLockMode.Locked;
